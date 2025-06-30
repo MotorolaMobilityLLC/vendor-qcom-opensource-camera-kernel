@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/of.h>
@@ -353,9 +353,9 @@ bool cam_cpas_is_part_supported(uint32_t flag, uint32_t hw_map, uint32_t part_in
 
 	mutex_lock(&cpas_hw->hw_mutex);
 	cpas_core = cpas_hw->core_info;
-	cam_subpart_info = cpas_core->cam_subpart_info;
+	cam_subpart_info = cpas_core->hw_info->cpas_info->subpart_info;
 
-	if (!cam_subpart_info) {
+	if (!cam_subpart_info || !cpas_core->subpart_info_valid) {
 		CAM_DBG(CAM_CPAS, "Invalid address of cam_subpart_info");
 		mutex_unlock(&cpas_hw->hw_mutex);
 		return true;
@@ -523,8 +523,6 @@ static inline enum cam_cpas_reg_base __cam_cpas_get_internal_reg_base(
 	switch (reg_base) {
 	case CAM_CPAS_REGBASE_CPASTOP:
 		return CAM_CPAS_REG_CPASTOP;
-	case CAM_CPAS_REGBASE_LLCC:
-		return CAM_CPAS_REG_CAMNOC_LLCC;
 	default:
 		return CAM_CPAS_REG_MAX;
 	}

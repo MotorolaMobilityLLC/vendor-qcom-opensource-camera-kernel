@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/module.h>
@@ -260,7 +260,7 @@ static void cam_mem_trace_reset(void)
 	list_for_each_entry_safe(page_header, page_header_tmp,
 		&g_trace.record_page_list, list) {
 		list_del_init(&page_header->list);
-		cam_mem_trace_free(page_header);
+		cam_mem_trace_free(page_header, false);
 	}
 
 	list_for_each_entry_safe(trace_header, trace_header_tmp,
@@ -277,7 +277,7 @@ static void cam_mem_trace_reset(void)
 }
 
 void *cam_mem_trace_alloc(size_t size, gfp_t gfp_flags,
-	const char *owner, int line)
+	bool force_kalloc, const char *owner, int line)
 {
 	size_t alloc_sz;
 	unsigned long flags;
@@ -287,7 +287,11 @@ void *cam_mem_trace_alloc(size_t size, gfp_t gfp_flags,
 
 	alloc_sz = size + sizeof(struct cam_mem_trace_header)
 		+ sizeof(struct cam_mem_trace_footer);
-	header_kva = kvzalloc(alloc_sz, gfp_flags);
+
+	if (force_kalloc)
+		header_kva = kzalloc(alloc_sz, gfp_flags);
+	else
+		header_kva = kvzalloc(alloc_sz, gfp_flags);
 	if (!header_kva) {
 		CAM_ERR(CAM_MEM, "Failed to alloc mem with size: %lu bytes", size);
 		return NULL;
@@ -428,7 +432,7 @@ again:
 	spin_unlock_irqrestore(&g_trace.lock, flags);
 }
 
-void cam_mem_trace_free(const void *vaddr_ptr)
+void cam_mem_trace_free(const void *vaddr_ptr, bool force_kfree)
 {
 	int header_magic, footer_magic;
 	unsigned long flags;
@@ -444,7 +448,10 @@ void cam_mem_trace_free(const void *vaddr_ptr)
 		CAM_WARN(CAM_MEM,
 			"Likely memory corruption - No header magic detected for %pK",
 			vaddr_ptr);
-		kvfree(vaddr_ptr);
+		if (force_kfree)
+			kfree(vaddr_ptr);
+		else
+			kvfree(vaddr_ptr);
 		return;
 	}
 
@@ -463,7 +470,10 @@ void cam_mem_trace_free(const void *vaddr_ptr)
 	if (list_empty(&g_trace.trace_list)) {
 		spin_unlock_irqrestore(&g_trace.lock, flags);
 		CAM_WARN(CAM_MEM, "Empty memory trace list. Fallback to kvfree.");
-		kvfree(vaddr_ptr);
+		if (force_kfree)
+			kfree(vaddr_ptr);
+		else
+			kvfree(vaddr_ptr);
 		return;
 	}
 
@@ -473,7 +483,10 @@ void cam_mem_trace_free(const void *vaddr_ptr)
 		+ sizeof(struct cam_mem_trace_footer));
 	spin_unlock_irqrestore(&g_trace.lock, flags);
 
-	kvfree(header_kva);
+	if (force_kfree)
+		kfree(header_kva);
+	else
+		kvfree(header_kva);
 }
 EXPORT_SYMBOL(cam_mem_trace_free);
 
@@ -482,7 +495,7 @@ void *memdup_user_trace(const void __user *src, size_t len,
 {
 	void *p;
 
-	p = cam_mem_trace_alloc(len, GFP_USER | __GFP_NOWARN, owner, line);
+	p = cam_mem_trace_alloc(len, GFP_USER | __GFP_NOWARN, false, owner, line);
 	if (!p)
 		return ERR_PTR(-ENOMEM);
 
@@ -2082,6 +2095,7 @@ static int cam_mem_util_map_hw_va(uint32_t flags,
 	dma_addr_t hw_vaddr;
 	struct kref *ref_count;
 	struct cam_mem_buf_hw_hdl_info *hdl_info = NULL;
+	bool is_shared = false;
 
 	if (dir < 0) {
 		CAM_ERR(CAM_MEM, "fail to map DMA direction, dir=%d", dir);
@@ -2100,11 +2114,19 @@ static int cam_mem_util_map_hw_va(uint32_t flags,
 			continue;
 
 		/* If 36-bit enabled, check for ICP cmd buffers and map them within the shared region */
-		if (cam_smmu_is_expanded_memory() &&
-			cam_smmu_supports_shared_region(mmu_hdls[i]) &&
-			((flags & CAM_MEM_FLAG_CMD_BUF_TYPE) ||
-			(flags & CAM_MEM_FLAG_HW_AND_CDM_OR_SHARED)))
-			region = CAM_SMMU_REGION_SHARED;
+		if (cam_smmu_is_expanded_memory()) {
+			rc = cam_smmu_supports_shared_region(mmu_hdls[i], &is_shared);
+			if (rc) {
+				CAM_ERR(CAM_MEM,
+					"Failed to check SMMU shared region support, mmu_hdl=%d",
+					mmu_hdls[i]);
+				goto multi_map_fail;
+			}
+
+			if (is_shared && ((flags & CAM_MEM_FLAG_CMD_BUF_TYPE) ||
+				(flags & CAM_MEM_FLAG_HW_AND_CDM_OR_SHARED)))
+				region = CAM_SMMU_REGION_SHARED;
+		}
 
 		if (flags & CAM_MEM_FLAG_PROTECTED_MODE)
 			rc = cam_smmu_map_stage2_iova(mmu_hdls[i], fd, dmabuf, dir, &hw_vaddr, len,
@@ -2329,7 +2351,7 @@ int cam_mem_mgr_alloc_presil_copy_buf(uint32_t presil_copy_buffer_len,
 	uintptr_t kvaddr = 0;
 	size_t klen;
 	unsigned long i_ino = 0;
-	enum cam_dma_heap_type heap_type;
+	enum cam_dma_heap_type heap_type = CAM_HEAP_MAX;
 
 	if (!p_buf_handle || !p_retrieve_buffer_dma_buf || !p_kvaddr) {
 		CAM_ERR(CAM_MEM, "Invalid argument %pK %pK %pK",
@@ -2396,7 +2418,7 @@ int cam_mem_mgr_map(struct cam_mem_mgr_map_cmd_v2 *cmd)
 	bool is_internal = false;
 	unsigned long i_ino;
 	uintptr_t kvaddr = 0;
-	size_t klen;
+	size_t klen = 0;
 
 	if (!atomic_read(&cam_mem_mgr_state)) {
 		CAM_ERR(CAM_MEM, "failed. mem_mgr not initialized");

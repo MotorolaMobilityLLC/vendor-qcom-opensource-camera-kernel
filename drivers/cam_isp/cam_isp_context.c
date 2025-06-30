@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/debugfs.h>
@@ -1788,7 +1788,8 @@ static void __cam_isp_ctx_send_sof_timestamp(
 	struct cam_context           *ctx = ctx_isp->base;
 	struct shutter_event         shutter_event = {0};
 
-	if (ctx_isp->reported_frame_id == ctx_isp->frame_id) {
+	if ((ctx_isp->reported_frame_id == ctx_isp->frame_id) ||
+		(ctx_isp->last_sof_timestamp >= ctx_isp->sof_timestamp_val)) {
 		if (__cam_isp_ctx_recover_sof_timestamp(ctx_isp->base, request_id))
 			CAM_WARN(CAM_ISP, "Missed SOF.No SOF timestamp recovery,ctx:%u,link:0x%x",
 				ctx->ctx_id, ctx->link_hdl);
@@ -1803,6 +1804,14 @@ static void __cam_isp_ctx_send_sof_timestamp(
 
 	ctx_isp->reported_frame_id = ctx_isp->frame_id;
 	shutter_event.status = sof_event_status;
+
+	if (ctx_isp->last_sof_timestamp >= ctx_isp->sof_timestamp_val) {
+		CAM_ERR(CAM_ISP,
+			"SOF timestamp recovery fail, current timestamp:0x%llx, last timestamp:0x%llx, ctx:%u, link:0x%x",
+			ctx_isp->sof_timestamp_val, ctx_isp->last_sof_timestamp,
+			ctx->ctx_id, ctx->link_hdl);
+		return;
+	}
 
 	if ((ctx_isp->v4l2_event_sub_ids & (1 << V4L_EVENT_CAM_REQ_MGR_SOF_UNIFIED_TS))
 		&& !ctx_isp->use_frame_header_ts) {
@@ -2039,6 +2048,7 @@ static int __cam_isp_ctx_handle_buf_done_for_req_list(
 				__cam_isp_ctx_send_sof_timestamp(ctx_isp,
 					buf_done_req_id,
 					CAM_REQ_MGR_SOF_EVENT_SUCCESS);
+				ctx_isp->last_sof_timestamp = ctx_isp->sof_timestamp_val;
 			}
 		}
 
@@ -4744,19 +4754,14 @@ static int cam_isp_ctx_rup_miss_handler(struct cam_context *ctx,
 	if (!list_empty(&ctx->active_req_list))
 		active_req = list_first_entry(&ctx->active_req_list, struct cam_ctx_request, list);
 
-	if (wait_req || active_req) {
-		CAM_WARN(CAM_ISP, "RUP miss recived for ctx:%u, link:0x%x, wait_req:%llu active_req:%llu substate:%u frame_id:%u",
-			ctx->ctx_id, ctx->link_hdl, (wait_req) ? wait_req->request_id : -1,
-			(active_req) ? active_req->request_id : -1,
-			ctx_isp->substate_activated, ctx_isp->frame_id);
+	if (wait_req || active_req)
 		error_event_data->print_hw_info = true;
-	} else {
-		CAM_WARN_RATE_LIMIT_CUSTOM(CAM_ISP, 5, 1,
-			"RUP miss recived for ctx:%u, link:0x%x, wait_req:%llu active_req:%llu substate:%u frame_id:%u",
-			ctx->ctx_id, ctx->link_hdl, (wait_req) ? wait_req->request_id : -1,
-			(active_req) ? active_req->request_id : -1,
-			ctx_isp->substate_activated, ctx_isp->frame_id);
-	}
+
+	CAM_WARN_RATE_LIMIT_CUSTOM(CAM_ISP, 5, 1,
+		"RUP miss recived for ctx:%u, link:0x%x, wait_req:%llu active_req:%llu substate:%u frame_id:%u",
+		ctx->ctx_id, ctx->link_hdl, (wait_req) ? wait_req->request_id : -1,
+		(active_req) ? active_req->request_id : -1,
+		ctx_isp->substate_activated, ctx_isp->frame_id);
 
 	return 0;
 }
@@ -4804,7 +4809,6 @@ static int __cam_isp_ctx_handle_error(struct cam_isp_context *ctx_isp,
 
 	__cam_isp_ctx_dump_frame_timing_record(ctx_isp);
 	__cam_isp_ctx_print_event_record(ctx_isp);
-	__cam_isp_ctx_trigger_reg_dump(CAM_HW_MGR_CMD_REG_DUMP_ON_ERROR, ctx, NULL);
 	__cam_isp_ctx_dump_state_monitor_array(ctx_isp);
 
 	__cam_isp_get_notification_evt_params(error_event_data->error_type,
