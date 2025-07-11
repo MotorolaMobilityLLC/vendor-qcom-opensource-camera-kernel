@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2024-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_TFE1080_H_
@@ -1289,7 +1289,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 				BIT_ULL(PACKER_FMT_VER3_MIPI12) |
 				BIT_ULL(PACKER_FMT_VER3_MIPI14) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
-				BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
@@ -1307,7 +1309,11 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		/* BUS Client 1 DS4_Y */
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
-			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_TP_10),
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_TP_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_16BPP),
 			.name                     = "DS4_Y",
 			.line_based               = 1,
 			.mid                      = {(45 <<  16) | 44, (47 << 16) | 46,
@@ -1320,7 +1326,11 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		/* BUS Client 2 DS4_C */
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
-			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_TP_10),
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_TP_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_16BPP),
 			.name                     = "DS4_C",
 			.line_based               = 1,
 			.mid                      = {(51 <<  16) | 50, (53 << 16) | 52,
@@ -1333,7 +1343,11 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		/* BUS Client 3 DS16_Y */
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
-			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_TP_10),
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_TP_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_16BPP),
 			.name                     = "DS16_Y",
 			.line_based               = 1,
 			.mid                      = {(39 <<  16) | 38, (41 << 16) | 40,
@@ -1346,7 +1360,11 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		/* BUS Client 4 DS16_C */
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
-			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_TP_10),
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_TP_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_16BPP),
 			.name                     = "DS16_C",
 			.line_based               = 1,
 			.mid                      = {(45 <<  16) | 44, (47 << 16) | 46,
@@ -1360,12 +1378,16 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
-				BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_16BPP) |
 				BIT_ULL(PACKER_FMT_VER3_MIPI10) |
+				BIT_ULL(PACKER_FMT_VER3_MIPI12) |
+				BIT_ULL(PACKER_FMT_VER3_MIPI14) |
 				BIT_ULL(PACKER_FMT_VER3_TP_10),
 			.rcs_en_mask              = 0x200,
 			.name                     = "DS2_Y",
@@ -1381,7 +1403,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
-				BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
@@ -1403,6 +1427,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_1,
 			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10),
 			.name                     = "FD_Y",
@@ -1417,6 +1442,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_1,
 			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10),
 			.name                     = "FD_C",
@@ -1430,7 +1456,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		/* BUS Client 9 PIXEL RAW */
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
-			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
@@ -1560,8 +1589,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		/* BUS Client 20 PDAF_1 */
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_3,
-			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
-				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_16BPP),
@@ -1576,7 +1604,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		{
 			.comp_group               =  CAM_VFE_BUS_VER3_COMP_GRP_3,
 			.supported_pack_formats   =  BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
-				BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
@@ -1605,7 +1635,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_MIPI10) |
 				BIT_ULL(PACKER_FMT_VER3_MIPI12) | BIT_ULL(PACKER_FMT_VER3_MIPI14) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
-				BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
@@ -1623,7 +1652,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_MIPI10) |
 				BIT_ULL(PACKER_FMT_VER3_MIPI12) | BIT_ULL(PACKER_FMT_VER3_MIPI14) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
-				BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
@@ -1641,7 +1669,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_MIPI10) |
 				BIT_ULL(PACKER_FMT_VER3_MIPI12) | BIT_ULL(PACKER_FMT_VER3_MIPI14) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_128) |
-				BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
