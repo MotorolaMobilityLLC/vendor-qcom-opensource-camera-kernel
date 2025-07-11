@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_ISP_HW_MGR_INTF_H_
@@ -447,16 +447,18 @@ struct cam_isp_hw_reg_update_event_data {
 /**
  * struct cam_isp_hw_epoch_event_data - Event payload for CAM_HW_EVENT_EPOCH
  *
- * @timestamp:     Qtimer time stamp for the sof event in the current frame
- * @frame_id_meta: Frame id value corresponding to this frame
- * @boot_time:     Boot time stamp for the sof event in the current frame
- * @camif_irq:     Indicate whether camif irq is enabled or not
+ * @timestamp:         Qtimer time stamp for the sof event in the current frame
+ * @frame_id_meta:     Frame id value corresponding to this frame
+ * @boot_time:         Boot time stamp for the sof event in the current frame
+ * @camif_irq:         Indicate whether camif irq is enabled or not
+ * @start_early_apply: Indicate whether such EPOCH0/1 handling opens early apply window
  */
 struct cam_isp_hw_epoch_event_data {
 	uint64_t       timestamp;
 	uint32_t       frame_id_meta;
 	uint64_t       boot_time;
 	bool           camif_irq;
+	bool           start_early_apply;
 };
 
 /**
@@ -640,6 +642,7 @@ struct cam_isp_hw_cmd_args {
  * @start_only:                Send start only to hw drivers. No init to be done.
  * @aup_write:                 Indicates if AUP needs to be programmed during CSID start
  * @dyn_eof_enable:            Indicates if dynamic EOF feature is enabled
+ * @early_apply_enable:        Indicates if early apply is enabled under current usecase
  *
  */
 struct cam_isp_start_args {
@@ -648,6 +651,7 @@ struct cam_isp_start_args {
 	bool                      start_only;
 	bool                      aup_write;
 	bool                      dyn_eof_enable;
+	bool                      early_apply_enable;
 };
 
 /**

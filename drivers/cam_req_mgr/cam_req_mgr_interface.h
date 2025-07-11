@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_REQ_MGR_INTERFACE_H
@@ -269,15 +269,17 @@ enum cam_req_mgr_msg_type {
 
 /**
  * struct cam_req_mgr_trigger_notify
- * @link_hdl          : link identifier
- * @dev_hdl           : device handle which has sent this req id
- * @frame_id          : frame id for internal tracking
- * @trigger           : trigger point of this notification, CRM will send apply
- *                      only to the devices which subscribe to this point.
- * @sof_timestamp_val : Captured time stamp value at sof hw event
- * @req_id            : req id which returned buf_done
- * @trigger_id        : ID to differentiate between the trigger devices
- * @boot_timestamp    : Captured boot time stamp value at sof hw event
+ * @link_hdl               : link identifier
+ * @dev_hdl                : device handle which has sent this req id
+ * @frame_id               : frame id for internal tracking
+ * @trigger                : trigger point of this notification, CRM will send apply
+ *                           only to the devices which subscribe to this point.
+ * @sof_timestamp_val      : Captured time stamp value at sof hw event
+ * @req_id                 : req id which returned buf_done
+ * @trigger_id             : ID to differentiate between the trigger devices
+ * @boot_timestamp         : Captured boot time stamp value at sof hw event
+ * @early_apply_trigger    : Indicate whether it's triggered by EPOCH irq(last trigger time)
+ *                           or RUP ACK/User config event
  */
 struct cam_req_mgr_trigger_notify {
 	int32_t  link_hdl;
@@ -288,6 +290,7 @@ struct cam_req_mgr_trigger_notify {
 	uint64_t req_id;
 	int32_t  trigger_id;
 	uint64_t boot_timestamp;
+	bool     early_apply_trigger;
 };
 
 /**
@@ -424,6 +427,7 @@ struct cam_req_mgr_device_info {
  * @mode_switch_max_delay : max modeswitch delay on this link
  * @crm_cb          : callback funcs to communicate with req mgr
  * @trigger_id      : Unique ID provided to the triggering device
+ * @disable_early_apply: Disable early apply feature
  */
 struct cam_req_mgr_core_dev_link_setup {
 	int32_t                    link_enable;
@@ -433,6 +437,7 @@ struct cam_req_mgr_core_dev_link_setup {
 	enum cam_modeswitch_delay  mode_switch_max_delay;
 	struct cam_req_mgr_crm_cb *crm_cb;
 	int32_t                    trigger_id;
+	bool                       disable_early_apply;
 };
 
 /**

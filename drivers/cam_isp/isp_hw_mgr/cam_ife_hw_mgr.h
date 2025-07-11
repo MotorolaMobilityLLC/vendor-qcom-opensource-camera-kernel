@@ -789,6 +789,24 @@ struct cam_ife_hw_mini_dump_data {
 };
 
 /**
+ * struct cam_ife_csid_start_flag - Start flags for starting CSID dev
+ *
+ * @start_only:         start only, no init required
+ * @is_drv_config_en:   If drv config is enabled
+ * @aup_write:          Indicates if AUP needs to be programmed during starting CSID
+ * @dyn_eof_enable:     Indicates if dynamic EOF feature is enabled
+ * @early_apply_enable: Indicates if early apply is enabled under current usecase
+ *
+ */
+struct cam_ife_csid_start_flag {
+	bool     is_internal_start;
+	bool     start_only;
+	bool     aup_write;
+	bool     dyn_eof_enable;
+	bool     early_apply_enable;
+};
+
+/**
  * cam_ife_hw_mgr_init()
  *
  * @brief:              Initialize the IFE hardware manger. This is the

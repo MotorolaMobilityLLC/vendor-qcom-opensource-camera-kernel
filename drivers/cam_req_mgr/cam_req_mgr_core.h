@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #ifndef _CAM_REQ_MGR_CORE_H_
 #define _CAM_REQ_MGR_CORE_H_
@@ -140,9 +140,10 @@ enum crm_req_state {
 /**
  * enum crm_slot_status
  * State machine for life cycle of request in input queue
- * NO_REQ     : empty slot
- * REQ_ADDED  : new entry in slot
- * REQ_PENDING    : waiting for next trigger to apply
+ * NO_REQ         : empty slot
+ * REQ_ADDED      : new entry in slot
+ * REQ_PENDING    : waiting for next trigger to check link readiness
+ * REQ_WAIT       : req is ready but wait for next trigger to apply
  * REQ_READY      : req has ready
  * REQ_APPLIED    : req is sent to all devices
  * INVALID    : invalid state
@@ -151,6 +152,7 @@ enum crm_slot_status {
 	CRM_SLOT_STATUS_NO_REQ,
 	CRM_SLOT_STATUS_REQ_ADDED,
 	CRM_SLOT_STATUS_REQ_PENDING,
+	CRM_SLOT_STATUS_REQ_WAIT,
 	CRM_SLOT_STATUS_REQ_READY,
 	CRM_SLOT_STATUS_REQ_APPLIED,
 	CRM_SLOT_STATUS_INVALID,
@@ -473,6 +475,8 @@ struct cam_req_mgr_connected_device {
  * @open_req_cnt                : Counter to keep track of open requests that are yet
  *                                to be serviced in the kernel.
  * @last_flush_id               : Last request to flush
+ * @is_early_applied            : Indicate whether have request early applied on current frame
+ * @available_to_early_apply    : Indicate whether it falls in RUP ACK and EPOCH apply window
  * @is_used                     : 1 if link is in use else 0
  * @is_master                   : Based on pd among links, the link with the highest pd
  *                                is assigned as master
@@ -526,6 +530,8 @@ struct cam_req_mgr_core_link {
 	bool                                 sync_link_sof_skip;
 	uint32_t                             open_req_cnt;
 	int64_t                              last_flush_id;
+	bool                                 is_early_applied;
+	bool                                 available_to_early_apply;
 	atomic_t                             is_used;
 	bool                                 is_master;
 	bool                                 initial_skip;
@@ -586,6 +592,7 @@ struct cam_req_mgr_core_session {
  * @disable_sensor_standby : Disable synced resume feature including
  *                           sensor standby8
  * @simulate_skip_frame    : Simulate a skip if set
+ * @disable_early_apply    : Disable early apply feature if set
  */
 struct cam_req_mgr_core_device {
 	struct list_head             session_head;
@@ -593,6 +600,7 @@ struct cam_req_mgr_core_device {
 	bool                         recovery_on_apply_fail;
 	bool                         disable_sensor_standby;
 	bool                         simulate_skip_frame;
+	bool                         disable_early_apply;
 };
 
 /**

@@ -1695,10 +1695,7 @@ static int cam_ife_mgr_csid_start_hw(
 	struct   cam_ife_hw_mgr_ctx *ctx,
 	struct cam_isp_prepare_hw_update_data *hw_update_data,
 	uint32_t primary_rdi_csid_res,
-	bool     is_internal_start,
-	bool     start_only,
-	bool     aup_write,
-	bool     dyn_eof_enable)
+	struct   cam_ife_csid_start_flag *csid_start_flag)
 {
 	struct cam_isp_hw_mgr_res      *hw_mgr_res;
 	struct cam_isp_resource_node   *isp_res;
@@ -1766,13 +1763,13 @@ static int cam_ife_mgr_csid_start_hw(
 
 			start_args.cdm_hw_idx = ctx->cdm_hw_idx;
 			start_args.is_secure = is_secure;
-			start_args.is_internal_start = is_internal_start;
-			start_args.start_only = start_only;
+			start_args.is_internal_start = csid_start_flag->is_internal_start;
+			start_args.start_only = csid_start_flag->start_only;
 			start_args.is_drv_config_en = (bool) ctx->drv_path_idle_en;
-			start_args.aup_write = aup_write;
-			start_args.dyn_eof_enable = dyn_eof_enable;
-			hw_intf->hw_ops.start(hw_intf->hw_priv, &start_args,
-			    sizeof(start_args));
+			start_args.aup_write = csid_start_flag->aup_write;
+			start_args.dyn_eof_enable = csid_start_flag->dyn_eof_enable;
+			start_args.early_apply_enable = csid_start_flag->early_apply_enable;
+			hw_intf->hw_ops.start(hw_intf->hw_priv, &start_args, sizeof(start_args));
 		}
 	}
 
@@ -2302,6 +2299,41 @@ static void cam_ife_hw_mgr_dump_acq_rsrc_for_all_ctx(void)
 		cam_ife_hw_mgr_dump_acquire_resources(ctx);
 	}
 	mutex_unlock(&g_ife_hw_mgr.ctx_mutex);
+}
+
+static inline void cam_ife_hw_mgr_decide_early_apply(struct cam_ife_hw_mgr_ctx *hw_mgr_ctx,
+	struct cam_hw_acquire_args *acquire_args)
+{
+	bool is_early_apply_applicable = false;
+	uint32_t num_exposure = 0;
+	int i;
+
+	if (hw_mgr_ctx->flags.is_hw_ctx_acq) {
+		for (i = 0; i < CAM_ISP_MULTI_CTXT_MAX; i++) {
+			if (!hw_mgr_ctx->acq_hw_ctxt_src_dst_map[i])
+				continue;
+
+			num_exposure += 1;
+		}
+
+		/* Only enable early apply on single exposure use case after v980 */
+		if (num_exposure == 1)
+			is_early_apply_applicable = true;
+	} else {
+		/* Backward compatible for IFE usecases for targets before v980 */
+		if (hw_mgr_ctx->ctx_type != CAM_IFE_CTX_TYPE_SFE)
+			is_early_apply_applicable = true;
+	}
+
+	if (hw_mgr_ctx->flags.is_rdi_only_context ||
+		hw_mgr_ctx->flags.is_aeb_mode ||
+		hw_mgr_ctx->flags.rdi_lcr_en)
+		is_early_apply_applicable = false;
+
+	CAM_DBG(CAM_ISP, "Early apply applicable usecase: %s",
+		CAM_BOOL_TO_YESNO(is_early_apply_applicable));
+
+	acquire_args->is_early_apply_applicable = is_early_apply_applicable;
 }
 
 static void cam_ife_hw_mgr_print_acquire_info(
@@ -6802,6 +6834,8 @@ static int cam_ife_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 	acquire_args->op_params.fcg_caps =
 		&g_ife_hw_mgr.isp_caps.fcg_caps;
 
+	cam_ife_hw_mgr_decide_early_apply(ife_ctx, acquire_args);
+
 	cam_ife_hw_mgr_print_acquire_info(ife_ctx, total_pix_port,
 		total_pd_port, total_rdi_port, rc);
 
@@ -8761,6 +8795,7 @@ static int cam_ife_mgr_restart_hw(void *start_hw_args)
 	struct cam_hw_start_args         *start_args = start_hw_args;
 	struct cam_ife_hw_mgr_ctx        *ctx;
 	struct cam_isp_hw_mgr_res        *hw_mgr_res;
+	struct cam_ife_csid_start_flag    flag = {0};
 	uint32_t                          i;
 
 	if (!start_hw_args) {
@@ -8813,8 +8848,7 @@ static int cam_ife_mgr_restart_hw(void *start_hw_args)
 
 	CAM_DBG(CAM_ISP, "START CSID HW ... in ctx id:%u", ctx->ctx_index);
 	/* Start the IFE CSID HW devices */
-	rc = cam_ife_mgr_csid_start_hw(ctx, NULL, CAM_IFE_PIX_PATH_RES_MAX, false,
-		false, false, false);
+	rc = cam_ife_mgr_csid_start_hw(ctx, NULL, CAM_IFE_PIX_PATH_RES_MAX, &flag);
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Error in starting CSID HW in ctx id:%u", ctx->ctx_index);
 		goto err;
@@ -8984,6 +9018,7 @@ static int cam_ife_mgr_start_hw(void *hw_mgr_priv, void *start_hw_args)
 	struct cam_hw_intf                  *hw_intf;
 	struct cam_hw_config_args            *cfg;
 	struct cam_isp_prepare_hw_update_data *hw_update_data;
+	struct cam_ife_csid_start_flag       csid_start_flag = {0};
 
 	primary_rdi_src_res = CAM_ISP_HW_VFE_IN_MAX;
 	primary_rdi_csid_res = CAM_IFE_PIX_PATH_RES_MAX;
@@ -9216,8 +9251,7 @@ start_only:
 		}
 	}
 
-	CAM_DBG(CAM_ISP, "START BUS RD ... in ctx id:%u",
-		ctx->ctx_index);
+	CAM_DBG(CAM_ISP, "START BUS RD ... in ctx id:%u", ctx->ctx_index);
 	list_for_each_entry(hw_mgr_res, &ctx->res_list_ife_in_rd, list) {
 		rc = cam_ife_hw_mgr_start_hw_res(hw_mgr_res, ctx);
 		if (rc) {
@@ -9238,12 +9272,14 @@ start_only:
 
 	cfg = &start_isp->hw_config;
 	hw_update_data = (struct cam_isp_prepare_hw_update_data *)cfg->priv;
-	CAM_DBG(CAM_ISP, "START CSID HW ... in ctx id:%u",
-		ctx->ctx_index);
+	CAM_DBG(CAM_ISP, "START CSID HW ... in ctx id:%u", ctx->ctx_index);
 	/* Start the IFE CSID HW devices */
-	rc = cam_ife_mgr_csid_start_hw(ctx, hw_update_data, primary_rdi_csid_res,
-		start_isp->is_internal_start, start_isp->start_only,
-		start_isp->aup_write, start_isp->dyn_eof_enable);
+	csid_start_flag.is_internal_start = start_isp->is_internal_start;
+	csid_start_flag.start_only = start_isp->start_only;
+	csid_start_flag.aup_write = start_isp->aup_write;
+	csid_start_flag.dyn_eof_enable = start_isp->dyn_eof_enable;
+	csid_start_flag.early_apply_enable = start_isp->early_apply_enable;
+	rc = cam_ife_mgr_csid_start_hw(ctx, hw_update_data, primary_rdi_csid_res, &csid_start_flag);
 	if (rc)
 		goto err;
 
@@ -17623,6 +17659,10 @@ static int cam_ife_hw_mgr_handle_csid_camif_epoch(
 		}
 
 		cam_hw_mgr_reset_out_of_sync_cnt(ctx);
+
+		/* Suppose to be false if it's not under early apply usecase */
+		if (event_info->flag & BIT(CAM_ISP_HW_EVENT_FLAG_EARLY_EPOCH))
+			epoch_event_data.start_early_apply = true;
 
 		ife_hw_irq_epoch_cb(ctx->common.cb_priv,
 			CAM_ISP_HW_EVENT_EPOCH, (void *)&epoch_event_data);

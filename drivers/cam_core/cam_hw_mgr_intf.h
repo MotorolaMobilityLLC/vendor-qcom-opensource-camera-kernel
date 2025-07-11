@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_HW_MGR_INTF_H_
@@ -185,28 +185,29 @@ struct cam_hw_acquire_stream_caps {
 /**
  * struct cam_hw_acquire_args - Payload for acquire command
  *
- * @context_data:          Context data pointer for the callback function
- * @ctx_id:                Core context id
- * @event_cb:              Callback function array
- * @sec_pf_evt_cb:         Callback function for secondary page fault from HW to ctx.
- *                         It's the callback that pertains to a PF not directly on
- *                         this HW. But a different block to which this HW is
- *                         associated or is a client of
- * @num_acq:               Total number of acquire in the payload
- * @acquire_info:          Acquired resource array pointer
- * @ctxt_to_hw_map:        HW context (returned)
- * @hw_mgr_ctx_id:         HWMgr context id(returned)
- * @op_flags:              Used as bitwise params from hw_mgr to ctx
- *                         See xxx_hw_mgr_intf.h for definitions
- * @acquired_hw_id:        Acquired hardware mask
- * @acquired_hw_path:      Acquired path mask for an input
- *                         if input splits into multiple paths,
- *                         its updated per hardware
- * @valid_acquired_hw:     Valid num of acquired hardware
- * @total_ports_acq:       Total acquired ports
- * @op_params:             OP Params from hw_mgr to ctx
- * @mini_dump_cb:          Mini dump callback function
- * @api_version:           Version of the acquire API
+ * @context_data:           Context data pointer for the callback function
+ * @ctx_id:                 Core context id
+ * @event_cb:               Callback function array
+ * @sec_pf_evt_cb:          Callback function for secondary page fault from HW to ctx.
+ *                          It's the callback that pertains to a PF not directly on
+ *                          this HW. But a different block to which this HW is
+ *                          associated or is a client of
+ * @num_acq:                Total number of acquire in the payload
+ * @acquire_info:           Acquired resource array pointer
+ * @ctxt_to_hw_map:         HW context (returned)
+ * @hw_mgr_ctx_id:          HWMgr context id(returned)
+ * @op_flags:               Used as bitwise params from hw_mgr to ctx
+ *                          See xxx_hw_mgr_intf.h for definitions
+ * @acquired_hw_id:         Acquired hardware mask
+ * @acquired_hw_path:       Acquired path mask for an input
+ *                          if input splits into multiple paths,
+ *                          its updated per hardware
+ * @valid_acquired_hw:      Valid num of acquired hardware
+ * @total_ports_acq:        Total acquired ports
+ * @op_params:              OP Params from hw_mgr to ctx
+ * @mini_dump_cb:           Mini dump callback function
+ * @api_version:            Version of the acquire API
+ * @is_early_apply_applicable: Indicate whether it's under early apply applicable usecase
  *
  */
 struct cam_hw_acquire_args {
@@ -227,6 +228,7 @@ struct cam_hw_acquire_args {
 	struct cam_hw_acquire_stream_caps op_params;
 	cam_ctx_mini_dump_cb_func    mini_dump_cb;
 	uint32_t                     api_version;
+	bool                         is_early_apply_applicable;
 };
 
 /**

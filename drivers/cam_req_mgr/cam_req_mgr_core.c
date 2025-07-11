@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/module.h>
@@ -177,12 +177,14 @@ static struct cam_req_mgr_req_tbl *__cam_req_mgr_find_pd_tbl(
  * @tbl           : cam_req_mgr_req_tbl
  * @curr_idx      : slot idx
  * @trigger       : Trigger point
+ * @check_only    : Indicate it's checking only or executing the injection
  *
  * @return   : 0 for success, negative for failure
  */
 static int __cam_req_mgr_inject_delay(
 	struct cam_req_mgr_req_tbl *tbl,
-	int32_t curr_idx, uint32_t trigger)
+	int32_t curr_idx, uint32_t trigger,
+	bool check_only)
 {
 	struct cam_req_mgr_tbl_slot *slot = NULL;
 	int rc = 0;
@@ -191,14 +193,16 @@ static int __cam_req_mgr_inject_delay(
 		slot = &tbl->slot[curr_idx];
 		if ((trigger == CAM_TRIGGER_POINT_SOF) &&
 			(slot->inject_delay_at_sof > 0)) {
-			slot->inject_delay_at_sof--;
+			if (!check_only)
+				slot->inject_delay_at_sof--;
 			CAM_DBG(CAM_CRM,
 				"Delay injected by pd %d device at SOF, inject_delay_at_sof:%d",
 				tbl->pd, slot->inject_delay_at_sof);
 			rc = -EAGAIN;
 		} else if ((trigger == CAM_TRIGGER_POINT_EOF) &&
 			(slot->inject_delay_at_eof > 0)) {
-			slot->inject_delay_at_eof--;
+			if (!check_only)
+				slot->inject_delay_at_eof--;
 			CAM_DBG(CAM_CRM,
 				"Delay injected by pd %d device at EOF, inject_delay_at_eof:%d",
 				tbl->pd, slot->inject_delay_at_eof);
@@ -2177,7 +2181,7 @@ static int __cam_req_mgr_check_multi_sync_link_ready(
 	}
 
 	rc = __cam_req_mgr_inject_delay(link->req.l_tbl,
-		slot->idx, trigger);
+		slot->idx, trigger, false);
 	if (rc < 0) {
 		CAM_DBG(CAM_CRM,
 			"Req: %lld needs to inject delay at %s",
@@ -2252,7 +2256,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 	 * Check if new read index,
 	 * - if in pending  state, traverse again to complete
 	 *    transaction of this read index.
-	 * - if in applied_state, somthign wrong.
+	 * - if in applied_state, something wrong.
 	 * - if in no_req state, no new req
 	 */
 	CAM_DBG(CAM_REQ|CAM_CRM,
@@ -2278,12 +2282,10 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		goto end;
 
 	if (trigger == CAM_TRIGGER_POINT_SOF) {
-
 		if (slot->status == CRM_SLOT_STATUS_NO_REQ) {
 			CAM_DBG(CAM_CRM, "No Pending req");
 			rc = 0;
-			__cam_req_mgr_notify_frame_skip(link,
-				trigger);
+			__cam_req_mgr_notify_frame_skip(link, trigger);
 			goto end;
 		}
 
@@ -2313,9 +2315,13 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		 */
 		if (trigger == CAM_TRIGGER_POINT_SOF)
 			link->last_sof_trigger_jiffies = jiffies;
-
 	}
 
+	/*
+	 * If link slot falls into READY stauts, link slot readiness should have been checked
+	 * and apply_data should have been updated . Explicitly checking the link may
+	 * miss intended skips.
+	 */
 	if (slot->status != CRM_SLOT_STATUS_REQ_READY) {
 		if (slot->sync_mode == CAM_REQ_MGR_SYNC_MODE_SYNC) {
 			/*
@@ -2358,7 +2364,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 
 			if (!rc) {
 				rc = __cam_req_mgr_inject_delay(link->req.l_tbl,
-					slot->idx, trigger);
+					slot->idx, trigger, false);
 				if (rc < 0)
 					CAM_DBG(CAM_CRM,
 						"Req: %lld needs to inject delay at %s",
@@ -2375,7 +2381,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 			/*
 			 * If traverse result is not success, then some devices
 			 * are not ready with packet for the asked request id,
-			 * hence try again in next sof
+			 * hence try again in next trigger point
 			 */
 			slot->status = CRM_SLOT_STATUS_REQ_PENDING;
 			spin_lock_bh(&link->link_state_spin_lock);
@@ -2386,31 +2392,49 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 				 * @TODO: gracefully handle if recovery fails.
 				 */
 				CAM_ERR_RATE_LIMIT(CAM_CRM,
-					"FATAL recovery cant finish idx %d status %d",
+					"FATAL recovery can't finish idx %d status %d",
 					in_q->rd_idx,
 					in_q->slot[in_q->rd_idx].status);
 				rc = -EPERM;
 			}
 			spin_unlock_bh(&link->link_state_spin_lock);
+			if (trigger_data->early_apply_trigger) {
+				slot->status = CRM_SLOT_STATUS_REQ_WAIT;
+				CAM_WARN(CAM_CRM,
+					"Not expected: devices are not ready when notifying trigger at early EPOCH, link hdl: 0x%x",
+					link->link_hdl);
+				rc = -EAGAIN;
+				goto end;
+			}
 			__cam_req_mgr_notify_frame_skip(link, trigger);
 			__cam_req_mgr_validate_crm_wd_timer(link);
 			goto end;
 		} else {
 			slot->status = CRM_SLOT_STATUS_REQ_READY;
 			link->is_sending_req = true;
-			CAM_DBG(CAM_REQ|CAM_CRM,
-				"linx_hdl %x Req[%lld] idx %d ready to apply",
-				link->link_hdl, in_q->slot[in_q->rd_idx].req_id,
-				in_q->rd_idx);
+			/* TODO: logs */
+			CAM_DBG(CAM_CRM,
+				"link_hdl 0x%x Req[%lld] idx %d ready to apply at %s EPOCH",
+				link->link_hdl, in_q->slot[in_q->rd_idx].req_id, in_q->rd_idx,
+				(trigger_data->early_apply_trigger) ? "early" : "normal");
 		}
 	} else {
-		rc = __cam_req_mgr_inject_delay(link->req.l_tbl,
-			slot->idx, trigger);
-		if (rc < 0) {
+		rc = __cam_req_mgr_inject_delay(link->req.l_tbl, slot->idx, trigger,
+			trigger_data->early_apply_trigger);
+		if (rc) {
 			CAM_DBG(CAM_CRM,
-				"linx_hdl %x Req: %lld needs to inject delay at %s",
+				"link_hdl %x Req: %lld needs to inject delay at %s",
 				link->link_hdl, slot->req_id,
 				(trigger == CAM_TRIGGER_POINT_SOF) ? "SOF" : "EOF");
+
+			if (trigger_data->early_apply_trigger) {
+				slot->status = CRM_SLOT_STATUS_REQ_WAIT;
+				CAM_DBG(CAM_CRM,
+					"Devices are not ready after injecting delay at early EPOCH, make final decision at normal EPOCH, link hdl: 0x%x",
+					link->link_hdl);
+				rc = -EAGAIN;
+				goto end;
+			}
 			__cam_req_mgr_notify_frame_skip(link, trigger);
 			__cam_req_mgr_validate_crm_wd_timer(link);
 			goto end;
@@ -2421,7 +2445,10 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 	rc = __cam_req_mgr_send_req(link, link->req.in_q, trigger, &dev);
 	if (rc < 0) {
 		/* Apply req failed retry at next sof */
-		slot->status = CRM_SLOT_STATUS_REQ_PENDING;
+		if (trigger_data->early_apply_trigger)
+			slot->status = CRM_SLOT_STATUS_REQ_WAIT;
+		else
+			slot->status = CRM_SLOT_STATUS_REQ_PENDING;
 		link->is_sending_req = false;
 
 		if (!link->wq_congestion && dev) {
@@ -2508,11 +2535,16 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		if (is_applied) {
 			slot->status = CRM_SLOT_STATUS_REQ_APPLIED;
 
-			CAM_DBG(CAM_CRM, "req %d is applied on link %x success",
-				slot->req_id,
-				link->link_hdl);
+			CAM_DBG(CAM_CRM, "req %d is applied on link %x success at %s EPOCH",
+				slot->req_id, link->link_hdl,
+				(trigger_data->early_apply_trigger) ? "early" : "normal");
+
 			idx = in_q->rd_idx;
 			reset_step = link->max_delay;
+
+			if (trigger_data->early_apply_trigger)
+				link->is_early_applied = true;
+			link->available_to_early_apply = false;
 
 			for (i = 0; i < link->num_sync_links; i++) {
 				if (link->sync_link[i]) {
@@ -2534,10 +2566,16 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		link->is_sending_req = false;
 	}
 
+	/* Reset is_early_applied flag at EPOCH0 */
+	if (!trigger_data->early_apply_trigger &&
+		(trigger == CAM_TRIGGER_POINT_SOF))
+		link->is_early_applied = false;
 	return rc;
 
 end:
 	mutex_unlock(&session->lock);
+	/* Force resetting the flag when any device on the link is not ready */
+	link->is_early_applied = false;
 	return rc;
 }
 
@@ -2899,6 +2937,7 @@ static void __cam_req_mgr_destroy_link_info(struct cam_req_mgr_core_link *link)
 	link->num_devs = 0;
 	link->max_delay = CAM_PIPELINE_DELAY_0;
 	link->min_delay = CAM_PIPELINE_DELAY_2;
+	link->is_early_applied = false;
 }
 
 /**
@@ -2960,6 +2999,9 @@ static struct cam_req_mgr_core_link *__cam_req_mgr_reserve_link(
 
 	link->parent = (void *)session;
 	link->is_sending_req = false;
+
+	/* Although cleaned up during unlink, reset it here to make sure as well */
+	link->is_early_applied = false;
 
 	for (i = 0; i < MAXIMUM_LINKS_PER_SESSION - 1; i++)
 		link->sync_link[i] = NULL;
@@ -3148,6 +3190,7 @@ static int __cam_req_mgr_try_cancel_req(struct cam_req_mgr_core_link *link,
 
 	switch (slot->status) {
 	case CRM_SLOT_STATUS_REQ_PENDING:
+	case CRM_SLOT_STATUS_REQ_WAIT:
 	case CRM_SLOT_STATUS_REQ_APPLIED:
 		pd = __cam_req_mgr_get_dev_pd(link, CAM_REQ_MGR_DEVICE_IFE);
 		if ((pd < 0) || (pd >= CAM_PIPELINE_DELAY_MAX)) {
@@ -3431,6 +3474,113 @@ end:
 }
 
 /**
+ * __cam_req_mgr_update_link_slot()
+ *
+ * @brief: This runs in workq thread context when adding request in CRM. Call this function
+ *         to check whether (sync) link is ready to apply and then update the link slot
+ *         status accordingly. This reduces the overhead of schdueling tasks for early apply.
+ * @link:  link information
+ * @tbl:   pd table
+ * @idx:   idx of the pd slot in tbl
+ *
+ * @return:    0 on success.
+ */
+static int __cam_req_mgr_update_link_slot(
+	struct cam_req_mgr_core_link *link,
+	struct cam_req_mgr_req_tbl   *tbl,
+	int                           idx)
+{
+	int                           rc = 0, max_pd_idx, i;
+	struct cam_req_mgr_slot      *link_slot;
+	struct cam_req_mgr_req_queue *in_q = link->req.in_q;
+	struct cam_req_mgr_core_link *tmp_link;
+
+	/*
+	 * Update the link slot here if single link is ready, take the following steps:
+	 * 1. Find the pd slot with the max pd
+	 * 2. Traverse through the link and check the readiness
+	 * 3. Update the link slot status if it's ready
+	 */
+
+	/* Find the max pd idx */
+	max_pd_idx = idx;
+	cam_common_inc_idx(&max_pd_idx, link->max_delay - tbl->pd, in_q->num_slots);
+	CAM_DBG(CAM_CRM, "max_pd_idx: %d, tbl pd: %d, previous pd slot idx: %d, link hdl: 0x%x",
+		max_pd_idx, tbl->pd, idx, link->link_hdl);
+
+	link_slot = &in_q->slot[max_pd_idx];
+	if (link_slot->status == CRM_SLOT_STATUS_NO_REQ) {
+		CAM_DBG(CAM_CRM, "Link slot is empty, idx: %d, link hdl: 0x%x",
+			max_pd_idx, link->link_hdl);
+		goto end;
+	}
+
+	if ((link_slot->status == CRM_SLOT_STATUS_REQ_READY) ||
+		(link_slot->status == CRM_SLOT_STATUS_REQ_WAIT)) {
+		CAM_WARN(CAM_CRM,
+			"Not expected: Link slot has been ready before add_req, idx: %d, req id: %lld, link hdl: 0x%x",
+			max_pd_idx, link_slot->req_id, link->link_hdl);
+		goto end;
+	}
+
+	/* Traverse the link and check the readiness */
+	if (link_slot->sync_mode == CAM_REQ_MGR_SYNC_MODE_SYNC) {
+		/*
+		 * Early checking is disabled in sync mode, wait for normal EPOCH
+		 * trigger to check and apply
+		 */
+		rc = -EINVAL;
+		CAM_DBG(CAM_CRM,
+			"Early checking is disabled for sync mode, idx: %d, req id: %lld, link hdl: 0x%x",
+			link_slot->idx, link_slot->req_id, link->link_hdl);
+		goto end;
+	} else {
+		if (link->in_msync_mode) {
+			link->in_msync_mode = false;
+			link->initial_sync_req = -1;
+			for (i = 0; i < link->num_sync_links; i++) {
+				if (link->sync_link[i]) {
+					tmp_link = link->sync_link[i];
+					tmp_link->initial_sync_req = -1;
+					tmp_link->in_msync_mode = false;
+				}
+			}
+		}
+
+		/* Early checking for non-synced single link */
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true);
+		if (!rc) {
+			CAM_DBG(CAM_CRM,
+				"Link is ready before injecting delay, idx: %d, req id: %lld, link hdl: 0x%x",
+				link_slot->idx, link_slot->req_id, link->link_hdl);
+			rc = __cam_req_mgr_inject_delay(link->req.l_tbl, link_slot->idx,
+				CAM_TRIGGER_POINT_SOF, true);
+			if (rc) {
+				CAM_DBG(CAM_CRM,
+					"Delay needs to be injected, request: %lld, idx: %d, link hdl: 0x%x",
+					link_slot->req_id, link_slot->idx, link->link_hdl);
+				goto end;
+			} else
+				CAM_DBG(CAM_CRM,
+					"No delay needs to be injected, set link slot status to WAIT, idx: %d, req id: %lld, link hdl: 0x%x",
+					link_slot->idx, link_slot->req_id, link->link_hdl);
+		} else {
+			CAM_DBG(CAM_CRM,
+				"Link is not ready before injecting delay, idx: %d, req id: %lld, link hdl: 0x%x",
+				link_slot->idx, link_slot->req_id, link->link_hdl);
+
+			/* Make sure it's in PENDING status */
+			link_slot->status = CRM_SLOT_STATUS_REQ_PENDING;
+			goto end;
+		}
+	}
+
+	link_slot->status = CRM_SLOT_STATUS_REQ_WAIT;
+end:
+	return rc;
+}
+
+/**
  * cam_req_mgr_process_add_req()
  *
  * @brief: This runs in workque thread context. Call core funcs to check
@@ -3442,10 +3592,11 @@ end:
  */
 int cam_req_mgr_process_add_req(void *priv, void *data)
 {
-	int                                  rc = 0, i;
+	int                                  rc = 0, i = 0, pd;
 	int                                  idx, next_idx = 0;
 	struct cam_req_mgr_add_request      *add_req = NULL;
-	struct cam_req_mgr_core_link        *link = NULL;
+	struct cam_req_mgr_apply            *apply_data;
+	struct cam_req_mgr_core_link        *link = NULL, *tmp_link;
 	struct cam_req_mgr_connected_device *device = NULL, *tmp_dev;
 	struct cam_req_mgr_req_tbl          *tbl = NULL;
 	struct cam_req_mgr_tbl_slot         *slot = NULL;
@@ -3453,6 +3604,8 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 	struct cam_req_mgr_slot             *link_slot = NULL, *next_slot = NULL;
 	struct cam_req_mgr_state_monitor     state;
 	struct cam_req_mgr_link_evt_data     evt_data = {0};
+	struct cam_req_mgr_req_queue        *in_q;
+	bool                                 is_applied = true;
 
 	if (!data || !priv) {
 		CAM_ERR(CAM_CRM, "input args NULL %pK %pK", data, priv);
@@ -3630,13 +3783,11 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 		}
 	}
 
-	if (slot->state != CRM_REQ_STATE_PENDING &&
-		slot->state != CRM_REQ_STATE_EMPTY) {
+	if (slot->state != CRM_REQ_STATE_PENDING && slot->state != CRM_REQ_STATE_EMPTY)
 		CAM_WARN(CAM_CRM,
 			"Unexpected state %d for slot %d map %x for dev %s on link 0x%x",
 			slot->state, idx, slot->req_ready_map,
 			device->dev_info.name, link->link_hdl);
-	}
 
 	slot->state = CRM_REQ_STATE_PENDING;
 	slot->req_ready_map |= BIT(device->dev_bit);
@@ -3658,6 +3809,205 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 		state.dev_hdl = -1;
 		state.frame_id = -1;
 		__cam_req_mgr_update_state_monitor_array(link, &state);
+
+		if (g_crm_core_dev->disable_early_apply) {
+			CAM_DBG(CAM_CRM, "Early apply is disabled through debugfs, link hdl: 0x%x",
+				link->link_hdl);
+			mutex_unlock(&link->req.lock);
+			goto end;
+		}
+
+		/* Check link slot status and update */
+		rc = __cam_req_mgr_update_link_slot(link, tbl, idx);
+		if (rc)
+			CAM_DBG(CAM_CRM,
+				"Failed at updating status of link slot, rc: %d, link hdl: 0x%x, pd: %d, idx: %d",
+				rc, link->link_hdl, tbl->pd, idx);
+
+		if (!link->available_to_early_apply) {
+			CAM_DBG(CAM_CRM, "Early apply window is closed, link hdl: 0x%x",
+				link->link_hdl);
+			mutex_unlock(&link->req.lock);
+			goto end;
+		}
+
+		in_q = link->req.in_q;
+		if (in_q->slot[in_q->rd_idx].status == CRM_SLOT_STATUS_REQ_APPLIED) {
+			CAM_DBG(CAM_CRM,
+				"Slot is already applied, move to the next available slot, current idx: %d, current req id: %lld, link hdl: 0x%x",
+				in_q->rd_idx, in_q->slot[in_q->rd_idx].req_id, link->link_hdl);
+			rc = __cam_req_mgr_move_to_next_req_slot(link);
+			if (rc) {
+				CAM_DBG(CAM_REQ,
+					"No pending req to apply to lower pd devices, skip trigger early apply here, link hdl: 0x%x",
+					link->link_hdl);
+				rc = 0;
+				mutex_unlock(&link->req.lock);
+				goto end;
+			}
+		}
+
+		link_slot = &in_q->slot[in_q->rd_idx];
+		CAM_DBG(CAM_REQ|CAM_CRM,
+			"Add req trigger for Req[%lld] idx %d req_status %d link_hdl %x wd_timeout %d ms",
+			link_slot->req_id, in_q->rd_idx,
+			link_slot->status, link->link_hdl,
+			link_slot->additional_timeout);
+
+		/* For sync link request, wait until normal EPOCH to trigger apply */
+		if (link_slot->sync_mode == CAM_REQ_MGR_SYNC_MODE_SYNC) {
+			CAM_DBG(CAM_CRM,
+				"Early apply is disabled in sync mode, idx: %d, req id: %lld, link hdl: 0x%x",
+				link_slot->idx, link_slot->req_id, link->link_hdl);
+			link_slot->status = CRM_SLOT_STATUS_REQ_PENDING;
+			mutex_unlock(&link->req.lock);
+			goto end;
+		}
+
+		/*
+		 * Only all devices are ready for the request (link slot at WAIT status),
+		 * we continue checking the link and triggering apply if applicable
+		 */
+		if (link_slot->status != CRM_SLOT_STATUS_REQ_WAIT) {
+			CAM_DBG(CAM_CRM,
+				"Link is not at WAIT status during add_req, skip current early apply, status: %u, idx: %d, req id: %lld, link hdl: 0x%x",
+				link_slot->status, link_slot->idx,
+				link_slot->req_id, link->link_hdl);
+			mutex_unlock(&link->req.lock);
+			goto end;
+		}
+
+		if (link->in_msync_mode) {
+			CAM_DBG(CAM_CRM,
+				"Settings master-slave non sync mode for link 0x%x",
+				link->link_hdl);
+			link->in_msync_mode = false;
+			link->initial_sync_req = -1;
+			for (i = 0; i < link->num_sync_links; i++) {
+				if (link->sync_link[i]) {
+					tmp_link = link->sync_link[i];
+					tmp_link->initial_sync_req = -1;
+					tmp_link->in_msync_mode = false;
+				}
+			}
+		}
+
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true);
+		if (rc) {
+			CAM_DBG(CAM_CRM,
+				"Devices are not ready before injecting delay, idx: %d, req id: %lld, link hdl: 0x%x",
+				link_slot->idx, link_slot->req_id, link->link_hdl);
+			mutex_unlock(&link->req.lock);
+			rc = 0;
+			goto end;
+		}
+
+		/*
+		 * Delay may be injected by Flash device at SOF trigger, in such case,
+		 * trigger apply should be decided at normal EPOCH
+		 */
+		rc = __cam_req_mgr_inject_delay(link->req.l_tbl,
+			link_slot->idx, CAM_TRIGGER_POINT_SOF, true);
+		if (rc) {
+			CAM_DBG(CAM_CRM,
+				"Delay should be injected here, then no user config readiness trigger in this frame, idx: %d, req id: %lld, link hdl: 0x%x",
+				link_slot->idx, link_slot->req_id, link->link_hdl);
+			mutex_unlock(&link->req.lock);
+			rc = 0;
+			goto end;
+		}
+
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, false);
+		if (rc) {
+			/* Make sure it stays in PENDING state */
+			link_slot->status = CRM_SLOT_STATUS_REQ_PENDING;
+			CAM_DBG(CAM_CRM,
+				"Link is not ready to prepare apply_data during adding request, ignore the early apply here, idx: %d, req id: %lld, link hdl: 0x%x",
+				link_slot->idx, link_slot->req_id, link->link_hdl);
+			mutex_unlock(&link->req.lock);
+			rc = 0;
+			goto end;
+		}
+
+		/*
+		 * Mark link slot as READY only when all related pd slots are ready and
+		 * apply_data is updated
+		 */
+		link_slot->status = CRM_SLOT_STATUS_REQ_READY;
+		link->is_sending_req = true;
+		CAM_DBG(CAM_REQ,
+			"link_hdl 0x%x Req[%llu] idx %d ready to apply at add req",
+			link->link_hdl, link_slot->req_id, in_q->rd_idx);
+
+		rc = __cam_req_mgr_send_req(link, link->req.in_q, CAM_TRIGGER_POINT_SOF, &device);
+		if (rc) {
+			/*
+			 * Failed at sending requests to devices, ignore errors here and only
+			 * count the failure at EPOCH trigger
+			 */
+			link_slot->status = CRM_SLOT_STATUS_REQ_PENDING;
+			link->is_sending_req = false;
+			mutex_unlock(&link->req.lock);
+			goto end;
+		}
+
+		if (link->retry_cnt)
+			link->retry_cnt = 0;
+
+		__cam_req_mgr_validate_crm_wd_timer(link);
+
+		spin_lock_bh(&link->link_state_spin_lock);
+		if (link->state == CAM_CRM_LINK_STATE_ERR) {
+			CAM_WARN(CAM_CRM, "Err recovery done idx %d", in_q->rd_idx);
+			link->state = CAM_CRM_LINK_STATE_READY;
+		}
+		spin_unlock_bh(&link->link_state_spin_lock);
+
+		apply_data = link->req.apply_data;
+		for (i = 0; i < link->num_devs; i++) {
+			device = &link->l_dev[i];
+			pd = device->dev_info.p_delay;
+
+			if (pd >= CAM_PIPELINE_DELAY_MAX) {
+				rc = -EINVAL;
+				CAM_ERR(CAM_CRM, "link_hdl %x dev %s pd %d greater than max",
+					link->link_hdl, device->dev_info.name, pd);
+				mutex_unlock(&link->req.lock);
+				goto end;
+			}
+
+			/* Check requests are applied on all devices */
+			idx = apply_data[pd].idx;
+			slot = &device->pd_tbl->slot[idx];
+
+			if ((apply_data[pd].req_id != -1) &&
+				(slot->req_apply_map != device->pd_tbl->dev_mask)) {
+				is_applied = false;
+				break;
+			}
+		}
+
+		if (is_applied) {
+			link_slot->status = CRM_SLOT_STATUS_REQ_APPLIED;
+
+			CAM_DBG(CAM_CRM,
+				"req %llu idx %d is applied on link 0x%x success at add req",
+				link_slot->req_id,
+				link_slot->idx,
+				link->link_hdl);
+
+			link->available_to_early_apply = false;
+			link->is_early_applied = true;
+
+			idx = in_q->rd_idx;
+			in_q->last_applied_idx = idx;
+
+			/* Reset current rd_idx - max_delay - 1, which is applied on all devices*/
+			cam_common_dec_idx(&idx, link->max_delay + 1, in_q->num_slots);
+			__cam_req_mgr_reset_req_slot(link, idx);
+		}
+
+		link->is_sending_req = false;
 	}
 	mutex_unlock(&link->req.lock);
 
@@ -3975,6 +4325,33 @@ static int cam_req_mgr_process_trigger(void *priv, void *data)
 	__cam_req_mgr_update_state_monitor_array(link, &state);
 
 	mutex_lock(&link->req.lock);
+	/*
+	 * Actions for normal EPOCH trigger (SOF trigger point):
+	 * - If it's already applied at early EPOCH or User confg readiness, reset
+	 *   is_early_applied flag and return
+	 * - If it's not successfully applied at early EPOCH, try to apply at normal EPOCH now
+	 * - Close early apply window
+	 */
+	if (!trigger_data->early_apply_trigger &&
+		trigger_data->trigger == CAM_TRIGGER_POINT_SOF &&
+		!g_crm_core_dev->disable_early_apply) {
+		/* Close the early apply window to block other early apply triggered at add req */
+		link->available_to_early_apply = false;
+
+		/*
+		 * Ideally, if requests are applied successfully at early EPOCH/User config,
+		 * normal EPOCH trigger never happens since ISP substate machine changes.
+		 * The validation here prevents corner cases like scheduling delay and
+		 * wrong EPOCH irq cfg programming from userspace
+		 */
+		if (link->is_early_applied) {
+			CAM_DBG(CAM_CRM,
+				"Request was already applied before normal EPOCH, link hdl: 0x%x",
+				link->link_hdl);
+			link->is_early_applied = false;
+			goto release_lock;
+		}
+	}
 
 	if (trigger_data->trigger == CAM_TRIGGER_POINT_SOF) {
 		idx = __cam_req_mgr_find_slot_for_req(in_q,
@@ -4398,10 +4775,10 @@ end:
 static int cam_req_mgr_cb_notify_trigger(
 	struct cam_req_mgr_trigger_notify *trigger_data)
 {
-	int32_t                          rc = 0, trigger_id = 0;
+	int32_t                          rc = 0, trigger_id = 0, next_idx = 0;
 	uint32_t                         trigger;
 	struct crm_workq_task           *task = NULL;
-	struct cam_req_mgr_core_link    *link = NULL;
+	struct cam_req_mgr_core_link    *link;
 	struct cam_req_mgr_trigger_notify   *notify_trigger;
 	struct crm_task_payload         *task_data;
 	struct cam_req_mgr_state_monitor state;
@@ -4420,22 +4797,77 @@ static int cam_req_mgr_cb_notify_trigger(
 		goto end;
 	}
 
-	CAM_DBG(CAM_REQ|CAM_CRM, "link_hdl %x frame_id %lld, trigger %x\n",
+	spin_lock_bh(&link->req.reset_link_spin_lock);
+	in_q = link->req.in_q;
+	if (!in_q) {
+		spin_unlock_bh(&link->req.reset_link_spin_lock);
+		CAM_DBG(CAM_CRM, "in_q ptr NULL, link_hdl %x", trigger_data->link_hdl);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	/* Reduce workq overhead when early apply happens but slot is not ready */
+	if (trigger_data->early_apply_trigger && !g_crm_core_dev->disable_early_apply) {
+		link->is_early_applied = false;
+
+		if (in_q->slot[in_q->rd_idx].status == CRM_SLOT_STATUS_REQ_APPLIED) {
+			next_idx = in_q->rd_idx;
+			cam_common_inc_idx(&next_idx, 1, in_q->num_slots);
+
+			/* Early apply is disabled for sync mode */
+			if (in_q->slot[next_idx].sync_mode == CAM_REQ_MGR_SYNC_MODE_SYNC) {
+				spin_unlock_bh(&link->req.reset_link_spin_lock);
+				CAM_DBG(CAM_CRM,
+					"Next available link slot is at sync mode, disable early apply here, next idx: %d, link hdl: 0x%x",
+					next_idx, link->link_hdl);
+				goto end;
+			}
+
+			/* Early apply is disabled when deferred cdm meta might be applied */
+			if (in_q->slot[next_idx].status == CRM_SLOT_STATUS_NO_REQ) {
+				spin_unlock_bh(&link->req.reset_link_spin_lock);
+				CAM_WARN(CAM_CRM,
+					"There's no request in next link slot, deferred cdm meta might be triggered, postpone it to EPOCH0 apply, next_idx: %d, link hdl: 0x%x",
+					next_idx, link->link_hdl);
+				goto end;
+			}
+
+			if ((in_q->slot[next_idx].status != CRM_SLOT_STATUS_REQ_READY) &&
+				(in_q->slot[next_idx].status != CRM_SLOT_STATUS_REQ_WAIT)) {
+				spin_unlock_bh(&link->req.reset_link_spin_lock);
+				CAM_DBG(CAM_CRM,
+					"Next available link slot is not ready yet, cur idx: %d, cur status: %d, next idx: %d, next status: %d, link hdl: 0x%x",
+					in_q->rd_idx, in_q->slot[link->req.in_q->rd_idx].status,
+					next_idx, in_q->slot[next_idx].status,
+					link->link_hdl);
+				/* Open early apply window to unblock user config trigger later */
+				link->available_to_early_apply = true;
+
+				/*
+				 * Reset CRM WD timer if previous requests got applied on user
+				 * config continuously (No CRM timer reset at add req apply)
+				 */
+				crm_timer_reset(link->watchdog);
+				goto end;
+			}
+		} else if ((in_q->slot[in_q->rd_idx].status != CRM_SLOT_STATUS_REQ_READY) &&
+			(in_q->slot[in_q->rd_idx].status != CRM_SLOT_STATUS_REQ_WAIT)) {
+			/* First request of the link and it is not ready yet */
+			spin_unlock_bh(&link->req.reset_link_spin_lock);
+			CAM_DBG(CAM_CRM,
+				"Current link slot is not ready yet, skip early apply here, rd idx: %u, status: %u, link hdl: 0x%x",
+				in_q->rd_idx, in_q->slot[in_q->rd_idx].status, link->link_hdl);
+			goto end;
+		}
+	}
+
+	CAM_DBG(CAM_REQ, "link_hdl %x frame_id %lld, trigger %x",
 		trigger_data->link_hdl,
 		trigger_data->frame_id,
 		trigger_data->trigger);
 
 	trigger_id = trigger_data->trigger_id;
 	trigger = trigger_data->trigger;
-
-	spin_lock_bh(&link->req.reset_link_spin_lock);
-	in_q = link->req.in_q;
-	if (!in_q) {
-		CAM_DBG(CAM_CRM, "in_q ptr NULL, link_hdl %x", trigger_data->link_hdl);
-		spin_unlock_bh(&link->req.reset_link_spin_lock);
-		rc = -EINVAL;
-		goto end;
-	}
 
 	state.req_state = CAM_CRM_NOTIFY_TRIGGER;
 	state.req_id = in_q->slot[in_q->rd_idx].req_id;
@@ -4522,6 +4954,7 @@ static int cam_req_mgr_cb_notify_trigger(
 	notify_trigger->trigger = trigger_data->trigger;
 	notify_trigger->req_id = trigger_data->req_id;
 	notify_trigger->sof_timestamp_val = trigger_data->sof_timestamp_val;
+	notify_trigger->early_apply_trigger = trigger_data->early_apply_trigger;
 	task->process_cb = &cam_req_mgr_process_trigger;
 	rc = cam_req_mgr_workq_enqueue_task(task, link, CRM_TASK_PRIORITY_0);
 
@@ -4824,6 +5257,7 @@ static int __cam_req_mgr_setup_link_info(struct cam_req_mgr_core_link *link,
 	link_data.crm_cb = &cam_req_mgr_ops;
 	link_data.max_delay = max_delay;
 	link_data.mode_switch_max_delay = max_modeswitch;
+	link_data.disable_early_apply = g_crm_core_dev->disable_early_apply;
 	if (num_trigger_devices == CAM_REQ_MGR_MAX_TRIGGERS)
 		link->dual_trigger = true;
 
@@ -5223,7 +5657,7 @@ int cam_req_mgr_link_v2(struct cam_req_mgr_ver_info *link_info)
 		mutex_unlock(&g_crm_core_dev->crm_lock);
 		return -EINVAL;
 	}
-	CAM_DBG(CAM_CRM, "link reserved %pK %x", link, link->link_hdl);
+	CAM_DBG(CAM_CRM, "link reserved %pK", link);
 
 	root_dev.session_hdl = link_info->u.link_info_v2.session_hdl;
 	root_dev.priv = (void *)link;
@@ -5554,7 +5988,7 @@ int cam_req_mgr_schedule_request_v3(
 	if (sched_req->req_id > link->last_flush_id)
 		link->last_flush_id = 0;
 
-	CAM_DBG(CAM_CRM, "link 0x%x req %lld, sync_mode %d num_links %d",
+	CAM_DBG(CAM_CRM, "link 0x%x, req %lld, sync_mode %d num_links %d",
 		sched_req->link_hdl, sched_req->req_id, sched_req->sync_mode,
 		sched_req->num_links);
 
@@ -5595,7 +6029,7 @@ int cam_req_mgr_schedule_request_v3(
 			if (!sync_links[i] ||
 				(sync_links[i]->link_hdl != sched_req->link_hdls[i])) {
 				CAM_ERR(CAM_CRM,
-					"Invalid sync link, sync link[%d]: %s sched_req->link_hdl: %x sync_links->link_hdl: 0x%x",
+					"Invalid sync link, sync link[%d]: %s, sched_req->link_hdl: %x, sync_links->link_hdl: 0x%x",
 					i, CAM_IS_NULL_TO_STR(sync_links[i]),
 					sched_req->link_hdls[i],
 					((!sync_links[i]) ? CAM_REQ_MGR_DEFAULT_HDL_VAL :

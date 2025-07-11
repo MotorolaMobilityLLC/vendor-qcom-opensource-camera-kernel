@@ -407,6 +407,7 @@ struct cam_ife_csid_core_info {
  * @error_irq_count:        error irq counter
  * @crc_error_irq_count:    crc error irq counter
  * @perf_cnt_frames:        Frame count for perf counter dump
+ * @epoch_cnt:              EPOCH irq counter (Count EPOCH0 and EPOCH1)
  */
 struct cam_ife_csid_hw_counters {
 	uint32_t                          csi2_reserve_cnt;
@@ -414,6 +415,7 @@ struct cam_ife_csid_hw_counters {
 	uint32_t                          error_irq_count;
 	uint32_t                          crc_error_irq_count;
 	uint32_t                          perf_cnt_frames;
+	uint32_t                          epoch_cnt;
 };
 
 /*
@@ -462,6 +464,8 @@ struct cam_ife_csid_debug_info {
  * @domain_id_security      Flag to determine if target has domain-id based security
  * @last_exp_valid:         Flag to indicate if last exp info is valid for epoch callback
  * @dyn_eof_enabled:        Flag to indicate if CSID listens to EOF IRQ dyanmically
+ * @early_apply_enabled:    Flag to indicate if early apply is enabled then CSID can listen
+ *                          to EPOCH1 irq accordingly
  */
 struct cam_ife_csid_hw_flags {
 	bool                  device_enabled;
@@ -481,6 +485,7 @@ struct cam_ife_csid_hw_flags {
 	bool                  domain_id_security;
 	bool                  last_exp_valid;
 	bool                  dyn_eof_enabled;
+	bool                  early_apply_enabled;
 };
 
 /*

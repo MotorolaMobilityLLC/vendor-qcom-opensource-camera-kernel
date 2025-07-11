@@ -83,6 +83,11 @@ enum cam_isp_irq_regs {
 	CAM_ISP_IRQ_REG_MAX
 };
 
+enum cam_isp_hw_event_flag {
+	CAM_ISP_HW_EVENT_FLAG_EARLY_EPOCH,
+	CAM_ISP_HW_EVENT_FLAG_MAX,
+};
+
 /*
  * struct cam_isp_bw_control_args:
  *
@@ -410,6 +415,8 @@ struct cam_isp_hw_bufdone_event_info {
  * @hw_type:           Hw Type sending the event
  * @in_core_idx:       Input core type if CSID error evt
  * @event_data:        Any additional data specific to this event
+ * @event_flag:        HW event flag, corresponding bit will be set based
+ *                     on enum cam_isp_hw_event_flag
  *
  */
 struct cam_isp_hw_event_info {
@@ -421,6 +428,7 @@ struct cam_isp_hw_event_info {
 	uint32_t                       hw_type;
 	uint32_t                       in_core_idx;
 	void                          *event_data;
+	uint32_t                       flag;
 };
 
 /*

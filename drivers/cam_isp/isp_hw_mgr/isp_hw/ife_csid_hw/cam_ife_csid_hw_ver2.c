@@ -1080,6 +1080,17 @@ static int cam_ife_csid_ver2_path_top_half(
 			path_reg->base + reg_offsets->timestamp_curr0_sof_addr);
 	}
 
+	/* Only when early apply is enabled, SOF timestamp is read at EPOCH1 as well */
+	if ((evt_payload->irq_reg_val & path_data->reg_offsets->epoch1_irq_mask) &&
+		csid_hw->flags.early_apply_enabled &&
+		path_data->path_cfg.handle_camif_irq) {
+		evt_payload->sof_ts_reg_val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+			path_reg->base + reg_offsets->timestamp_curr1_sof_addr);
+		evt_payload->sof_ts_reg_val = (evt_payload->sof_ts_reg_val << 32) |
+			cam_io_r_mb(soc_info->reg_map[0].mem_base +
+			path_reg->base + reg_offsets->timestamp_curr0_sof_addr);
+	}
+
 	ktime_get_boottime_ts64(&evt_payload->timestamp);
 	th_payload->evt_payload_priv = evt_payload;
 
@@ -3351,7 +3362,7 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 	struct cam_ife_csid_ver2_reg_info            *csid_reg;
 	struct cam_isp_resource_node                 *res;
 	struct cam_ife_csid_ver2_hw                  *csid_hw = NULL;
-	struct cam_isp_hw_event_info                  evt_info;
+	struct cam_isp_hw_event_info                  evt_info = {0};
 	struct cam_hw_info                           *hw_info;
 	struct cam_ife_csid_ver2_path_data            *path_data;
 	struct cam_isp_sof_ts_data                    sof_and_boot_time;
@@ -3361,6 +3372,7 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 	uint32_t                                      sof_irq_mask = 0;
 	uint32_t                                      eof_irq_mask = 0;
 	uint32_t                                      epoch0_irq_mask = 0;
+	uint32_t                                      epoch1_irq_mask = 0;
 	uint32_t                                      rup_irq_mask = 0;
 	int                                           rc = 0;
 	bool                                          out_of_sync_fatal = false;
@@ -3422,13 +3434,14 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 		eof_irq_mask = csid_reg->ipp_mc_reg->comp_eof_mask;
 		rup_irq_mask = csid_reg->ipp_mc_reg->comp_rup_mask;
 		epoch0_irq_mask = csid_reg->ipp_mc_reg->comp_epoch0_mask;
-		evt_info.res_id   = CAM_IFE_PIX_PATH_RES_IPP;
+		evt_info.res_id = CAM_IFE_PIX_PATH_RES_IPP;
 	} else {
 		sof_irq_mask = path_data->reg_offsets->sof_irq_mask;
 		eof_irq_mask = path_data->reg_offsets->eof_irq_mask;
 		rup_irq_mask = path_data->reg_offsets->rup_irq_mask;
 		epoch0_irq_mask = path_data->reg_offsets->epoch0_irq_mask;
-		evt_info.res_id   = res->res_id;
+		epoch1_irq_mask = path_data->reg_offsets->epoch1_irq_mask;
+		evt_info.res_id = res->res_id;
 	}
 
 	if (irq_status_ipp & eof_irq_mask) {
@@ -3446,7 +3459,36 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 	if (irq_status_ipp & rup_irq_mask)
 		csid_hw->event_cb(csid_hw->token, CAM_ISP_HW_EVENT_REG_UPDATE, (void *)&evt_info);
 
+	/* Only listen to EPOCH1 at primary path */
+	if (!payload->is_mc && (irq_status_ipp & epoch1_irq_mask)) {
+		if (csid_hw->flags.early_apply_enabled) {
+			csid_hw->counters.epoch_cnt++;
+			csid_hw->counters.epoch_cnt %= 2;
+
+			/* First EPOCH IRQ is treated as start of early apply window */
+			if (csid_hw->counters.epoch_cnt)
+				evt_info.flag |= BIT(CAM_ISP_HW_EVENT_FLAG_EARLY_EPOCH);
+		}
+
+		if ((!csid_hw->flags.last_exp_valid) ||
+			(csid_hw->flags.last_exp_valid && path_data->path_cfg.allow_epoch_eof_cb)) {
+			cam_ife_csid_ver2_update_event_ts(&path_data->path_cfg.epoch_ts,
+				&payload->timestamp);
+			csid_hw->event_cb(csid_hw->token, CAM_ISP_HW_EVENT_EPOCH,
+				(void *)&evt_info);
+		}
+	}
+
 	if (irq_status_ipp & epoch0_irq_mask) {
+		if (csid_hw->flags.early_apply_enabled) {
+			csid_hw->counters.epoch_cnt++;
+			csid_hw->counters.epoch_cnt %= 2;
+
+			/* First EPOCH IRQ is treated as start of early apply window */
+			if (csid_hw->counters.epoch_cnt)
+				evt_info.flag |= BIT(CAM_ISP_HW_EVENT_FLAG_EARLY_EPOCH);
+		}
+
 		if ((!csid_hw->flags.last_exp_valid) ||
 			(csid_hw->flags.last_exp_valid && path_data->path_cfg.allow_epoch_eof_cb)) {
 			/*
@@ -5670,6 +5712,9 @@ static int cam_ife_csid_ver2_program_rdi_path(
 
 			if (!csid_hw->flags.dyn_eof_enabled)
 				dbg_frm_irq_mask |= path_data->reg_offsets->eof_irq_mask;
+
+			if (csid_hw->flags.early_apply_enabled)
+				dbg_frm_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
 		}
 
 		if ((csid_hw->debug_info.debug_val & CAM_IFE_CSID_DEBUG_ENABLE_CAMIF_SOF_IRQ) &&
@@ -5786,6 +5831,9 @@ static int cam_ife_csid_ver2_program_ipp_path(
 
 			if (!csid_hw->flags.dyn_eof_enabled)
 				dbg_frm_irq_mask |= path_data->reg_offsets->eof_irq_mask;
+
+			if (csid_hw->flags.early_apply_enabled)
+				dbg_frm_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
 		}
 	}
 
@@ -5799,6 +5847,9 @@ static int cam_ife_csid_ver2_program_ipp_path(
 		dbg_frm_irq_mask |= path_data->reg_offsets->rup_irq_mask;
 		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_RUP_MISS)
 			dbg_frm_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
+
+		if (csid_hw->flags.early_apply_enabled)
+			dbg_frm_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
 	}
 
 	err_irq_mask = path_data->reg_offsets->fatal_err_mask |
@@ -7210,14 +7261,18 @@ int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 	if (start_args->dyn_eof_enable)
 		csid_hw->flags.dyn_eof_enabled = true;
 
+	if (start_args->early_apply_enable)
+		csid_hw->flags.early_apply_enabled = true;
+
 	if (csid_hw->debug_info.debug_val & CAM_IFE_CSID_DEBUG_ENABLE_CAMIF_EOF_IRQ)
 		csid_hw->flags.dyn_eof_enabled = false;
 
 	CAM_DBG(CAM_ISP,
-		"csid %d is_drv_config_en %d start_only %d is_internal_start %d, clk_rate=%lld, dyn EOF enabled: %s",
+		"CSID[%d] is_drv_config_en %d start_only %d is_internal_start %d, clk_rate=%lld, dyn EOF enabled: %s, early apply enabled: %s",
 		csid_hw->hw_intf->hw_idx, csid_hw->is_drv_config_en,
 		start_args->start_only, start_args->is_internal_start, csid_hw->clk_rate,
-		CAM_BOOL_TO_YESNO(csid_hw->flags.dyn_eof_enabled));
+		CAM_BOOL_TO_YESNO(csid_hw->flags.dyn_eof_enabled),
+		CAM_BOOL_TO_YESNO(csid_hw->flags.early_apply_enabled));
 
 	if (start_args->start_only) {
 		rc = cam_cpas_csid_process_resume(csid_hw->hw_intf->hw_idx);
@@ -7677,6 +7732,7 @@ int cam_ife_csid_ver2_stop(void *hw_priv,
 	csid_hw->flags.pf_err_detected = false;
 	csid_hw->flags.rdi_lcr_en = false;
 	csid_hw->flags.dyn_eof_enabled = false;
+	csid_hw->flags.early_apply_enabled = false;
 	mutex_unlock(&csid_hw->hw_info->hw_mutex);
 
 	return rc;

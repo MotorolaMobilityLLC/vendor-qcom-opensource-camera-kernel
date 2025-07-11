@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_ISP_CONTEXT_H_
@@ -357,6 +357,58 @@ struct cam_isp_fcg_prediction_tracker {
 };
 
 /**
+ * struct cam_isp_context_flags - Related flags in ISP context
+ *
+ * @rdi_only_context:          Get context type information.
+ *                             true, if context is rdi only context
+ * @offline_context:           Indicate whether context is for offline IFE
+ * @vfps_aux_context:          Indicate whether context is for VFPS aux link
+ * @resume_hw_in_flushed:      Indicate whether resume hw in flushed state in vfps case
+ * @hw_acquired:               Indicate whether HW resources are acquired
+ * @init_received:             Indicate whether init config packet is received
+ * @split_acquire:             Indicate whether a separate acquire is expected
+ * @custom_enabled:            Custom HW enabled for this ctx
+ * @use_frame_header_ts:       Use frame header for qtimer ts
+ * @support_consumed_addr:     Indicate whether HW has last consumed addr reg
+ * @sof_dbg_irq_en:            Indicates whether ISP context has enabled debug irqs
+ * @use_default_apply:         Use default settings in case of frame skip
+ * @aeb_enabled:               Indicate if stream is for AEB
+ * @bubble_recover_dis:        Bubble recovery disabled
+ * @handle_mswitch:            Indicates if IFE needs to explicitly handle mode switch
+ *                             on frame skip callback from request manager.
+ *                             This is decided based on the max mode switch delay published
+ *                             by other devices on the link as part of link setup
+ * @mode_switch_en:            Indicates if mode switch is enabled
+ * @sfe_en:                    Indicates if SFE is being used
+ * @frmhdr_verify_buf_done:    Indicates if frameheader is used to verify buf done
+ * @early_apply_triggered:     Indicates if previously attempted to trigger at early point
+ * @is_early_apply_enabled:    Indicates whether early apply is enabled
+ */
+struct cam_isp_context_flags {
+	bool                                  rdi_only_context;
+	bool                                  offline_context;
+	bool                                  vfps_aux_context;
+	bool                                  resume_hw_in_flushed;
+	bool                                  hw_acquired;
+	bool                                  init_received;
+	bool                                  split_acquire;
+	bool                                  custom_enabled;
+	bool                                  use_frame_header_ts;
+	bool                                  support_consumed_addr;
+	bool                                  sof_dbg_irq_en;
+	bool                                  use_default_apply;
+	bool                                  aeb_enabled;
+	bool                                  bubble_recover_dis;
+	bool                                  handle_mswitch;
+	bool                                  mode_switch_en;
+	bool                                  sfe_en;
+	bool                                  standby_en;
+	bool                                  frmhdr_verify_buf_done;
+	bool                                  early_apply_triggered;
+	bool                                  is_early_apply_enabled;
+};
+
+/**
  * struct cam_isp_context   -  ISP context object
  *
  * @base:                      Common context object pointer
@@ -413,30 +465,9 @@ struct cam_isp_fcg_prediction_tracker {
  * @num_inits_post_flush:      Number of INITs received post flush
  * @fcg_tracker:               FCG prediction tracker containing number of previously skipped
  *                             frames and indicates which prediction should be used
- * @rdi_only_context:          Get context type information.
- *                             true, if context is rdi only context
- * @offline_context:           Indicate whether context is for offline IFE
- * @vfps_aux_context:          Indicate whether context is for VFPS aux link
- * @resume_hw_in_flushed:      Indicate whether resume hw in flushed state in vfps case
- * @hw_acquired:               Indicate whether HW resources are acquired
- * @init_received:             Indicate whether init config packet is received
- * @split_acquire:             Indicate whether a separate acquire is expected
- * @custom_enabled:            Custom HW enabled for this ctx
- * @use_frame_header_ts:       Use frame header for qtimer ts
- * @support_consumed_addr:     Indicate whether HW has last consumed addr reg
- * @sof_dbg_irq_en:            Indicates whether ISP context has enabled debug irqs
- * @use_default_apply:         Use default settings in case of frame skip
- * @aeb_enabled:               Indicate if stream is for AEB
- * @bubble_recover_dis:        Bubble recovery disabled
- * @handle_mswitch:            Indicates if IFE needs to explicitly handle mode switch
- *                             on frame skip callback from request manager.
- *                             This is decided based on the max mode switch delay published
- *                             by other devices on the link as part of link setup
- * @mode_switch_en:            Indicates if mode switch is enabled
- * @sfe_en:                    Indicates if SFE is being used
- * @frmhdr_verify_buf_done:    Indicates if frameheader is used to verify buf done
  * @init_pending_req_cnt:      Count of the init pending reqs received before stream on
  * @max_delay:                 The max pipeline delay
+ * @flag:                      ISP context flags
  *
  */
 struct cam_isp_context {
@@ -489,27 +520,9 @@ struct cam_isp_context {
 	uint32_t                              hw_idx;
 	uint32_t                              num_inits_post_flush;
 	struct cam_isp_fcg_prediction_tracker fcg_tracker;
-	bool                                  rdi_only_context;
-	bool                                  offline_context;
-	bool                                  vfps_aux_context;
-	bool                                  resume_hw_in_flushed;
-	bool                                  hw_acquired;
-	bool                                  init_received;
-	bool                                  split_acquire;
-	bool                                  custom_enabled;
-	bool                                  use_frame_header_ts;
-	bool                                  support_consumed_addr;
-	bool                                  sof_dbg_irq_en;
-	bool                                  use_default_apply;
-	bool                                  aeb_enabled;
-	bool                                  bubble_recover_dis;
-	bool                                  handle_mswitch;
-	bool                                  mode_switch_en;
-	bool                                  sfe_en;
-	bool                                  standby_en;
-	bool                                  frmhdr_verify_buf_done;
 	uint32_t                              init_pending_req_cnt;
 	enum cam_pipeline_delay               max_delay;
+	struct cam_isp_context_flags          flags;
 };
 
 /**
