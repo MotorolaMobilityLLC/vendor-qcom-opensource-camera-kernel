@@ -5160,10 +5160,10 @@ static int cam_vfe_bus_ver3_irq_inject(
 		return -EINVAL;
 	}
 
-	cam_io_w_mb(inject_params->irq_mask,
-		soc_info->reg_map[VFE_CORE_BASE_IDX].mem_base +
-		inject_reg->set_reg_offset);
-	cam_io_w_mb(0x10, soc_info->reg_map[VFE_CORE_BASE_IDX].mem_base +
+	cam_io_w_mb(inject_params->irq_mask, bus_priv->common_data.mem_base +
+		bus_priv->common_data.bus_wr_base + inject_reg->set_reg_offset);
+	cam_io_w_mb(bus_hw_info->common_reg.irq_reg_info.global_set_bitmask,
+		bus_priv->common_data.mem_base + bus_priv->common_data.bus_wr_base +
 		bus_hw_info->common_reg.irq_reg_info.global_irq_cmd_offset);
 	CAM_INFO(CAM_ISP, "Injected : irq_mask %#x set_reg_offset %#x",
 		inject_params->irq_mask, inject_reg->set_reg_offset);
