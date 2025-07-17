@@ -3050,20 +3050,21 @@ int cam_vfe_top_ver4_read_hw_query(struct cam_hw_soc_info *soc_info,
 	/* Select common query LUT */
 	cam_io_w(query_reg->query_sel_val, base + query_reg->dmi_lut_cfg);
 
-	/*
-	 * Read reg bases
-	 */
+	/* Read reg bases */
 	hw_info->top_hm_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
 		query_reg->hm_id_top, CAM_QUERY_TYPE_HM);
 
-	hw_info->bayer_hm_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
-		query_reg->hm_id_bayer, CAM_QUERY_TYPE_HM);
+	if (hw_info->bayer_hm_supported)
+		hw_info->bayer_hm_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
+			query_reg->hm_id_bayer, CAM_QUERY_TYPE_HM);
 
-	hw_info->haf_clc_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
-		query_reg->clc_id_haf, CAM_QUERY_TYPE_CLC);
+	if (query_reg->clc_id_haf)
+		hw_info->haf_clc_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
+			query_reg->clc_id_haf, CAM_QUERY_TYPE_CLC);
 
-	hw_info->fcg_clc_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
-		query_reg->clc_id_fcg, CAM_QUERY_TYPE_CLC);
+	if (query_reg->clc_id_fcg)
+		hw_info->fcg_clc_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
+			query_reg->clc_id_fcg, CAM_QUERY_TYPE_CLC);
 
 	hw_info->bus_wr_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
 		query_reg->clc_id_bus_wr, CAM_QUERY_TYPE_CLC);

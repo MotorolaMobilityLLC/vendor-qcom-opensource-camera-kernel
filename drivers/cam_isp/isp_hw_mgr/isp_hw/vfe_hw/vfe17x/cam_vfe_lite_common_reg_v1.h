@@ -288,6 +288,21 @@ static struct cam_vfe_top_ver4_diag_reg_fields vfe_lite_common_reg_v1_diag_frame
 	},
 };
 
+struct cam_vfe_top_ver4_query_dmi_reg_info vfe_lite_common_reg_v1_top_query_reg = {
+	.dmi_cfg                     = 0x24,
+	.dmi_lut_cfg                 = 0x28,
+	.dmi_data                    = 0x2C,
+	.num_entries_per_hm          = 3,
+	.hm_start_id                 = 10,
+	.num_entries_per_clc         = 15,
+	.clc_start_id                = 34,
+	.reg_base_mask               = 0xFFFFF,
+	.valid_mask                  = 0x1,
+	.query_sel_val               = 1,
+	.hm_id_top                   = 0,
+	.clc_id_bus_wr               = 1,
+};
+
 static struct cam_vfe_top_ver4_hw_info vfe_lite_common_reg_v1_top_hw_info = {
 	.common_reg = &vfe_lite_common_reg_v1_common_reg,
 	.rdi_hw_info = vfe_lite_common_reg_v1_rdi_hw_info,
@@ -308,6 +323,7 @@ static struct cam_vfe_top_ver4_hw_info vfe_lite_common_reg_v1_top_hw_info = {
 	.num_rdi        = ARRAY_SIZE(vfe_lite_common_reg_v1_rdi_hw_info),
 	.diag_sensor_info = vfe_lite_common_reg_v1_diag_sensor_field,
 	.diag_frame_info  = vfe_lite_common_reg_v1_diag_frame_field,
+	.query_reg                       = &vfe_lite_common_reg_v1_top_query_reg,
 	.top_hm_base                      = 0x9000,
 	.bus_wr_base                      = 0x9800,
 
