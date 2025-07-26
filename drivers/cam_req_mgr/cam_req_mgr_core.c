@@ -1030,7 +1030,7 @@ static void __cam_req_mgr_validate_crm_wd_timer(
 	struct cam_req_mgr_core_link *link)
 {
 	int idx = 0;
-	int next_frame_timeout, current_frame_timeout, max_frame_timeout;
+	int next_frame_timeout, current_frame_timeout, applied_frame_timeout, max_frame_timeout;
 	int64_t current_req_id, next_req_id;
 	struct cam_req_mgr_req_queue *in_q = link->req.in_q;
 
@@ -1040,6 +1040,12 @@ static void __cam_req_mgr_validate_crm_wd_timer(
 		link->skip_init_frame = false;
 		return;
 	}
+
+	applied_frame_timeout = in_q->slot[in_q->rd_idx].additional_timeout;
+	CAM_DBG(CAM_CRM,
+		"rd_idx: %d applied_req_id: %lld, applied_frame_timeout: %d ms",
+		in_q->rd_idx, in_q->slot[in_q->rd_idx].req_id,
+		applied_frame_timeout);
 
 	idx = in_q->rd_idx;
 	cam_common_dec_idx(
@@ -1083,8 +1089,18 @@ static void __cam_req_mgr_validate_crm_wd_timer(
 		return;
 	}
 
-	max_frame_timeout = (current_frame_timeout > next_frame_timeout) ?
-		current_frame_timeout : next_frame_timeout;
+	/*
+	 * The following vertical blanking maybe controlled by the setting from current frame
+	 * or next frame, so we need to take the max frame duration between current frame and
+	 * next frame.
+	 * But a timing issue may be occurred in bad performance, the next notify trigger is
+	 * delayed, then we don't have chance to update the watchdog timer based on current
+	 * applied setting, the setting will be reflected at N+2, so also need to checking
+	 * current applied frame duration and choose the max frame duration as watchdog timer
+	 * between N, N+1 and N+2.
+	 */
+	max_frame_timeout = max(max(current_frame_timeout, next_frame_timeout),
+		applied_frame_timeout);
 
 	spin_lock_bh(&link->link_state_spin_lock);
 	if (link->watchdog) {
