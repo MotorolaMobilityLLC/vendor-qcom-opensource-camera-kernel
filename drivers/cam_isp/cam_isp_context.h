@@ -468,6 +468,7 @@ struct cam_isp_context_flags {
  * @init_pending_req_cnt:      Count of the init pending reqs received before stream on
  * @max_delay:                 The max pipeline delay
  * @flag:                      ISP context flags
+ * @last_sent_sof_timestamp:   SOF timestamp of the last sent SOF timestamp frame
  *
  */
 struct cam_isp_context {
@@ -523,6 +524,7 @@ struct cam_isp_context {
 	uint32_t                              init_pending_req_cnt;
 	enum cam_pipeline_delay               max_delay;
 	struct cam_isp_context_flags          flags;
+	uint64_t                              last_sent_sof_timestamp;
 };
 
 /**
@@ -616,6 +618,7 @@ struct cam_isp_ctx_req_mini_dump {
  * @use_frame_header_ts:       Use frame header for qtimer ts
  * @support_consumed_addr:     Indicate whether HW has last consumed addr reg
  * @use_default_apply:         Use default settings in case of frame skip
+ * @last_sent_sof_timestamp:   SOF timestamp of the last sent SOF timestamp frame
  *
  */
 struct cam_isp_ctx_mini_dump_info {
@@ -655,6 +658,7 @@ struct cam_isp_ctx_mini_dump_info {
 	bool                                   use_frame_header_ts;
 	bool                                   support_consumed_addr;
 	bool                                   use_default_apply;
+	uint64_t                               last_sent_sof_timestamp;
 };
 
 /**
