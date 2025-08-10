@@ -5388,6 +5388,15 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	if (rc)
 		goto disable_soc_res;
 
+	if (cpas_core->hw_info && cpas_core->hw_info->override_cb) {
+		CAM_DBG(CAM_CPAS, "calling cpas hw info override");
+		rc = cpas_core->hw_info->override_cb((void *)cpas_core->hw_info);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Failed to override");
+			goto disable_soc_res;
+		}
+	}
+
 #ifdef CONFIG_SPECTRA_QULTIVATE_API
 	rc = cam_get_subpart_info(&soc_private->part_info, CAM_CPAS_CAMERA_INSTANCES);
 	if (rc) {

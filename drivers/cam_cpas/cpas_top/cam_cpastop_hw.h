@@ -651,6 +651,8 @@ struct cam_cpas_llcc_reg_info {
  * @cpas_info       : cpas top hw info. Manadatary information.
  * @llcc_reg_info   : holding the llcc register information. Optional
  * @cesta_info      : Pointer to cesta header info. Optional
+ * @override_cb     : Pointer override function to override specific hw register info from base
+ * @base            : Base hw register info
  *
  */
 struct cam_cpas_hw_info {
@@ -659,6 +661,9 @@ struct cam_cpas_hw_info {
 	struct cam_cpas_info          *cpas_info;
 	struct cam_cpas_llcc_reg_info *llcc_reg_info;
 	struct cam_cpas_cesta_info    *cesta_info;
+
+	int                            (*override_cb)(void *hw_info);
+	void                          *base;
 };
 
 
