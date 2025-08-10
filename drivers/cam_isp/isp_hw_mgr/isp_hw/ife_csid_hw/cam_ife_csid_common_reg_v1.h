@@ -1402,7 +1402,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.debug_err_vec_cfg                       = 0x2D0,
 	.debug_err_vec_ts_mb                     = 0x2E0,
 	.debug_err_vec_ts_lb                     = 0x2E4,
-	.rx_mode_id_cfg1_addr                    = 0x0870,
+	.rx_mode_id_cfg1_addr                    = 0x08F0,
 	.perf_cnt_reg = {
 		{
 			.perf_cnt_cfg0           = 0x02A0,
