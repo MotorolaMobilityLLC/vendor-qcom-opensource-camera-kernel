@@ -78,9 +78,12 @@
  * enum cam_cpas_hw_info_version - CPAS HW info version
  * @CAM_CPAS_HW_INFO_VER1: CPAS HW Info version 1 - camnoc registers with combined register
  *                         offsets, values.
+ * @CAM_CPAS_HW_INFO_VER2: CPAS HW Info version 2 - Register info and values populated in separate
+ *                         data structures.
  */
 enum cam_cpas_hw_info_version {
 	CAM_CPAS_HW_INFO_VER1,
+	CAM_CPAS_HW_INFO_VER2,
 };
 
 /**
@@ -426,6 +429,12 @@ struct cam_cpas_internal_ops {
  * struct cam_cpas : CPAS core data structure info
  *
  * @hw_info: CPAS hw register information
+ * @dt_match_based_hw_info: Whether cpas hw_info is populated using dt match table or manual
+ *                          assignment based on chipset id table inside driver.
+ *                          If true, those chipset IDs need not to be defined in
+ *                          enum cam_cpas_camera_version, cam_cpas_version,
+ *                          cam_cpas_camera_version_map_id, cam_cpas_version_map_id,
+ *                          cam_cpas_hw_version
  * @hw_caps: CPAS hw capabilities
  * @cpas_client: Array of pointers to CPAS clients info
  * @client_mutex: Mutex for accessing client info
@@ -470,6 +479,7 @@ struct cam_cpas_internal_ops {
  */
 struct cam_cpas {
 	struct cam_cpas_hw_info *hw_info;
+	bool dt_match_based_hw_info;
 	struct cam_cpas_hw_caps hw_caps;
 	struct cam_cpas_client *cpas_client[CAM_CPAS_MAX_CLIENTS];
 	struct mutex client_mutex[CAM_CPAS_MAX_CLIENTS];

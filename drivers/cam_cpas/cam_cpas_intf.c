@@ -31,6 +31,8 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_req_mgr_dev.h"
 
+#include "cpastop_v1080_100.h"
+
 #ifdef CONFIG_SPECTRA_SECURE_MINK_API
 #include <linux/IClientEnv.h>
 #include <linux/ITrustedCameraDriver.h>
@@ -2195,7 +2197,14 @@ static void cam_cpas_dev_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id cam_cpas_dt_match[] = {
-	{.compatible = "qcom,cam-cpas"},
+	{
+		.compatible = "qcom,cam-cpas",
+		.data = NULL,
+	},
+	{
+		.compatible = "qcom,cam-cpas1080",
+		.data = &cam1080_cpas100_hw_info,
+	},
 	{}
 };
 
