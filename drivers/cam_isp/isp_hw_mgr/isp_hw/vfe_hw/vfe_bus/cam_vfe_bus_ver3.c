@@ -252,7 +252,6 @@ static int cam_vfe_bus_ver3_set_rd_ctxt_sel(
 static void cam_vfe_bus_ver3_get_rd_ctxt_sel(
 	struct cam_vfe_bus_ver3_priv *bus_priv, uint32_t *rd_ctxt);
 
-
 void cam_vfe_bus_ver3_debug_handler(
 	void      *priv,  void  *data)
 {
@@ -4008,8 +4007,7 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 	}
 
 	cdm_util_ops = vfe_out_data->common_data->cdm_util_ops;
-	if ((update_buf->wm_update->num_buf != vfe_out_data->num_wm) &&
-		(!(update_buf->use_scratch_cfg))) {
+	if (update_buf->wm_update->num_buf > vfe_out_data->num_wm) {
 		CAM_ERR(CAM_ISP,
 			"VFE:%u Failed! Invalid number buffers:%d required:%d",
 			bus_priv->common_data.core_index, update_buf->wm_update->num_buf,
@@ -4043,7 +4041,7 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 		return -EINVAL;
 	}
 
-	for (i = 0, j = 0; i < vfe_out_data->num_wm; i++) {
+	for (i = 0, j = 0; i < update_buf->wm_update->num_buf; i++) {
 		if (j >= (MAX_REG_VAL_PAIR_SIZE - MAX_BUF_UPDATE_REG_NUM * 2)) {
 			CAM_ERR(CAM_ISP,
 				"VFE:%u reg_val_pair %d exceeds the array limit %zu",
