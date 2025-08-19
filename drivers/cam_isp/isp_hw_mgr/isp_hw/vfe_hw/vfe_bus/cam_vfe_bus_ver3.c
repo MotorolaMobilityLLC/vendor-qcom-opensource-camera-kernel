@@ -1010,16 +1010,13 @@ static int cam_vfe_bus_ver3_config_rdi_wm(
 		if (rsrc_data->use_wm_pack) {
 			rsrc_data->cfg.pack_fmt = cam_vfe_bus_ver3_get_packer_fmt(
 				rsrc_data->cfg.format, rsrc_data->index);
-			/* LSB aligned */
-			rsrc_data->cfg.pack_fmt |= (1 << rsrc_data->common_data->pack_align_shift);
-
 			if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
 				rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
 		} else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
 			rsrc_data->cfg.width = ALIGNUP(rsrc_data->cfg.width * 2, 16) / 16;
 
-		if (rsrc_data->cfg.format == CAM_FORMAT_PLAIN16_10_LSB)
-			rsrc_data->cfg.pack_fmt |= (1 << rsrc_data->common_data->pack_align_shift);
+		/* LSB aligned */
+		rsrc_data->cfg.pack_fmt |= (1 << rsrc_data->common_data->pack_align_shift);
 		break;
 	case CAM_FORMAT_PLAIN64:
 		rsrc_data->cfg.width = ALIGNUP(rsrc_data->cfg.width * 8, 16) / 16;
@@ -1083,7 +1080,6 @@ static int cam_vfe_bus_ver3_config_ports_with_ubwc(
 		}
 		break;
 	case CAM_FORMAT_PLAIN16_10_LSB:
-		rsrc_data->cfg.pack_fmt |= (1 << rsrc_data->common_data->pack_align_shift);
 		switch (plane) {
 		case PLANE_C:
 			rsrc_data->cfg.height /= 2;
@@ -1108,6 +1104,10 @@ static int cam_vfe_bus_ver3_config_ports_with_ubwc(
 			rsrc_data->cfg.format, vfe_out_res_id);
 		return -EINVAL;
 	}
+
+	/* LSB aligned */
+	if (cam_vfe_bus_ver3_needs_lsb_alignment(rsrc_data->cfg.format))
+		rsrc_data->cfg.pack_fmt |= (1 << rsrc_data->common_data->pack_align_shift);
 
 	rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
@@ -1202,15 +1202,8 @@ static int cam_vfe_bus_ver3_config_port(
 		rsrc_data->cfg.stride = ALIGNUP(rsrc_data->cfg.width * 2, 8);
 		rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
-		/* LSB aligned */
-		rsrc_data->cfg.pack_fmt |= (1 << ver3_bus_priv->common_data.pack_align_shift);
 		break;
 	case CAM_VFE_BUS_VER3_VFE_OUT_RAW_DUMP:
-		if (cam_vfe_bus_ver3_needs_lsb_alignment(rsrc_data->cfg.format)) {
-			rsrc_data->cfg.pack_fmt |=
-				(1 << ver3_bus_priv->common_data.pack_align_shift);
-		}
-
 		rsrc_data->cfg.stride = rsrc_data->cfg.width;
 		rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
@@ -1219,11 +1212,6 @@ static int cam_vfe_bus_ver3_config_port(
 		rsrc_data->cfg.stride = ALIGNUP(rsrc_data->cfg.width * 2, 8);
 		rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
-		if (rsrc_data->cfg.format != CAM_FORMAT_PLAIN8)
-			/* LSB aligned */
-			rsrc_data->cfg.pack_fmt |= (1 <<
-				ver3_bus_priv->common_data.pack_align_shift);
-
 		break;
 	case CAM_VFE_BUS_VER3_VFE_OUT_PREPROCESS_2PD:
 		rsrc_data->cfg.stride = ALIGNUP(rsrc_data->cfg.width * 2, 8);
@@ -1239,8 +1227,6 @@ static int cam_vfe_bus_ver3_config_port(
 		rsrc_data->cfg.stride = rsrc_data->cfg.width;
 		rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
-		/* LSB aligned */
-		rsrc_data->cfg.pack_fmt |= (1 << ver3_bus_priv->common_data.pack_align_shift);
 		break;
 	case CAM_VFE_BUS_VER3_VFE_OUT_PDAF_PREPROCESSED2:
 		rsrc_data->cfg.stride = ALIGNUP(rsrc_data->cfg.width * 2, 8);
@@ -1251,6 +1237,10 @@ static int cam_vfe_bus_ver3_config_port(
 		CAM_ERR(CAM_ISP, "Invalid out_type:%d requested", vfe_out_res_id);
 		return -EINVAL;
 	}
+
+	/* LSB aligned */
+	if (cam_vfe_bus_ver3_needs_lsb_alignment(rsrc_data->cfg.format))
+		rsrc_data->cfg.pack_fmt |= (1 << ver3_bus_priv->common_data.pack_align_shift);
 
 	return rc;
 }
