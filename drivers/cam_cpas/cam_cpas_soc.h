@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_CPAS_SOC_H_
@@ -291,6 +291,8 @@ struct cam_cpas_sysfs_info {
  * @domain_id_info: Stores all information related to domain id support
  * @domain_id_clks: All clock related information for domain id support
  * @irq_data: array of data for each irq line to be passed in irq handler
+ * @camnoc_qos_node: Parent node holding the list of NIU nodes per RT and NRT
+ * @niu_node: DT node pointer
  */
 struct cam_cpas_private_soc {
 	const char *arch_compat;
@@ -326,6 +328,8 @@ struct cam_cpas_private_soc {
 	struct cam_cpas_domain_id_info domain_id_info;
 	struct cam_cpas_domain_id_support_clks *domain_id_clks;
 	struct cam_cpas_soc_irq_data *irq_data;
+	struct device_node *camnoc_qos_node[CAM_CAMNOC_HW_TYPE_MAX];
+	struct device_node *niu_node[CAM_CPAS_NIU_INDEX_MAX];
 };
 
 void cam_cpas_dump_tree_vote_info(struct cam_hw_info *cpas_hw,
@@ -344,6 +348,8 @@ void cam_cpas_dump_axi_vote_info(
 	struct cam_axi_vote *axi_vote);
 int cam_cpas_node_tree_cleanup(struct cam_cpas *cpas_core,
 	struct cam_cpas_private_soc *soc_private);
+void cam_cpas_qos_node_tree_cleanup(struct cam_cpas *cpas_core,
+	struct cam_cpas_private_soc *soc_private);
 int cam_cpas_soc_init_resources(struct cam_hw_soc_info *soc_info,
 	irq_handler_t vfe_irq_handler, struct cam_hw_info *cpas_hw);
 int cam_cpas_soc_deinit_resources(struct cam_hw_soc_info *soc_info);
@@ -353,4 +359,6 @@ int cam_cpas_soc_disable_resources(struct cam_hw_soc_info *soc_info,
 	bool disable_clocks, bool disable_irq);
 int cam_cpas_soc_disable_irq(struct cam_hw_soc_info *soc_info);
 int cam_cpas_vmrm_callback_handler(void *cb_data, void *msg, uint32_t size);
+int cam_cpastop_populate_smart_qos(struct cam_cpas_private_soc *soc_private,
+	struct device_node *of_node);
 #endif /* _CAM_CPAS_SOC_H_ */

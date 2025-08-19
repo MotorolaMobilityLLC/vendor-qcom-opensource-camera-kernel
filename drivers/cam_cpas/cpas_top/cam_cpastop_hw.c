@@ -973,6 +973,13 @@ static void cam_cpastop_work(struct work_struct *work)
 			case CAM_CAMNOC_HW_IRQ_IPE_BPS_UBWC_ENCODE_ERROR:
 			case CAM_CAMNOC_HW_IRQ_OFE_UBWC_WRITE_ENCODE_ERROR:
 			case CAM_CAMNOC_HW_IRQ_TFE_UBWC_ENCODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU0_WR_ENCODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU1_WR_ENCODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU2_WR_ENCODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU3_WR_ENCODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU4_WR_ENCODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU5_WR_ENCODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU6_WR_ENCODE_ERROR:
 				cam_cpastop_handle_ubwc_enc_err(camnoc_type,
 					cpas_core, soc_info, i,
 					&irq_data.u.enc_err);
@@ -982,6 +989,15 @@ static void cam_cpastop_work(struct work_struct *work)
 			case CAM_CAMNOC_HW_IRQ_IPE1_UBWC_DECODE_ERROR:
 			case CAM_CAMNOC_HW_IRQ_IPE_BPS_UBWC_DECODE_ERROR:
 			case CAM_CAMNOC_HW_IRQ_OFE_UBWC_READ_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU0_RD_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU1_RD_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU2_RD_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU3_RD_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU4_RD_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU5_RD_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU6_RD_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU7_RD_DECODE_ERROR:
+			case CAM_CAMNOC_HW_IRQ_NIU8_RD_DECODE_ERROR:
 				cam_cpastop_handle_ubwc_dec_err(camnoc_type,
 					cpas_core, soc_info, i,
 					&irq_data.u.dec_err);
@@ -1113,7 +1129,46 @@ done:
 	return IRQ_HANDLED;
 }
 
-static void cam_cpastop_dump_camnoc_buff_fill_info(
+static int cam_cpastop_get_niu_multiplier(
+	struct cam_camnoc_xrt_reg_offset *reg_offset,
+	uint32_t niu_index)
+{
+	uint32_t max_wr_niu, max_rd_niu, max_rdwr_niu;
+	uint32_t num_niu_multiplier;
+
+	max_wr_niu = reg_offset->max_wr_niu;
+	max_rd_niu = reg_offset->max_rd_niu;
+	max_rdwr_niu = reg_offset->max_rdwr_niu;
+
+	if (niu_index >= CAM_CPAS_NIU_INDEX_WR0 &&
+		niu_index < CAM_CPAS_NIU_INDEX_RDWR0 &&
+		(niu_index - CAM_CPAS_NIU_INDEX_WR0) < max_wr_niu) {
+		/* WR NIU */
+		num_niu_multiplier = (niu_index - CAM_CPAS_NIU_INDEX_WR0);
+	} else if (niu_index >= CAM_CPAS_NIU_INDEX_RD0 &&
+		niu_index < CAM_CPAS_NIU_INDEX_WR0 &&
+		(niu_index - CAM_CPAS_NIU_INDEX_RD0) < max_rd_niu) {
+		/* RD NIU */
+		num_niu_multiplier = (reg_offset->max_wr_niu + niu_index);
+	} else if (niu_index >= CAM_CPAS_NIU_INDEX_RDWR0 &&
+		niu_index < CAM_CPAS_NIU_INDEX_MAX &&
+		(niu_index - CAM_CPAS_NIU_INDEX_RDWR0) < max_rdwr_niu) {
+		/* RDWR NIU */
+		num_niu_multiplier = (reg_offset->max_wr_niu +
+			reg_offset->max_rd_niu + (niu_index - CAM_CPAS_NIU_INDEX_RDWR0));
+	} else {
+		CAM_ERR(CAM_CPAS, "Invalid niu-index: %d max_num_niu: rd:%d wr: %d rdwr:%d",
+			niu_index, reg_offset->max_rd_niu, reg_offset->max_wr_niu,
+			reg_offset->max_rdwr_niu);
+		return -EINVAL;
+	}
+
+	CAM_DBG(CAM_CPAS, "niu_index: %d num_niu_multiplier: 0x%x",
+		niu_index, num_niu_multiplier);
+	return num_niu_multiplier;
+}
+
+static void cam_cpastop_dump_camnoc_buff_fill_info_v1(
 	struct cam_hw_info *cpas_hw)
 {
 	int i, camnoc_type;
@@ -1157,7 +1212,95 @@ static void cam_cpastop_dump_camnoc_buff_fill_info(
 
 }
 
-static void cam_cpastop_save_camnoc_buff_fill_info(
+static void cam_cpastop_dump_camnoc_buff_fill_info_v2(
+	struct cam_hw_info *cpas_hw)
+{
+	int camnoc_type;
+	uint32_t val = 0, niu_base, offset;
+	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+	struct cam_hw_soc_info *soc_info = &cpas_hw->soc_info;
+	struct cam_camnoc_info *camnoc_info;
+	char log_buf[CAM_CPAS_LOG_BUF_LEN];
+	size_t len;
+	struct camnoc_qos_values  *camnoc_data = NULL;
+	uint32_t num_niu_multiplier;
+	struct cam_camnoc_xrt_reg_offset *reg_offset = NULL;
+	struct camnoc_niu_qos_values  *niu_qos;
+	int niu_index;
+
+	/* log buffer fill level of both RT/NRT NIU */
+	for (camnoc_type = 0; camnoc_type < CAM_CAMNOC_HW_TYPE_MAX; camnoc_type++) {
+		if (camnoc_type == CAM_CAMNOC_HW_RT &&
+			cpas_core->hw_info->camnoc_info[camnoc_type]) {
+			log_buf[0] = '\0';
+			len = 0;
+			camnoc_info = cpas_core->hw_info->camnoc_info[camnoc_type];
+			int reg_base_index = cpas_core->regbase_index[camnoc_info->reg_base];
+
+			reg_offset = camnoc_info->reg_offset;
+			camnoc_data = cpas_core->camnoc_data[camnoc_type];
+			for (niu_index = 0; niu_index < CAM_CPAS_NIU_INDEX_MAX; niu_index++) {
+				niu_qos = camnoc_data->niu_qos[niu_index];
+				if (!niu_qos &&
+					!(camnoc_info->niu_present_mask & BIT(niu_index)))
+					continue;
+
+				num_niu_multiplier = cam_cpastop_get_niu_multiplier(
+					reg_offset, niu_index);
+				if (num_niu_multiplier < 0) {
+					CAM_ERR(CAM_CPAS, "Invalid niu_multiplier: %d",
+						num_niu_multiplier);
+					return;
+				}
+
+				niu_base = reg_offset->niu_base +
+					(reg_offset->niu_size * num_niu_multiplier);
+
+				offset = niu_base + reg_offset->niu.maxwr_low;
+				val = cam_io_r_mb(
+					soc_info->reg_map[reg_base_index].mem_base + offset);
+
+				len += scnprintf((log_buf + len), (CAM_CPAS_LOG_BUF_LEN - len),
+					" %s:[%d %d]", niu_qos->node_name,
+					(val & 0x7FF), (val & 0x7F0000) >> 16);
+
+				/* Clear the camnoc fill levels post read */
+				offset = niu_base + reg_offset->niu.maxwrclr_low;
+				cam_io_w_mb(0x1, (soc_info->reg_map[reg_base_index].mem_base
+					+ offset));
+				CAM_DBG(CAM_CPAS,
+					"camnoc_type: %d reg_base_index: %d mem_base: 0x%x offset: maxwr_low: 0x%x maxwrclr_low: 0x%x",
+					camnoc_type, reg_base_index, soc_info->reg_map[reg_base_index].mem_base,
+					(niu_base + reg_offset->niu.maxwr_low),
+					(niu_base + reg_offset->niu.maxwrclr_low));
+			}
+
+			CAM_INFO(CAM_CPAS, "%s Fill level [Queued Pending] %s",
+				g_camnoc_names[camnoc_type], log_buf);
+		}
+	}
+}
+
+static void cam_cpastop_dump_camnoc_buff_fill_info(
+	struct cam_hw_info *cpas_hw)
+{
+	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+	int32_t hw_version = cpas_core->hw_info->hw_info_version;
+
+	switch (hw_version) {
+	case CAM_CPAS_HW_INFO_VER1:
+		cam_cpastop_dump_camnoc_buff_fill_info_v1(cpas_hw);
+		return;
+	case CAM_CPAS_HW_INFO_VER2:
+		cam_cpastop_dump_camnoc_buff_fill_info_v2(cpas_hw);
+		return;
+	default:
+		CAM_ERR(CAM_CPAS, "INVALID hw_version: %d", hw_version);
+		return;
+	}
+}
+
+static void cam_cpastop_save_camnoc_buff_fill_info_v1(
 	struct cam_hw_info *cpas_hw, struct cam_cpas_monitor *entry)
 {
 	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
@@ -1202,7 +1345,97 @@ static void cam_cpastop_save_camnoc_buff_fill_info(
 	}
 }
 
-static int cam_cpastop_print_poweron_settings(struct cam_hw_info *cpas_hw)
+static void cam_cpastop_save_camnoc_buff_fill_info_v2(
+	struct cam_hw_info *cpas_hw, struct cam_cpas_monitor *entry)
+{
+	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+	struct cam_hw_soc_info *soc_info = &cpas_hw->soc_info;
+	int j, camnoc_type, camnoc_reg_idx, niu_index;
+	struct cam_camnoc_info *camnoc_info;
+	uint32_t val, niu_base;
+	struct camnoc_qos_values  *camnoc_data = NULL;
+	uint32_t num_niu_multiplier, offset;
+	struct cam_camnoc_xrt_reg_offset *reg_offset = NULL;
+	struct camnoc_niu_qos_values  *niu_qos;
+
+	for (camnoc_type = 0; camnoc_type < CAM_CAMNOC_HW_TYPE_MAX; camnoc_type++) {
+		if (cpas_core->hw_info->camnoc_info[camnoc_type]) {
+			camnoc_info = cpas_core->hw_info->camnoc_info[camnoc_type];
+			camnoc_reg_idx = cpas_core->regbase_index[camnoc_info->reg_base];
+			reg_offset = camnoc_info->reg_offset;
+
+			camnoc_data = cpas_core->camnoc_data[camnoc_type];
+			for (niu_index = 0, j = 0;
+				niu_index < CAM_CPAS_NIU_INDEX_MAX; niu_index++) {
+				niu_qos = camnoc_data->niu_qos[niu_index];
+				if (!niu_qos &&
+					!(camnoc_info->niu_present_mask & BIT(niu_index)))
+					continue;
+
+				if (j >= CAM_CAMNOC_FILL_LVL_REG_INFO_MAX) {
+					CAM_WARN(CAM_CPAS,
+						"CPAS monitor reg info buffer full, max : %d",
+						j);
+					break;
+				}
+
+				num_niu_multiplier = cam_cpastop_get_niu_multiplier(
+					reg_offset, niu_index);
+				if (num_niu_multiplier < 0) {
+					CAM_ERR(CAM_CPAS, "Invalid niu_multiplier: %d",
+						num_niu_multiplier);
+					return;
+				}
+
+				entry->camnoc_port_name[camnoc_type][j] =
+					niu_qos->node_name;
+				niu_base = reg_offset->niu_base +
+					(reg_offset->niu_size * num_niu_multiplier);
+
+				offset = niu_base + reg_offset->niu.maxwr_low;
+				val = cam_io_r_mb(
+					soc_info->reg_map[camnoc_reg_idx].mem_base + offset);
+				entry->camnoc_fill_level[camnoc_type][j] = val;
+
+				/* Clear the camnoc fill levels post read */
+				offset = niu_base + reg_offset->niu.maxwrclr_low;
+				cam_io_w_mb(0x1,
+					(soc_info->reg_map[camnoc_reg_idx].mem_base + offset));
+				CAM_DBG(CAM_CPAS,
+					"camnoc_type: %d mem_base: 0x%x offset: maxwr_low: 0x%x maxwrclr_low: 0x%x",
+					camnoc_type, soc_info->reg_map[camnoc_reg_idx].mem_base,
+					(niu_base + reg_offset->niu.maxwr_low),
+					(niu_base + reg_offset->niu.maxwrclr_low));
+
+				j++;
+			}
+
+			entry->num_camnoc_lvl_regs[camnoc_type] = j;
+		}
+	}
+}
+
+static void cam_cpastop_save_camnoc_buff_fill_info(
+	struct cam_hw_info *cpas_hw, struct cam_cpas_monitor *entry)
+{
+	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+	int32_t hw_version = cpas_core->hw_info->hw_info_version;
+
+	switch (hw_version) {
+	case CAM_CPAS_HW_INFO_VER1:
+		cam_cpastop_save_camnoc_buff_fill_info_v1(cpas_hw, entry);
+		return;
+	case CAM_CPAS_HW_INFO_VER2:
+		cam_cpastop_save_camnoc_buff_fill_info_v2(cpas_hw, entry);
+		return;
+	default:
+		CAM_ERR(CAM_CPAS, "INVALID hw_version: %d", hw_version);
+		return;
+	}
+}
+
+static int cam_cpastop_print_poweron_settings_v1(
+	struct cam_hw_info *cpas_hw)
 {
 	int i, j;
 	enum cam_cpas_reg_base reg_base;
@@ -1246,8 +1479,223 @@ static int cam_cpastop_print_poweron_settings(struct cam_hw_info *cpas_hw)
 			}
 		}
 	}
-
 	return 0;
+}
+
+static inline int32_t cam_cpastop_print_niu_qos_values(
+	struct cam_hw_soc_info *soc_info,
+	struct camnoc_niu_qos_values  *niu_qos,
+	struct cam_camnoc_info *curr_camnoc_info,
+	enum cam_cpas_reg_base reg_base,
+	int reg_base_index,
+	int niu_index)
+{
+	uint32_t offset, niu_base, sbm_base, qosgen_base, dynattr_base;
+	uint32_t num_niu_multiplier, value;
+	struct cam_camnoc_xrt_reg_offset *reg_offset = NULL;
+
+	CAM_INFO(CAM_CPAS,
+		"Reading QoS settings port name: %s",
+		niu_qos->node_name);
+	reg_offset = curr_camnoc_info->reg_offset;
+	if (reg_base_index == -1 || !reg_offset) {
+		CAM_ERR(CAM_CPAS,
+			"Invalid reg_base_index: %d or reg_offset: %p",
+			reg_base_index, reg_offset);
+		return -EINVAL;
+	}
+
+	num_niu_multiplier = cam_cpastop_get_niu_multiplier(
+		reg_offset, niu_index);
+	if (num_niu_multiplier < 0)
+		return -EINVAL;
+	sbm_base = reg_offset->sbm_base;
+	niu_base = reg_offset->niu_base +
+		(reg_offset->niu_size * num_niu_multiplier);
+	qosgen_base = reg_offset->qosgen_base +
+		(reg_offset->qosgen_size * num_niu_multiplier);
+	dynattr_base = reg_offset->dynattr_base +
+		(reg_offset->dynattr_size * num_niu_multiplier);
+
+	if (niu_qos->reg_enable.bits.priority_lut_low) {
+		offset = niu_base + reg_offset->niu.priority_lut_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.priority_lut_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.priority_lut_high) {
+		offset = niu_base + reg_offset->niu.priority_lut_high;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.priority_lut_high: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.urgency) {
+		offset = niu_base + reg_offset->niu.urgency_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.urgency_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.danger_lut) {
+		offset = niu_base + reg_offset->niu.danger_lut_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.danger_lut_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.safe_lut) {
+		offset = niu_base + reg_offset->niu.safe_lut_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.safe_lut_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.ubwc_enc_ctl_low) {
+		offset = niu_base + reg_offset->niu.enc_ctl_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.enc_ctl_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.ubwc_dec_ctl_low) {
+		offset = niu_base + reg_offset->niu.dec_ctl_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.dec_ctl_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.flag_out_set0_low) {
+		offset = sbm_base + reg_offset->sbm.flagoutset0_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] sbm.flagoutset0_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.dynattr_mainctl) {
+		offset = dynattr_base + reg_offset->dynattr.mainctl_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] dynattr.mainctl_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.qosgen_mainctl) {
+		offset = qosgen_base + reg_offset->qosgen.mainctl_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] qosgen.mainctl_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.qosgen_shaping_low) {
+		offset = qosgen_base + reg_offset->qosgen.shaping_low;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] qosgen.shaping_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.qosgen_shaping_high) {
+		offset = qosgen_base + reg_offset->qosgen.shaping_high;
+		value = cam_io_r_mb(
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_INFO(CAM_CPAS,
+			"Base[%d]:[0x%08x] qosgen.shaping_high: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+	return 0;
+}
+
+static int32_t cam_cpastop_print_poweron_settings_v2(
+	struct cam_hw_info *cpas_hw)
+{
+	int i, j;
+	enum cam_cpas_reg_base reg_base;
+	struct cam_cpas *cpas_core = cpas_hw->core_info;
+	struct cam_hw_soc_info *soc_info = &cpas_hw->soc_info;
+	struct camnoc_niu_qos_values  *niu_qos = NULL;
+	struct cam_camnoc_info *curr_camnoc_info;
+	struct camnoc_qos_values  *camnoc_data = NULL;
+	int rc = 0;
+
+	for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
+		curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
+		CAM_INFO(CAM_CPAS, "QOS settings for %s :", g_camnoc_names[i]);
+		if (!curr_camnoc_info)
+			return -EINVAL;
+		camnoc_data = cpas_core->camnoc_data[i];
+		for (j = 0; j < CAM_CPAS_NIU_INDEX_MAX; j++) {
+			niu_qos = camnoc_data->niu_qos[j];
+			if (niu_qos &&
+				(camnoc_data->niu_enable_bit_mask & BIT(j))) {
+				reg_base = curr_camnoc_info->reg_base;
+				rc = cam_cpastop_print_niu_qos_values(soc_info, niu_qos,
+					curr_camnoc_info, reg_base,
+					cpas_core->regbase_index[reg_base], j);
+				if (rc < 0)
+					return rc;
+			}
+		}
+	}
+	return 0;
+}
+
+static int cam_cpastop_print_poweron_settings(struct cam_hw_info *cpas_hw)
+{
+	struct cam_cpas *cpas_core = cpas_hw->core_info;
+	int32_t hw_version;
+
+	if (!cpas_core && !cpas_core->hw_info) {
+		CAM_ERR(CAM_CPAS,
+			"Invalid cpas_core: %p or cpas_core->hw_info: %p",
+			cpas_core, (cpas_core == NULL) ? NULL : (cpas_core->hw_info));
+		return -EINVAL;
+	}
+
+	hw_version = cpas_core->hw_info->hw_info_version;
+
+	switch (hw_version) {
+	case CAM_CPAS_HW_INFO_VER1:
+		return cam_cpastop_print_poweron_settings_v1(cpas_hw);
+	case CAM_CPAS_HW_INFO_VER2:
+		return cam_cpastop_print_poweron_settings_v2(cpas_hw);
+	default:
+		CAM_ERR(CAM_CPAS, "INVALID hw_version: %d", hw_version);
+		return -EINVAL;
+	}
 }
 
 static void cam_cpastop_curr_camnoc_poweron(struct cam_hw_info *cpas_hw,
@@ -1315,6 +1763,234 @@ static void cam_cpastop_curr_camnoc_poweron(struct cam_hw_info *cpas_hw,
 	}
 }
 
+static inline int32_t cam_cpastop_write_niu_qos_values(
+	struct cam_hw_soc_info *soc_info,
+	struct camnoc_niu_qos_values  *niu_qos,
+	struct cam_camnoc_info *curr_camnoc_info,
+	enum cam_cpas_reg_base reg_base,
+	int reg_base_index,
+	int niu_index)
+{
+	uint32_t offset, niu_base, sbm_base, qosgen_base, dynattr_base;
+	uint32_t num_niu_multiplier, value;
+	struct cam_camnoc_xrt_reg_offset *reg_offset = NULL;
+
+	CAM_INFO(CAM_CPAS,
+		"Reading QoS settings port name: %s",
+		niu_qos->node_name);
+	reg_offset = curr_camnoc_info->reg_offset;
+	if (reg_base_index == -1 || !reg_offset) {
+		CAM_ERR(CAM_CPAS,
+			"Invalid reg_base_index: %d or reg_offset: %p",
+			reg_base_index, reg_offset);
+		return -EINVAL;
+	}
+
+	num_niu_multiplier = cam_cpastop_get_niu_multiplier(
+		reg_offset, niu_index);
+	if (num_niu_multiplier < 0) {
+		CAM_ERR(CAM_CPAS, "Invalid niu_multiplier: %d", num_niu_multiplier);
+		return -EINVAL;
+	}
+
+	sbm_base = reg_offset->sbm_base;
+	niu_base = reg_offset->niu_base +
+		(reg_offset->niu_size * num_niu_multiplier);
+	qosgen_base = reg_offset->qosgen_base +
+		(reg_offset->qosgen_size * num_niu_multiplier);
+	dynattr_base = reg_offset->dynattr_base +
+		(reg_offset->dynattr_size * num_niu_multiplier);
+
+	if (niu_qos->reg_enable.bits.priority_lut_low) {
+		offset = niu_base + reg_offset->niu.priority_lut_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_PRIORITY_LUT_LOW];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.priority_lut_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.priority_lut_high) {
+		offset = niu_base + reg_offset->niu.priority_lut_high;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_PRIORITY_LUT_HIGH];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.priority_lut_high: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.urgency) {
+		offset = niu_base + reg_offset->niu.urgency_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_URGENCY];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.urgency_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.danger_lut) {
+		offset = niu_base + reg_offset->niu.danger_lut_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_DANGER_LUT];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.danger_lut_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.safe_lut) {
+		offset = niu_base + reg_offset->niu.safe_lut_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_SAFE_LUT];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.safe_lut_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.ubwc_enc_ctl_low) {
+		offset = niu_base + reg_offset->niu.enc_ctl_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_UBWC_ENC_CTL_LOW];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.enc_ctl_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.ubwc_dec_ctl_low) {
+		offset = niu_base + reg_offset->niu.dec_ctl_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_UBWC_DEC_CTL_LOW];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] niu.dec_ctl_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.flag_out_set0_low) {
+		offset = sbm_base + reg_offset->sbm.flagoutset0_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_FLAG_OUT_SET0_LOW];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] sbm.flagoutset0_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.dynattr_mainctl) {
+		offset = dynattr_base + reg_offset->dynattr.mainctl_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_DYNATTR_MAINCTL];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] dynattr.mainctl_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.qosgen_mainctl) {
+		offset = qosgen_base + reg_offset->qosgen.mainctl_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_QOSGEN_MAINCTL];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] qosgen.mainctl_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.qosgen_shaping_low) {
+		offset = qosgen_base + reg_offset->qosgen.shaping_low;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_QOSGEN_SHAPING_LOW];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] qosgen.shaping_low: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+
+	if (niu_qos->reg_enable.bits.qosgen_shaping_high) {
+		offset = qosgen_base + reg_offset->qosgen.shaping_high;
+		value = niu_qos->value[CAM_CPAS_NIU_REG_INDEX_QOSGEN_SHAPING_HIGH];
+		cam_io_w_mb(value,
+			soc_info->reg_map[reg_base_index].mem_base + offset);
+		CAM_DBG(CAM_CPAS,
+			"Base[%d]:[0x%08x] qosgen.shaping_high: Offset[0x%08x] Value[0x%08x]",
+			reg_base, soc_info->reg_map[reg_base_index].mem_base,
+			offset, value);
+	}
+	return 0;
+}
+
+static void cam_cpastop_curr_camnoc_poweron_v2(struct cam_hw_info *cpas_hw,
+	struct cam_camnoc_info *curr_camnoc_info, bool *errata_enabled)
+{
+	int camnoc_hw_type, j;
+	enum cam_cpas_reg_base reg_base = curr_camnoc_info->reg_base;
+	struct cam_cpas *cpas_core = cpas_hw->core_info;
+	struct cam_hw_soc_info *soc_info = &cpas_hw->soc_info;
+	struct camnoc_niu_qos_values  *niu_qos = NULL;
+	struct cam_cpas_hw_errata_wa_list *errata_wa_list;
+	struct cam_cpas_hw_errata_wa *errata_wa;
+	struct camnoc_qos_values  *camnoc_data = NULL;
+	int rc = 0;
+
+	camnoc_hw_type = curr_camnoc_info->camnoc_type;
+	camnoc_data = cpas_core->camnoc_data[camnoc_hw_type];
+	if (!camnoc_data) {
+		CAM_ERR(CAM_CPAS, "Invalid camnoc_data for camnoc_hw_type: %d",
+			camnoc_hw_type);
+		return;
+	}
+
+	if (camnoc_data->niu_enable_bit_mask == 0x0) {
+		CAM_ERR(CAM_CPAS,
+			"None of the NIU's enabled: niu_enable_bit_mask: 0x%x",
+			camnoc_data->niu_enable_bit_mask);
+		return;
+	}
+
+	CAM_DBG(CAM_CPAS, "QOS settings for %s :",
+		g_camnoc_names[camnoc_hw_type]);
+	for (j = 0; j < CAM_CPAS_NIU_INDEX_MAX; j++) {
+		niu_qos = camnoc_data->niu_qos[j];
+		if (niu_qos &&
+			(camnoc_data->niu_enable_bit_mask & BIT(j))) {
+			rc = cam_cpastop_write_niu_qos_values(soc_info, niu_qos,
+				curr_camnoc_info, reg_base,
+				cpas_core->regbase_index[reg_base], j);
+			if (rc < 0) {
+				CAM_ERR(CAM_CPAS, "Failed to write qos values: %d", rc);
+				return;
+			}
+		}
+	}
+
+	if (!(*errata_enabled)) {
+		errata_wa_list = curr_camnoc_info->errata_wa_list;
+		if (errata_wa_list) {
+			errata_wa = &errata_wa_list->tcsr_camera_hf_sf_ares_glitch;
+			if (errata_wa->enable) {
+				cam_cpastop_scm_write(errata_wa);
+				*errata_enabled = true;
+			}
+		}
+	}
+}
+
 static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw)
 {
 	int i, rc = 0;
@@ -1326,6 +2002,7 @@ static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw)
 	int index;
 	struct cam_camnoc_info *curr_camnoc_info;
 	struct cam_cpas_secure_info *hw_caps_secure_info;
+	int32_t hw_info_version;
 
 	for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
 		curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
@@ -1336,9 +2013,25 @@ static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw)
 	if (!soc_private->enable_secure_qos_update) {
 		for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
 			curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
+			hw_info_version = cpas_core->hw_info->hw_info_version;
+			CAM_DBG(CAM_CPAS, "camnoc_info[%d]: %p hw_version: %d ",
+				i, curr_camnoc_info, hw_info_version);
+
 			if (curr_camnoc_info) {
-				cam_cpastop_curr_camnoc_poweron(cpas_hw, curr_camnoc_info,
-					&errata_enabled);
+				switch (hw_info_version) {
+				case CAM_CPAS_HW_INFO_VER1:
+					cam_cpastop_curr_camnoc_poweron(
+						cpas_hw, curr_camnoc_info, &errata_enabled);
+					break;
+				case CAM_CPAS_HW_INFO_VER2:
+					cam_cpastop_curr_camnoc_poweron_v2(
+						cpas_hw, curr_camnoc_info, &errata_enabled);
+					break;
+				default:
+					CAM_ERR(CAM_CPAS,
+						"INVALID hw_info_version: %d", hw_info_version);
+					rc = -EINVAL;
+				}
 			}
 		}
 	} else {
@@ -1691,6 +2384,90 @@ static int cam_cpastop_set_tpg_mux_sel(struct cam_hw_info *cpas_hw,
 	return 0;
 }
 
+static void cam_cpastop_print_cpas_reg(const struct cam_cpas_reg *sbm_reg,
+	const char *str)
+{
+	if (!sbm_reg)
+		return;
+
+	CAM_INFO(CAM_CPAS,
+		"%s: access_type:%d masked_value:0x%x offset:0x%x mask:0x%x shift:0x%x value:0x%x",
+		str,
+		sbm_reg->access_type,
+		sbm_reg->masked_value,
+		sbm_reg->offset,
+		sbm_reg->mask,
+		sbm_reg->shift,
+		sbm_reg->value);
+}
+
+static int32_t cam_cpastop_dump_camnoc_info(
+	struct cam_camnoc_info *camnoc_info)
+{
+	struct cam_camnoc_irq_sbm *irq_sbm = camnoc_info->irq_sbm;
+	struct cam_camnoc_irq_err *irq_err = camnoc_info->irq_err;
+	int32_t  i, irq_err_size = camnoc_info->irq_err_size;
+
+	if (irq_sbm) {
+		if (irq_sbm->sbm_enable.enable)
+			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_enable, "irq_sbm->sbm_enable");
+
+		if (irq_sbm->sbm_status.enable)
+			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_status, "irq_sbm->sbm_status");
+
+		if (irq_sbm->sbm_clear.enable)
+			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_clear, "irq_sbm->sbm_clear");
+	}
+
+	for (i = 0; i < irq_err_size; i++) {
+		const struct cam_camnoc_irq_err *err = &irq_err[i];
+
+		if (err->enable) {
+			CAM_INFO(CAM_CPAS, "irq_err[%d]: irq_type:%d sbm_port:0x%x",
+				i, err->irq_type, err->sbm_port);
+
+			if (err->err_enable.enable)
+				cam_cpastop_print_cpas_reg(&err->err_enable, "err_enable");
+
+			if (err->err_status.enable)
+				cam_cpastop_print_cpas_reg(&err->err_status, "err_status");
+
+			if (err->err_clear.enable)
+				cam_cpastop_print_cpas_reg(&err->err_clear, "err_clear");
+		}
+	}
+
+	return 0;
+}
+
+static void cam_cpastop_populate_sbm_irq(struct cam_cpas *cpas_core)
+{
+	struct cam_camnoc_info  *camnoc_info = NULL;
+
+	if (cpas_core->hw_info->hw_info_version == CAM_CPAS_HW_INFO_VER2) {
+		camnoc_info =
+			cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_RT];
+		if (camnoc_info->enable_sbm_irq_flag)
+			camnoc_info->enable_sbm_irq_flag(camnoc_info);
+
+		if (cpas_core->cpas_header_dump) {
+			CAM_INFO(CAM_CPAS, "*************DUMP CAMNOC_RT*****************");
+			cam_cpastop_dump_camnoc_info(camnoc_info);
+		}
+
+		camnoc_info =
+			cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_NRT];
+		if (camnoc_info->enable_sbm_irq_flag)
+			camnoc_info->enable_sbm_irq_flag(camnoc_info);
+
+		if (cpas_core->cpas_header_dump) {
+			CAM_INFO(CAM_CPAS, "*************DUMP CAMNOC_NRT****************");
+			cam_cpastop_dump_camnoc_info(camnoc_info);
+		}
+
+	}
+}
+
 static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 	struct cam_cpas_hw_caps *hw_caps)
 {
@@ -1801,6 +2578,8 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 	}
 
 setup_camnoc:
+	cam_cpastop_populate_sbm_irq(cpas_core);
+
 	rc = cam_cpastop_setup_camnoc_info(cpas_core);
 	if (rc) {
 		CAM_ERR(CAM_CPAS, "Failed to set up camnoc info rc=%d", rc);
