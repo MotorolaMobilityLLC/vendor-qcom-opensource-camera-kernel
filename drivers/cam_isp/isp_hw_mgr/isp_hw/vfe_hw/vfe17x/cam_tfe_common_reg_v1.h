@@ -1856,7 +1856,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 		/* BUS Client 28 FD_SECURE_Y */
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
-			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8),
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10),
@@ -1870,7 +1870,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 		/* BUS Client 29 FD_SECURE_C */
 		{
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
-			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8),
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10),
@@ -2029,7 +2029,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 		BIT(8), BIT(16), BIT(17), BIT(18), BIT(19), BIT(20),
 	},
 	.top_irq_shift         = 0,
-	.max_out_res           = CAM_ISP_IFE_OUT_RES_BASE + 43,
+	.max_out_res           = CAM_ISP_IFE_OUT_RES_BASE + 45,
 	.pack_align_shift      = 5,
 	.max_bw_counter_limit  = 0xFF,
 };
