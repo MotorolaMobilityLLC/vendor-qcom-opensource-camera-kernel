@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef __UAPI_CAM_CPAS_H__
@@ -42,6 +42,7 @@
 #define CAM_AXI_PATH_DATA_IFE_PDAF_3    (CAM_AXI_PATH_DATA_IFE_START_OFFSET + 17)
 #define CAM_AXI_PATH_DATA_IFE_IR        (CAM_AXI_PATH_DATA_IFE_START_OFFSET + 18)
 #define CAM_AXI_PATH_DATA_IFE_FD        (CAM_AXI_PATH_DATA_IFE_START_OFFSET + 19)
+#define CAM_AXI_PATH_DATA_IFE_FD2       (CAM_AXI_PATH_DATA_IFE_START_OFFSET + 20)
 #define CAM_AXI_PATH_DATA_IFE_MAX_OFFSET \
 	(CAM_AXI_PATH_DATA_IFE_START_OFFSET + 31)
 
