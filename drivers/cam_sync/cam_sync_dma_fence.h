@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only
  *
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #ifndef __CAM_SYNC_DMA_FENCE_H__
 #define __CAM_SYNC_DMA_FENCE_H__
@@ -15,7 +15,7 @@
 #include "cam_debug_util.h"
 
 #define CAM_DMA_FENCE_MAX_FENCES  128
-#define CAM_DMA_FENCE_NAME_LEN    128
+#define CAM_DMA_FENCE_NAME_LEN    64
 #define CAM_DMA_FENCE_TABLE_SZ (CAM_DMA_FENCE_MAX_FENCES / CAM_GENERIC_MONITOR_TABLE_ENTRY_SZ)
 
 /* DMA fence state */
