@@ -114,6 +114,8 @@ const char *cam_cpas_axi_util_path_type_to_string(
 		return "IFE_FD";
 	case CAM_AXI_PATH_DATA_IFE_FD2:
 		return "IFE_FD2";
+	case CAM_AXI_PATH_DATA_IFE_PDAF_4:
+		return "IFE_PDAF_4";
 
 	/* IPE Paths */
 	case CAM_AXI_PATH_DATA_IPE_RD_IN:
