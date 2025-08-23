@@ -1774,6 +1774,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
 				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP),
 			.name                     = "STATS_PDAF_4",
+			.line_based               = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_PDAF_PREPROCESSED2,
 			.mid                      = {42},
 			.num_mid                  = 1,
