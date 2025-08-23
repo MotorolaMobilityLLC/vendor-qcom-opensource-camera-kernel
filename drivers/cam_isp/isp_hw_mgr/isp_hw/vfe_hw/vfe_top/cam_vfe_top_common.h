@@ -28,6 +28,7 @@ struct cam_vfe_top_priv_common {
 	struct cam_isp_resource_node    mux_rsrc[CAM_VFE_TOP_MUX_MAX];
 	uint32_t                        num_mux;
 	uint32_t                        hw_idx;
+	struct cam_axi_vote             final_apply_bw_vote;
 	struct cam_axi_vote             applied_axi_vote;
 	struct cam_axi_vote             agg_incoming_vote;
 	struct cam_axi_vote             req_axi_vote[CAM_VFE_TOP_MUX_MAX];
@@ -47,7 +48,6 @@ struct cam_vfe_top_priv_common {
 	unsigned long                   applied_clk_rate;
 	unsigned long                   req_clk_rate[CAM_VFE_TOP_MUX_MAX];
 	bool                            skip_data_rst_on_stop;
-
 };
 
 struct cam_vfe_top_reg_dump_entry {
