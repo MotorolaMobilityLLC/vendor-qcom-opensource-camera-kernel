@@ -1866,6 +1866,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.mid                      = {59, 60},
 			.num_mid                  = 2,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_FD2,
+			.cntxt_cfg_except         = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
 		},
 		/* BUS Client 29 FD_SECURE_C */
@@ -1880,6 +1881,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.mid                      = {61},
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_FD2,
+			.cntxt_cfg_except         = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
 		},
 	},
