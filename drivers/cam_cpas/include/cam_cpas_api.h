@@ -343,21 +343,26 @@ struct cam_camnoc_irq_slave_err_data {
 			uint32_t loginfo_vld : 1; /* bit 0 */
 			uint32_t word_error  : 1; /* bit 1 */
 			uint32_t non_secure  : 1; /* bit 2 */
-			uint32_t device      : 1; /* bit 3 */
+			uint32_t rsv0        : 1; /* bit 3 */
 			uint32_t opc         : 3; /* bits 4 - 6 */
-			uint32_t rsv0        : 1; /* bit 7 */
+			uint32_t rsv1        : 1; /* bit 7 */
 			uint32_t err_code    : 3; /* bits 8 - 10 */
-			uint32_t sizef       : 3; /* bits 11 - 13 */
-			uint32_t rsv1        : 2; /* bits 14 - 15 */
+			uint32_t rsv2        : 1; /* bit 11 */
+			uint32_t tr_type     : 3; /* bits 12 - 14 */
+			uint32_t rsv3        : 1; /* bit 15 */
 			uint32_t addr_space  : 6; /* bits 16 - 21 */
-			uint32_t rsv2        : 10; /* bits 22 - 31 */
+			uint32_t rsv4        : 3; /* bits 22 - 23 */
+			uint32_t at_opc      : 4; /* bits 24 - 27 */
+			uint32_t rsv5        : 4; /* bits 28 - 31 */
 		};
 		uint32_t value;
 	}  errlog0_low;
 	union {
 		struct {
-			uint32_t len1 : 10; /* bits 0 - 9 */
-			uint32_t rsv  : 22; /* bits 10 - 31 */
+			uint32_t len1        : 10; /* bits 0 - 9 */
+			uint32_t rsv0        : 6;  /* bits 10 - 15 */
+			uint32_t redirect    : 8;  /* bits 16 - 23 */
+			uint32_t rsv1        : 8;  /* bits 24 - 31 */
 		};
 		uint32_t value;
 	} errlog0_high;
@@ -383,8 +388,8 @@ struct cam_camnoc_irq_slave_err_data {
 	} errlog2_low;
 	union {
 		struct {
-			uint32_t errlog2_msb : 16; /* bits 0 - 16 */
-			uint32_t rsv         : 16; /* bits 16 - 31 */
+			uint32_t errlog2_msb : 31; /* bits 0 - 30 */
+			uint32_t rsv         : 1;  /* bit 31 */
 		};
 		uint32_t value;
 	} errlog2_high;
