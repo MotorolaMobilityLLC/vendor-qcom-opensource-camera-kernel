@@ -447,7 +447,6 @@ static int cam_cpastop_get_hw_info(struct cam_hw_info *cpas_hw,
 		soc_info->hw_version =
 			cam_cpas_hw_version_map[cam_version_id][cpas_version_id];
 	}
-
 	CAM_DBG(CAM_CPAS, "CPAS HW VERSION %x", soc_info->hw_version);
 
 	return 0;
@@ -2532,90 +2531,6 @@ static int cam_cpastop_set_tpg_mux_sel(struct cam_hw_info *cpas_hw,
 	return 0;
 }
 
-static void cam_cpastop_print_cpas_reg(const struct cam_cpas_reg *sbm_reg,
-	const char *str)
-{
-	if (!sbm_reg)
-		return;
-
-	CAM_INFO(CAM_CPAS,
-		"%s: access_type:%d masked_value:0x%x offset:0x%x mask:0x%x shift:0x%x value:0x%x",
-		str,
-		sbm_reg->access_type,
-		sbm_reg->masked_value,
-		sbm_reg->offset,
-		sbm_reg->mask,
-		sbm_reg->shift,
-		sbm_reg->value);
-}
-
-static int32_t cam_cpastop_dump_camnoc_info(
-	struct cam_camnoc_info *camnoc_info)
-{
-	struct cam_camnoc_irq_sbm *irq_sbm = camnoc_info->irq_sbm;
-	struct cam_camnoc_irq_err *irq_err = camnoc_info->irq_err;
-	int32_t  i, irq_err_size = camnoc_info->irq_err_size;
-
-	if (irq_sbm) {
-		if (irq_sbm->sbm_enable.enable)
-			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_enable, "irq_sbm->sbm_enable");
-
-		if (irq_sbm->sbm_status.enable)
-			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_status, "irq_sbm->sbm_status");
-
-		if (irq_sbm->sbm_clear.enable)
-			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_clear, "irq_sbm->sbm_clear");
-	}
-
-	for (i = 0; i < irq_err_size; i++) {
-		const struct cam_camnoc_irq_err *err = &irq_err[i];
-
-		if (err->enable) {
-			CAM_INFO(CAM_CPAS, "irq_err[%d]: irq_type:%d sbm_port:0x%x",
-				i, err->irq_type, err->sbm_port);
-
-			if (err->err_enable.enable)
-				cam_cpastop_print_cpas_reg(&err->err_enable, "err_enable");
-
-			if (err->err_status.enable)
-				cam_cpastop_print_cpas_reg(&err->err_status, "err_status");
-
-			if (err->err_clear.enable)
-				cam_cpastop_print_cpas_reg(&err->err_clear, "err_clear");
-		}
-	}
-
-	return 0;
-}
-
-static void cam_cpastop_populate_sbm_irq(struct cam_cpas *cpas_core)
-{
-	struct cam_camnoc_info  *camnoc_info = NULL;
-
-	if (cpas_core->hw_info->hw_info_version == CAM_CPAS_HW_INFO_VER2) {
-		camnoc_info =
-			cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_RT];
-		if (camnoc_info->enable_sbm_irq_flag)
-			camnoc_info->enable_sbm_irq_flag(camnoc_info);
-
-		if (cpas_core->cpas_header_dump) {
-			CAM_INFO(CAM_CPAS, "*************DUMP CAMNOC_RT*****************");
-			cam_cpastop_dump_camnoc_info(camnoc_info);
-		}
-
-		camnoc_info =
-			cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_NRT];
-		if (camnoc_info->enable_sbm_irq_flag)
-			camnoc_info->enable_sbm_irq_flag(camnoc_info);
-
-		if (cpas_core->cpas_header_dump) {
-			CAM_INFO(CAM_CPAS, "*************DUMP CAMNOC_NRT****************");
-			cam_cpastop_dump_camnoc_info(camnoc_info);
-		}
-
-	}
-}
-
 static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 	struct cam_cpas_hw_caps *hw_caps)
 {
@@ -2726,7 +2641,6 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 	}
 
 setup_camnoc:
-	cam_cpastop_populate_sbm_irq(cpas_core);
 
 	rc = cam_cpastop_setup_camnoc_info(cpas_core);
 	if (rc) {

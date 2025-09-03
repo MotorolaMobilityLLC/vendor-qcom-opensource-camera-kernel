@@ -324,6 +324,31 @@ struct camnoc_xrt_qosgen {
 };
 
 /**
+ * cpas_query_info : cpas query reg offsets
+ *
+ * @query_version: HW Query version
+ * @query_lut_depth: HW Query LUT Depth
+ * @lut_sel: HW Query LUT Select addr offset
+ * @lut_addr: HW Query LUT Addr offset
+ * @lut_data: HW Query LUT Data addr offset
+ * @lut_sel_value: LUT_SEL value for given HW
+ *
+ */
+struct cpas_query_info {
+	uint32_t   query_version;
+	uint32_t   query_lut_depth;
+	uint32_t   lut_sel;
+	uint32_t   lut_addr;
+	uint32_t   lut_data;
+	uint32_t   lut_sel_value;
+};
+
+struct niu_type_index_range {
+	uint32_t start_index;
+	uint32_t end_index;
+};
+
+/**
  * struct cam_camnoc_xrt_reg_offset : camnoc NIU reg offsets
  *
  * @sbm_base: sbm register base offset
@@ -333,6 +358,7 @@ struct camnoc_xrt_qosgen {
  * @max_wr_niu: Max WR NIU's supported
  * @max_rd_niu: Max RD NIU's supported
  * @max_rdwr_niu: Max RDWR NIU's supported
+ * @niu_index_range: niu index range per niu type(RD,WR,RDWR)
  * @niu: NIU Register set
  * @dynattr_base: Dynamic Attribute Base register offset
  * @dynattr_size: Dynamic attribute register set size
@@ -340,6 +366,8 @@ struct camnoc_xrt_qosgen {
  * @qosgen_base: QOS Gen base register offset
  * @qosgen_size: QOS Gen base register set size
  * @qosgen: QOS Gen register set
+ * @camnoc_rt_query: CAMNOC RT Query Params
+ * @camnoc_nrt_query: CAMNOC NRT Query Params
  *
  */
 struct cam_camnoc_xrt_reg_offset {
@@ -350,6 +378,7 @@ struct cam_camnoc_xrt_reg_offset {
 	uint32_t                    max_wr_niu;
 	uint32_t                    max_rd_niu;
 	uint32_t                    max_rdwr_niu;
+	struct niu_type_index_range niu_index_range[3];
 	struct camnoc_xrt_niu       niu;
 	uint32_t                    dynattr_base;
 	uint32_t                    dynattr_size;
@@ -357,6 +386,8 @@ struct cam_camnoc_xrt_reg_offset {
 	uint32_t                    qosgen_base;
 	uint32_t                    qosgen_size;
 	struct camnoc_xrt_qosgen    qosgen;
+	struct cpas_query_info      camnoc_rt_query;
+	struct cpas_query_info      camnoc_nrt_query;
 };
 
 /**
@@ -739,6 +770,7 @@ struct cam_tpg_mux_regs {
  * @num_qchannel: Number of qchannel
  * @subpart_info: Subpart info
  * @tpg_mux_info: Top TPG Mux regs info
+ * @cpastop_query: CPAS TOP Query params
  */
 struct cam_cpas_info {
 	struct cam_cpas_camnoc_qchannel *qchannel_info[CAM_CAMNOC_QCHANNEL_MAX];
@@ -747,6 +779,7 @@ struct cam_cpas_info {
 	struct cam_cpas_secure_info *hw_caps_secure_info;
 	struct cam_cpas_subpart_info *subpart_info;
 	struct cam_tpg_mux_regs *tpg_mux_info;
+	struct cpas_query_info   cpastop_query;
 };
 
 /**
@@ -761,6 +794,18 @@ struct cam_cpas_llcc_reg_info {
 	uint32_t base_offset;
 	uint32_t config_offset;
 	uint32_t status_offset;
+};
+
+struct _cam_cpas_hw_query_flag {
+	uint32_t   cam_top     : 1;          //[1:0]
+	uint32_t   camnoc_rt   : 1;          //[3:2]
+	uint32_t   camnoc_nrt  : 1;          //[5:4]
+	uint32_t   reserved    : 28;         //[31:6]
+};
+
+union cam_cpas_hw_query_flag {
+	struct _cam_cpas_hw_query_flag    bits;
+	uint32_t                          u32All;
 };
 
 /**
@@ -799,6 +844,7 @@ struct cam_cpas_hw_info {
 	struct cam_cpas_cesta_info    *cesta_info;
 	void                          *base;
 	int                           (*override_cb)(void *hw_info);
+	union cam_cpas_hw_query_flag  hw_query_supported;
 };
 
 
