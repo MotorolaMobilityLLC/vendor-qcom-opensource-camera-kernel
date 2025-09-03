@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/io.h>
@@ -347,8 +347,6 @@ int hfi_write_cmd(int client_handle, void *cmd_ptr)
 
 		cam_presil_send_buffer(0, 0, 0, sizeof(q->qhdr_write_idx),
 			write_index_iova, (unsigned long)&q->qhdr_write_idx, true);
-		cam_presil_send_buffer(0, 0, 0, hfi->map.cmd_q.len,
-			(uint32_t)hfi->map.cmd_q.kva, (unsigned long)&hfi->map.cmd_q.kva, true);
 	}
 
 	/*

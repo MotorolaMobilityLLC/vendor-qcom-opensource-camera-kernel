@@ -423,17 +423,30 @@ static int cam_cpastop_get_hw_info(struct cam_hw_info *cpas_hw,
 		hw_caps->cpas_version.major, hw_caps->cpas_version.minor,
 		hw_caps->cpas_version.incr);
 
-	soc_info->hw_version = CAM_CPAS_TITAN_NONE;
-	rc = cam_cpas_translate_camera_cpas_version_id(cam_version,
-		cpas_version, &cam_version_id, &cpas_version_id);
-	if (rc) {
-		CAM_ERR(CAM_CPAS, "Invalid Version, Camera: 0x%x CPAS: 0x%x",
-			cam_version, cpas_version);
-		return -EINVAL;
-	}
+	if (cpas_core->dt_match_based_hw_info) {
+		soc_info->hw_version = hw_caps->camera_version.major << 20 |
+					hw_caps->camera_version.minor << 16 |
+					hw_caps->camera_version.incr << 12 |
+					hw_caps->cpas_version.major << 8 |
+					hw_caps->cpas_version.minor << 4 |
+					hw_caps->cpas_version.incr;
+		/*
+		 * In general - avoid adding any logic that depends on hw_version, instead have
+		 * differentiating params populated in header
+		 */
+	} else {
+		soc_info->hw_version = CAM_CPAS_TITAN_NONE;
+		rc = cam_cpas_translate_camera_cpas_version_id(cam_version,
+			cpas_version, &cam_version_id, &cpas_version_id);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid Version, Camera: 0x%x CPAS: 0x%x",
+				cam_version, cpas_version);
+			return -EINVAL;
+		}
 
-	soc_info->hw_version =
-		cam_cpas_hw_version_map[cam_version_id][cpas_version_id];
+		soc_info->hw_version =
+			cam_cpas_hw_version_map[cam_version_id][cpas_version_id];
+	}
 
 	CAM_DBG(CAM_CPAS, "CPAS HW VERSION %x", soc_info->hw_version);
 
@@ -1685,6 +1698,11 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 	struct cam_hw_soc_info *soc_info = &cpas_hw->soc_info;
 	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
 
+	if (cpas_core->dt_match_based_hw_info) {
+		CAM_DBG(CAM_CPAS, "hw_info is already populated through dt match");
+		goto setup_camnoc;
+	}
+
 	CAM_DBG(CAM_CPAS,
 		"hw_version=0x%x Camera Version %d.%d.%d, cpas version %d.%d.%d",
 		soc_info->hw_version,
@@ -1782,6 +1800,7 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 		return -EINVAL;
 	}
 
+setup_camnoc:
 	rc = cam_cpastop_setup_camnoc_info(cpas_core);
 	if (rc) {
 		CAM_ERR(CAM_CPAS, "Failed to set up camnoc info rc=%d", rc);
@@ -1803,6 +1822,13 @@ static int cam_cpastop_setup_qos_settings(struct cam_hw_info *cpas_hw,
 	int rc = 0;
 	struct cam_hw_soc_info *soc_info = &cpas_hw->soc_info;
 	struct cam_cpas *cpas_core = cpas_hw->core_info;
+
+	if (cpas_core->dt_match_based_hw_info) {
+		CAM_ERR(CAM_CPAS,
+			"soc_info->hw_version 0x%x is populated with camera version only, ",
+			soc_info->hw_version);
+		return -EINVAL;
+	}
 
 	CAM_DBG(CAM_CPAS,
 		"QoS selection : hw_version=0x%x selection_mask 0x%x",
@@ -1853,8 +1879,7 @@ int cam_cpastop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops)
 	internal_ops->power_on = cam_cpastop_poweron;
 	internal_ops->power_off = cam_cpastop_poweroff;
 	internal_ops->setup_qos_settings = cam_cpastop_setup_qos_settings;
-	internal_ops->print_poweron_settings =
-		cam_cpastop_print_poweron_settings;
+	internal_ops->print_poweron_settings = cam_cpastop_print_poweron_settings;
 	internal_ops->qchannel_handshake = cam_cpastop_qchannel_handshake;
 	internal_ops->set_tpg_mux_sel = cam_cpastop_set_tpg_mux_sel;
 	internal_ops->dump_camnoc_buff_fill_info = cam_cpastop_dump_camnoc_buff_fill_info;

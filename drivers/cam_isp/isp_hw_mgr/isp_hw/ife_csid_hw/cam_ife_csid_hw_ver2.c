@@ -2057,7 +2057,7 @@ static int cam_ife_csid_ver2_handle_event_err(
 	err_evt_info.err_type = err_type;
 	evt.event_data = (void *)&err_evt_info;
 
-	if (((res->res_id == CAM_IFE_PIX_PATH_RES_IPP) ||
+	if (res && ((res->res_id == CAM_IFE_PIX_PATH_RES_IPP) ||
 		(res->res_id == CAM_IFE_PIX_PATH_RES_IPP_1) ||
 		(res->res_id == CAM_IFE_PIX_PATH_RES_IPP_2)) &&
 		((err_type & CAM_ISP_HW_ERROR_RECOVERY_OVERFLOW) ||
@@ -7648,14 +7648,15 @@ int cam_ife_csid_ver2_stop(void *hw_priv, void *stop_args, uint32_t arg_size)
 		cam_ife_csid_ver2_reset(hw_priv, &reset,
 			sizeof(struct cam_csid_reset_cfg_args));
 
-		reset.reset_type = CAM_IFE_CSID_RESET_GLOBAL_IRQ_CNTRL;
-		cam_ife_csid_ver2_reset(hw_priv, &reset,
-			sizeof(struct cam_csid_reset_cfg_args));
-
 		CAM_DBG(CAM_ISP,
 			"CSID:%u global HW and irq reset issued at stop for standby",
 			csid_hw->hw_intf->hw_idx);
 	}
+
+	/* Issue IRQ cotronller reset */
+	reset.reset_type = CAM_IFE_CSID_RESET_GLOBAL_IRQ_CNTRL;
+	cam_ife_csid_ver2_reset(hw_priv, &reset,
+		sizeof(struct cam_csid_reset_cfg_args));
 
 	halt_resume_info.reset_resume_phy = csid_hw->standby_asserted;
 	halt_resume_info.do_drv_ops = false;

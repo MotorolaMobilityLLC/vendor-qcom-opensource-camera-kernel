@@ -303,6 +303,13 @@ struct cam_vfe_top_ver4_query_dmi_reg_info vfe_lite_common_reg_v1_top_query_reg 
 	.clc_id_bus_wr               = 1,
 };
 
+struct cam_vfe_bus_ver3_query_dmi_reg_info vfe_lite_common_reg_v1_bus_query_reg = {
+	.dmi_cfg                     = 0xD80,
+	.dmi_lut_cfg                 = 0xD84,
+	.dmi_data                    = 0xD88,
+	.query_sel_val               = 1,
+};
+
 static struct cam_vfe_top_ver4_hw_info vfe_lite_common_reg_v1_top_hw_info = {
 	.common_reg = &vfe_lite_common_reg_v1_common_reg,
 	.rdi_hw_info = vfe_lite_common_reg_v1_rdi_hw_info,
@@ -481,6 +488,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 		},
 	},
 	.valid_wm_mask   = 0x1F,
+	.query_reg       = &vfe_lite_common_reg_v1_bus_query_reg,
 	.num_comp_grp    = 5,
 	.support_consumed_addr = true,
 	.comp_done_mask = {

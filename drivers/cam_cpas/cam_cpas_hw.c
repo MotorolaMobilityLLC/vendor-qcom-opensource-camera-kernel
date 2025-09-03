@@ -9,6 +9,8 @@
 #include <linux/of.h>
 #include <linux/pm_opp.h>
 #include <linux/slab.h>
+#include <linux/mod_devicetable.h>
+#include <linux/of_device.h>
 #include <linux/module.h>
 
 #include "cam_cpas_hw.h"
@@ -5229,6 +5231,7 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	struct cam_cpas *cpas_core = NULL;
 	struct cam_cpas_private_soc *soc_private;
 	struct cam_cpas_internal_ops *internal_ops;
+	const struct of_device_id *match_dev = NULL;
 
 	cpas_hw_intf = CAM_MEM_ZALLOC(sizeof(struct cam_hw_intf), GFP_KERNEL);
 	if (!cpas_hw_intf)
@@ -5286,6 +5289,23 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	if (!cpas_core->work_queue) {
 		rc = -ENOMEM;
 		goto release_mem;
+	}
+
+	match_dev = of_match_device(pdev->dev.driver->of_match_table, &pdev->dev);
+	if (!match_dev) {
+		CAM_ERR(CAM_CPAS, "Of_match failed");
+		rc = -EINVAL;
+		goto release_workq;
+	}
+
+	cpas_core->hw_info = (struct cam_cpas_hw_info *)match_dev->data;
+	if (cpas_core->hw_info) {
+		cpas_core->dt_match_based_hw_info = true;
+		CAM_DBG(CAM_CPAS, "hw_info_version %d", cpas_core->hw_info->hw_info_version);
+	} else {
+		/* not an error, hw_info information is populated based on hw version map array */
+		cpas_core->dt_match_based_hw_info = false;
+		CAM_DBG(CAM_CPAS, "No matching data");
 	}
 
 	internal_ops = &cpas_core->internal_ops;
@@ -5367,6 +5387,15 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 		&cpas_core->hw_caps, sizeof(struct cam_cpas_hw_caps));
 	if (rc)
 		goto disable_soc_res;
+
+	if (cpas_core->hw_info && cpas_core->hw_info->override_cb) {
+		CAM_DBG(CAM_CPAS, "calling cpas hw info override");
+		rc = cpas_core->hw_info->override_cb((void *)cpas_core->hw_info);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Failed to override");
+			goto disable_soc_res;
+		}
+	}
 
 #ifdef CONFIG_SPECTRA_QULTIVATE_API
 	rc = cam_get_subpart_info(&soc_private->part_info, CAM_CPAS_CAMERA_INSTANCES);
