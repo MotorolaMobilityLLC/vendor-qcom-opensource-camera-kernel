@@ -266,6 +266,13 @@ int32_t cam_sensor_parse_dt(struct cam_sensor_ctrl_t *s_ctrl)
 	else
 		s_ctrl->hw_no_ops = true;
 
+	if (of_property_read_bool(of_node, "hw_no_probe_pw_ops")) {
+	CAM_DBG(CAM_SENSOR,
+			"SENSOR cell_idx: %d hw_no_probe_pw_ops is enabled",
+			s_ctrl->soc_info.index);
+	s_ctrl->hw_no_probe_pw_ops = true;
+}
+
 	/* Initialize mutex */
 	mutex_init(&(s_ctrl->cam_sensor_mutex));
 	mutex_init(&(s_ctrl->read_buf_lock));

@@ -352,6 +352,7 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 	s_ctrl->io_master_info.master_type = I2C_MASTER;
 	s_ctrl->is_probe_succeed = 0;
 	s_ctrl->last_flush_req = 0;
+	s_ctrl->hw_no_probe_pw_ops = false;
 
 	np = of_node_get(client->dev.of_node);
 	drv_name = of_node_full_name(np);
