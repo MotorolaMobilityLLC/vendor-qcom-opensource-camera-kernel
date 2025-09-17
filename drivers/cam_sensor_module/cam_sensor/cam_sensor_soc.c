@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2019, 2021 The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/of.h>
@@ -267,16 +267,11 @@ int32_t cam_sensor_parse_dt(struct cam_sensor_ctrl_t *s_ctrl)
 		s_ctrl->hw_no_ops = true;
 
 	if (of_property_read_bool(of_node, "hw_no_probe_pw_ops")) {
-	CAM_DBG(CAM_SENSOR,
+		CAM_DBG(CAM_SENSOR,
 			"SENSOR cell_idx: %d hw_no_probe_pw_ops is enabled",
 			s_ctrl->soc_info.index);
-	s_ctrl->hw_no_probe_pw_ops = true;
-}
-
-	/* Initialize mutex */
-	mutex_init(&(s_ctrl->cam_sensor_mutex));
-	mutex_init(&(s_ctrl->read_buf_lock));
-	INIT_LIST_HEAD(&(s_ctrl->read_buf_list));
+		s_ctrl->hw_no_probe_pw_ops = true;
+	}
 
 	return rc;
 
