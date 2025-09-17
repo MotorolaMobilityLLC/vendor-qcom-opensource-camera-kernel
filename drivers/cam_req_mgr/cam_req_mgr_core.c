@@ -1608,12 +1608,14 @@ static int __cam_req_mgr_send_req(struct cam_req_mgr_core_link *link,
  *             traversed through
  * @idx      : index within input request queue
  * @validate_only : Whether to validate only and/or update settings
+ * @early_check   : When it's triggered by early checking at add_req, this
+ *                  flag can be used to avoid skip frame related logs
  *
  * @return   : 0 for success, negative for failure
  *
  */
 static int __cam_req_mgr_check_link_is_ready(struct cam_req_mgr_core_link *link,
-	int32_t idx, bool validate_only)
+	int32_t idx, bool validate_only, bool early_check)
 {
 	int                            rc;
 	struct cam_req_mgr_traverse    traverse_data;
@@ -1677,10 +1679,11 @@ static int __cam_req_mgr_check_link_is_ready(struct cam_req_mgr_core_link *link,
 		}
 	} else {
 		rc = -EAGAIN;
-		__cam_req_mgr_find_dev_name(link,
-			traverse_data.result_data.req_id,
-			traverse_data.result_data.pd,
-			traverse_data.result_data.masked_value);
+		if (!early_check)
+			__cam_req_mgr_find_dev_name(link,
+				traverse_data.result_data.req_id,
+				traverse_data.result_data.pd,
+				traverse_data.result_data.masked_value);
 	}
 
 	return rc;
@@ -1758,7 +1761,7 @@ static int __cam_req_mgr_check_sync_for_mslave(
 			return -EAGAIN;
 		}
 
-		rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true);
+		rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true, false);
 		if (rc) {
 			CAM_DBG(CAM_CRM,
 				"Req: %lld [master] not ready on link: %x, rc=%d",
@@ -1800,7 +1803,7 @@ static int __cam_req_mgr_check_sync_for_mslave(
 			}
 
 			rc = __cam_req_mgr_check_link_is_ready(sync_link,
-				sync_slot_idx, true);
+				sync_slot_idx, true, false);
 			if (rc &&
 				(sync_link->req.in_q->slot[sync_slot_idx].status
 				!= CRM_SLOT_STATUS_REQ_APPLIED)) {
@@ -1815,7 +1818,7 @@ static int __cam_req_mgr_check_sync_for_mslave(
 		if (link->initial_skip)
 			link->initial_skip = false;
 
-		rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true);
+		rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true, false);
 		if (rc) {
 			CAM_DBG(CAM_CRM,
 				"Req: %lld [slave] not ready on link: %x, rc=%d",
@@ -1858,7 +1861,7 @@ static int __cam_req_mgr_check_sync_for_mslave(
 
 			sync_slot = &sync_link->req.in_q->slot[sync_slot_idx];
 			rc = __cam_req_mgr_check_link_is_ready(sync_link,
-				sync_slot_idx, true);
+				sync_slot_idx, true, false);
 			if (rc && (sync_slot->status !=
 				CRM_SLOT_STATUS_REQ_APPLIED)) {
 				CAM_DBG(CAM_CRM,
@@ -2014,7 +2017,7 @@ static int __cam_req_mgr_check_sync_req_is_ready(
 		return -EAGAIN;
 	}
 
-	rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true);
+	rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true, false);
 	if (rc) {
 		CAM_DBG(CAM_CRM,
 			"Req: %lld [My link] not ready on link: %x, rc=%d",
@@ -2024,7 +2027,7 @@ static int __cam_req_mgr_check_sync_req_is_ready(
 
 	if (sync_link->req.in_q) {
 		rc = __cam_req_mgr_check_link_is_ready(sync_link,
-			sync_slot_idx, true);
+			sync_slot_idx, true, false);
 		if (rc &&
 			(sync_link->req.in_q->slot[sync_slot_idx].status !=
 				CRM_SLOT_STATUS_REQ_APPLIED) &&
@@ -2141,7 +2144,8 @@ static int __cam_req_mgr_check_multi_sync_link_ready(
 					sync_link[i]->link_hdl,
 					sync_link[i]->last_flush_id);
 
-				rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true);
+				rc = __cam_req_mgr_check_link_is_ready(link, slot->idx,
+					true, false);
 				if (!rc)
 					continue;
 				else {
@@ -2211,7 +2215,7 @@ static int __cam_req_mgr_check_multi_sync_link_ready(
 	 *  and we can proceed to apply the given request.
 	 *  Ideally the next call should return success.
 	 */
-	rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, false);
+	rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, false, false);
 	if (rc)
 		CAM_WARN(CAM_CRM, "Unexpected return value rc: %d", rc);
 
@@ -2376,7 +2380,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 			 * checking the inject delay.
 			 */
 			rc = __cam_req_mgr_check_link_is_ready(link,
-				slot->idx, true);
+				slot->idx, true, false);
 
 			if (!rc) {
 				rc = __cam_req_mgr_inject_delay(link->req.l_tbl,
@@ -2389,7 +2393,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 
 				if (!rc)
 					rc = __cam_req_mgr_check_link_is_ready(link,
-						slot->idx, false);
+						slot->idx, false, false);
 			}
 		}
 
@@ -3533,8 +3537,8 @@ static int __cam_req_mgr_update_link_slot(
 
 	if ((link_slot->status == CRM_SLOT_STATUS_REQ_READY) ||
 		(link_slot->status == CRM_SLOT_STATUS_REQ_WAIT)) {
-		CAM_WARN(CAM_CRM,
-			"Not expected: Link slot has been ready before add_req, idx: %d, req id: %lld, link hdl: 0x%x",
+		CAM_DBG(CAM_CRM,
+			"Link slot has been ready before add_req, idx: %d, req id: %lld, link hdl: 0x%x",
 			max_pd_idx, link_slot->req_id, link->link_hdl);
 		goto end;
 	}
@@ -3564,7 +3568,7 @@ static int __cam_req_mgr_update_link_slot(
 		}
 
 		/* Early checking for non-synced single link */
-		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true);
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true, true);
 		if (!rc) {
 			CAM_DBG(CAM_CRM,
 				"Link is ready before injecting delay, idx: %d, req id: %lld, link hdl: 0x%x",
@@ -3908,7 +3912,7 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 			}
 		}
 
-		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true);
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true, false);
 		if (rc) {
 			CAM_DBG(CAM_CRM,
 				"Devices are not ready before injecting delay, idx: %d, req id: %lld, link hdl: 0x%x",
@@ -3933,7 +3937,7 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 			goto end;
 		}
 
-		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, false);
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, false, false);
 		if (rc) {
 			/* Make sure it stays in PENDING state */
 			link_slot->status = CRM_SLOT_STATUS_REQ_PENDING;
