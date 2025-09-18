@@ -32,6 +32,7 @@
 #include "cam_req_mgr_dev.h"
 
 #include "cpastop_v1080_100.h"
+#include "cam_cpas_common_reg_v1.h"
 
 #ifdef CONFIG_SPECTRA_SECURE_MINK_API
 #include <linux/IClientEnv.h>
@@ -112,6 +113,10 @@ const char *cam_cpas_axi_util_path_type_to_string(
 		return "IFE_IR";
 	case CAM_AXI_PATH_DATA_IFE_FD:
 		return "IFE_FD";
+	case CAM_AXI_PATH_DATA_IFE_FD2:
+		return "IFE_FD2";
+	case CAM_AXI_PATH_DATA_IFE_PDAF_4:
+		return "IFE_PDAF_4";
 
 	/* IPE Paths */
 	case CAM_AXI_PATH_DATA_IPE_RD_IN:
@@ -2204,6 +2209,10 @@ static const struct of_device_id cam_cpas_dt_match[] = {
 	{
 		.compatible = "qcom,cam-cpas1080",
 		.data = &cam1080_cpas100_hw_info,
+	},
+	{
+		.compatible = "qcom,cam-cpas1190",
+		.data = &cam_cpas_common_hw_info,
 	},
 	{}
 };

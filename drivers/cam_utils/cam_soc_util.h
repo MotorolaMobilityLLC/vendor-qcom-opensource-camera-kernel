@@ -1167,4 +1167,9 @@ inline int cam_soc_util_power_domain_set_mode(struct cam_hw_soc_info *soc_info,
  */
 int cam_soc_util_register_with_opp_framework(struct cam_hw_soc_info *soc_info);
 
+int cam_soc_util_parse_2d_array_property(struct device_node *np,
+	const char *prop,
+	uint32_t *output_value,
+	uint32_t max_array_size,
+	uint32_t *reg_enable_bit_mask);
 #endif /* _CAM_SOC_UTIL_H_ */

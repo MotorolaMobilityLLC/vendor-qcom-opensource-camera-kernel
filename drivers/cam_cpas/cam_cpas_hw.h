@@ -425,6 +425,56 @@ struct cam_cpas_internal_ops {
 		struct cam_cpas_monitor *entry);
 };
 
+struct __packed _cam_niu_reg_enable {
+	uint32_t  priority_lut_low           : 1;  /* [0] */
+	uint32_t  priority_lut_high          : 1;  /* [1] */
+	uint32_t  urgency                    : 1;  /* [2] */
+	uint32_t  danger_lut                 : 1;  /* [3] */
+	uint32_t  safe_lut                   : 1;  /* [4] */
+	uint32_t  ubwc_enc_ctl_low           : 1;  /* [5] */
+	uint32_t  ubwc_dec_ctl_low           : 1;  /* [6] */
+	uint32_t  flag_out_set0_low          : 1;  /* [7] */
+	uint32_t  qosgen_mainctl             : 1;  /* [8] */
+	uint32_t  qosgen_shaping_low         : 1;  /* [9] */
+	uint32_t  qosgen_shaping_high        : 1;  /* [10] */
+	uint32_t  maxwr_low                  : 1;  /* [11] */
+	uint32_t  maxwrclr_low               : 1;  /* [12] */
+	uint32_t  maxrd_low                  : 1;  /* [13] */
+	uint32_t  dynattr_mainctl            : 1;  /* [14] */
+	uint32_t  invalid                    : 17; /* [31:15] */
+};
+
+union niu_reg_enable_flag {
+	struct _cam_niu_reg_enable bits;
+	uint32_t  u32all;
+};
+
+/**
+ * struct camnoc_niu_qos_values
+ *
+ * @reg_enable: Each Bit position represents the enable/disable of QOS Reg
+ *                   config, till NIU_MAX_REG bit position.
+ * @node_name: Name of the NIU given (from Device Tree node)
+ * @value: QOS value for given NIU (from Device Tree Node)
+ */
+struct camnoc_niu_qos_values {
+	union niu_reg_enable_flag reg_enable;
+	const char *node_name;
+	uint32_t value[CAM_CPAS_NIU_REG_INDEX_MAX];
+};
+
+/**
+ * struct camnoc_qos_values
+ *
+ * @niu_enable_bit_mask: Each Bit position represents the enable/disable of NIU
+ *                   config, till MAX_NIU_INDEX:28 bit position.
+ * @niu_qos: QOS Config for NIU (from Device Tree Node)
+ */
+struct camnoc_qos_values {
+	uint32_t niu_enable_bit_mask;
+	struct camnoc_niu_qos_values *niu_qos[CAM_CPAS_NIU_INDEX_MAX];
+};
+
 /**
  * struct cam_cpas : CPAS core data structure info
  *
@@ -476,6 +526,8 @@ struct cam_cpas_internal_ops {
  * @hlos_full_tree_axi_clk_lvl: Determined/applied hlos full tree axi clk level
  * @hlos_rt_tree_axi_clk_lvl: Determined/applied hlos axi RT clk rate
  * @hlos_nrt_tree_axi_clk_lvl: Determined/applied hlos axi NRT / ICP clk level
+ * @struct camnoc_data: data structure holds QOS Values per NIU
+ * @cpas_header_dump: Debugfs flag to enable/disable header dump
  */
 struct cam_cpas {
 	struct cam_cpas_hw_info *hw_info;
@@ -517,6 +569,8 @@ struct cam_cpas {
 	enum cam_vote_level hlos_full_tree_axi_clk_lvl;
 	int64_t             hlos_rt_tree_axi_clk_rate;
 	enum cam_vote_level hlos_nrt_tree_axi_clk_lvl;
+	struct camnoc_qos_values  *camnoc_data[CAM_CAMNOC_HW_TYPE_MAX];
+	bool cpas_header_dump;
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);

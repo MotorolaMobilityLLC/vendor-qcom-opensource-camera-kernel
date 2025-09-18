@@ -5105,6 +5105,9 @@ static int cam_cpas_util_create_debugfs(struct cam_cpas *cpas_core)
 	debugfs_create_bool("force_core_secure", 0644,
 		cpas_core->dentry, &cpas_core->force_core_secure);
 
+	debugfs_create_bool("cpas_header_dump", 0644,
+		cpas_core->dentry, &cpas_core->cpas_header_dump);
+
 end:
 	return rc;
 }
@@ -5264,6 +5267,7 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_core->ahb_bus_scaling_disable = false;
 	cpas_core->full_state_dump = false;
 	cpas_core->smart_qos_dump = false;
+	cpas_core->cpas_header_dump = false;
 	cpas_core->force_core_secure = false;
 
 	atomic64_set(&cpas_core->monitor_head, -1);
@@ -5372,6 +5376,15 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 		}
 	}
 
+	if (cpas_core->hw_info && cpas_core->hw_info->override_cb) {
+		CAM_DBG(CAM_CPAS, "calling cpas hw info override");
+		rc = cpas_core->hw_info->override_cb((void *)cpas_core->hw_info);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Failed to override");
+			goto disable_soc_res;
+		}
+	}
+
 	if (internal_ops->get_hw_info) {
 		rc = internal_ops->get_hw_info(cpas_hw, &cpas_core->hw_caps);
 		if (rc) {
@@ -5387,15 +5400,6 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 		&cpas_core->hw_caps, sizeof(struct cam_cpas_hw_caps));
 	if (rc)
 		goto disable_soc_res;
-
-	if (cpas_core->hw_info && cpas_core->hw_info->override_cb) {
-		CAM_DBG(CAM_CPAS, "calling cpas hw info override");
-		rc = cpas_core->hw_info->override_cb((void *)cpas_core->hw_info);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Failed to override");
-			goto disable_soc_res;
-		}
-	}
 
 #ifdef CONFIG_SPECTRA_QULTIVATE_API
 	rc = cam_get_subpart_info(&soc_private->part_info, CAM_CPAS_CAMERA_INSTANCES);
@@ -5444,6 +5448,7 @@ ahb_cleanup:
 	cam_cpas_util_unregister_bus_client(&cpas_core->ahb_bus_client);
 client_cleanup:
 	cam_cpas_util_client_cleanup(cpas_hw);
+	cam_cpas_qos_node_tree_cleanup(cpas_core, cpas_hw->soc_info.soc_private);
 	cam_cpas_node_tree_cleanup(cpas_core, cpas_hw->soc_info.soc_private);
 deinit_platform_res:
 	cam_cpas_remove_sysfs(cpas_hw);
@@ -5481,6 +5486,7 @@ int cam_cpas_hw_remove(struct cam_hw_intf *cpas_hw_intf)
 
 	cam_cpas_remove_sysfs(cpas_hw);
 	cam_cpas_util_axi_cleanup(cpas_core, &cpas_hw->soc_info);
+	cam_cpas_qos_node_tree_cleanup(cpas_core, cpas_hw->soc_info.soc_private);
 	cam_cpas_node_tree_cleanup(cpas_core, cpas_hw->soc_info.soc_private);
 	cam_cpas_util_unregister_bus_client(&cpas_core->ahb_bus_client);
 	cam_cpas_util_client_cleanup(cpas_hw);

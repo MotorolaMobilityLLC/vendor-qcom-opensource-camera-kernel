@@ -5100,7 +5100,8 @@ static int cam_soc_util_dump_dmi_ctxt_reg_range_user_buf(
 		goto end;
 	}
 	remain_len = buf_len - dump_args->offset;
-	min_len = (reg_read->num_pre_writes * 2 * sizeof(uint32_t)) +
+	min_len =  sizeof(struct cam_hw_soc_dump_header) +
+		(reg_read->num_pre_writes * 2 * sizeof(uint32_t)) +
 		(reg_read->dmi_data_read.num_values * 2 * sizeof(uint32_t)) +
 		sizeof(uint32_t);
 	if (remain_len < min_len) {
@@ -5730,6 +5731,92 @@ int cam_soc_util_create_debugfs(void)
 		dbgfileptr, &clk_rgltr_bus_ops_profiling);
 	debugfs_create_bool("clk_ops_profiling_hw_and_sw_voting", 0644,
 		dbgfileptr, &clk_ops_profiling_hw_and_sw_voting);
+
+	return 0;
+}
+
+int cam_soc_util_parse_2d_array_property(struct device_node *np,
+	const char *prop,
+	uint32_t *output_value,
+	uint32_t max_array_size,
+	uint32_t *reg_enable_bit_mask)
+{
+	const __be32 *prop_data;
+	int32_t len, rc = 0, offset;
+	uint32_t num_cells, index, num_tuples, i, value;
+	char prop_cells[128];
+
+	if (!prop || !output_value || !reg_enable_bit_mask) {
+		CAM_ERR(CAM_UTIL,
+			"Invalid Prop:%pK (or) output_value:%pK reg_enable_bit_mask:%pK",
+			prop, output_value, reg_enable_bit_mask);
+		return -EINVAL;
+	}
+
+	/* 1. Construct the name of the #<property-name>-cells property */
+	snprintf(prop_cells, sizeof(prop_cells), "%s-cells", prop);
+
+	/* 2. Read the <property-name>-cell to get num of columns or entries
+	 *    per tuple.
+	 */
+	rc = of_property_read_u32(np, prop_cells, &num_cells);
+	if (rc) {
+		CAM_ERR(CAM_UTIL, "Failed to read %s property, rc: %d", prop_cells, rc);
+		return rc;
+	}
+
+	/* 3. Get property data and its length. */
+	prop_data = of_get_property(np, prop, &len);
+	if (!prop_data) {
+		CAM_ERR(CAM_UTIL, "Failed to get property: %s len: %d", prop, len);
+		return -EINVAL;
+	}
+
+	/*
+	 * 4. Caclulate the number of rows
+	 * Each element is a uint32_t in size (4 Bytes), and each tuple has num_cells elements
+	 */
+	if (len % (sizeof(uint32_t) * num_cells) != 0) {
+		CAM_ERR(CAM_UTIL,
+			"Invalid property length for %s, len:%d num_cells:%d",
+			prop, len, num_cells);
+		/* Property length is not a multiple of tuple size */
+		return -EINVAL;
+	}
+
+	/* 5. Compute number of tuple entries in given DT node. */
+	num_tuples = len / (num_cells * sizeof(uint32_t));
+
+	/* 6. Parse and Store the 2D data in to the given array value */
+	for (i = 0; i < num_tuples; i++) {
+		offset = i * num_cells;
+		/* Read first element in Tuple */
+		rc = of_property_read_u32_index(np, prop, offset, &index);
+		if (rc) {
+			CAM_ERR(CAM_UTIL, "Failed to first element(index): %d from %s",
+				i, prop);
+			return rc;
+		}
+		/* Read second element in Tuple */
+		rc = of_property_read_u32_index(np, prop, offset + 1, &value);
+		if (rc) {
+			CAM_ERR(CAM_UTIL, "Failed to read second element(value): %d from %s",
+				i, prop);
+			return rc;
+		}
+		/* Check if the index is within the boundary of the target array */
+		if (max_array_size <= index) {
+			CAM_ERR(CAM_UTIL,
+				"Index: %d is out-of-bounds for output array(size: %u) for %s",
+				index, max_array_size, prop);
+			return -EINVAL;
+		}
+		/* Store the parsed value in to the output array in specified index. */
+		output_value[index] = value;
+		*reg_enable_bit_mask |= (1 << index);
+		CAM_DBG(CAM_UTIL, "reg_enable:0x%x output_value[%d]: 0x%x",
+			*reg_enable_bit_mask, index, value);
+	}
 
 	return 0;
 }

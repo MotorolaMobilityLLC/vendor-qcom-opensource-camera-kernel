@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/device.h>
@@ -272,6 +272,47 @@ void cam_cpas_util_debug_parse_data(
 	}
 
 	CAM_INFO(CAM_CPAS, "NUMBER OF NODES PARSED: %d", i);
+}
+
+void cam_cpas_qos_node_tree_cleanup(struct cam_cpas *cpas_core,
+	struct cam_cpas_private_soc *soc_private)
+{
+	int i = 0;
+	int niu_index = 0;
+	struct camnoc_qos_values  *camnoc_data = NULL;
+	struct camnoc_niu_qos_values *niu_qos = NULL;
+
+	if (!cpas_core->hw_info ||
+		cpas_core->hw_info->hw_info_version == CAM_CPAS_HW_INFO_VER1) {
+		CAM_DBG(CAM_CPAS, "Bypass QOS Node tree cleanup for ver1");
+		return;
+	}
+
+	for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
+		if (soc_private->camnoc_qos_node[i]) {
+			camnoc_data = cpas_core->camnoc_data[i];
+			if (!camnoc_data)
+				goto free_camnoc_qos_node;
+			for (niu_index = 0; niu_index < CAM_CPAS_NIU_INDEX_MAX;
+				niu_index++) {
+				niu_qos = camnoc_data->niu_qos[niu_index];
+				if (soc_private->niu_node[niu_index]) {
+					of_node_put(soc_private->niu_node[niu_index]);
+					soc_private->niu_node[niu_index] = NULL;
+				}
+				if (niu_qos) {
+					CAM_MEM_FREE(niu_qos);
+					camnoc_data->niu_qos[niu_index] = NULL;
+				}
+			}
+
+			CAM_MEM_FREE(cpas_core->camnoc_data[i]);
+			cpas_core->camnoc_data[i] = NULL;
+free_camnoc_qos_node:
+			of_node_put(soc_private->camnoc_qos_node[i]);
+			soc_private->camnoc_qos_node[i] = NULL;
+		}
+	}
 }
 
 int cam_cpas_node_tree_cleanup(struct cam_cpas *cpas_core,
@@ -866,6 +907,120 @@ static int cam_cpas_parse_node_tree(struct cam_cpas *cpas_core,
 	return 0;
 }
 
+int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
+	struct device_node *of_node, struct cam_cpas_private_soc *soc_private)
+{
+	struct device_node *qos_niu_node = NULL;
+	struct device_node *camnoc_qos_node = NULL;
+	struct device_node *curr_node = NULL;
+	struct camnoc_niu_qos_values  *niu_qos = NULL;
+	struct camnoc_qos_values  *camnoc_data = NULL;
+	uint32_t camnoc_idx;
+	uint32_t niu_index, reg_enable;
+	int32_t rc = 0, index, i = 0;
+
+	if (!cpas_core->hw_info ||
+		cpas_core->hw_info->hw_info_version == CAM_CPAS_HW_INFO_VER1) {
+		CAM_DBG(CAM_CPAS, "Bypass QOS Node tree cleanup for ver1");
+		return 0;
+	}
+
+	qos_niu_node = of_get_child_by_name(of_node, "qos-niu-node");
+	for_each_available_child_of_node(qos_niu_node, camnoc_qos_node) {
+		rc = of_property_read_u32(camnoc_qos_node, "camnoc-index", &camnoc_idx);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Error reading camnoc idx rc: %d", rc);
+			return rc;
+		}
+		if (camnoc_idx >= CAM_CAMNOC_HW_TYPE_MAX) {
+			CAM_ERR(CAM_CPAS, "Invalid camnoc idx: %d", camnoc_idx);
+			return -EINVAL;
+		}
+		soc_private->camnoc_qos_node[camnoc_idx] = camnoc_qos_node;
+	}
+
+	for (index = 0; index < CAM_CAMNOC_HW_TYPE_MAX; index++) {
+		camnoc_qos_node =  soc_private->camnoc_qos_node[index];
+		if (!camnoc_qos_node)
+			continue;
+
+		camnoc_data = CAM_MEM_ZALLOC(sizeof(struct camnoc_qos_values),
+			GFP_KERNEL);
+		if (!camnoc_data) {
+			CAM_ERR(CAM_CPAS, "mem alloc failed camnoc_data");
+			return -ENOMEM;
+		}
+
+		cpas_core->camnoc_data[index] = camnoc_data;
+		for_each_available_child_of_node(camnoc_qos_node, curr_node) {
+			niu_qos = CAM_MEM_ZALLOC(sizeof(struct camnoc_niu_qos_values),
+				GFP_KERNEL);
+			if (!niu_qos) {
+				CAM_ERR(CAM_CPAS, "mem alloc failed for niu_qos");
+				return -ENOMEM;
+			}
+
+			rc = of_property_read_u32(curr_node, "niu-index", &niu_index);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "NIU index not found");
+				goto free_niu_qos;
+			}
+			CAM_DBG(CAM_CPAS, "Parsing Node with niu index %d", niu_index);
+
+			if (niu_index >= CAM_CPAS_NIU_INDEX_MAX) {
+				CAM_ERR(CAM_CPAS, "Invalid cell idx: %d", niu_index);
+				rc = -EINVAL;
+				goto free_niu_qos;
+			}
+
+			rc = of_property_read_string(curr_node, "node-name",
+				&niu_qos->node_name);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "failed to read node-name rc=%d", rc);
+				goto free_niu_qos;
+			}
+
+			CAM_DBG(CAM_CPAS, "Parsing node-name: %s", niu_qos->node_name);
+			rc = cam_soc_util_parse_2d_array_property(curr_node, "qos-values",
+				niu_qos->value, ARRAY_SIZE(niu_qos->value),
+				&niu_qos->reg_enable.u32all);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "Failed to parse QOS Value tuples, for %s",
+					niu_qos->node_name);
+				goto free_niu_qos;
+			}
+
+			/* Store QOS config and compute reg offset for each NIU */
+			camnoc_data->niu_qos[niu_index] = niu_qos;
+			soc_private->niu_node[niu_index] = curr_node;
+			camnoc_data->niu_enable_bit_mask |= BIT(niu_index);
+
+			i = 0;
+			reg_enable = niu_qos->reg_enable.u32all;
+			CAM_DBG(CAM_CPAS, "reg_enable: 0x%x", reg_enable);
+			while (reg_enable && i < ARRAY_SIZE(niu_qos->value)) {
+				if (reg_enable & BIT(i))
+					CAM_DBG(CAM_CPAS, "niu_qos->value[%d]: 0x%x",
+						i, niu_qos->value[i]);
+				reg_enable = (reg_enable & ~BIT(i));
+				i++;
+			}
+		}
+	}
+
+	return rc;
+
+free_niu_qos:
+	/*
+	 * Free outstanding pointers in loop "niu_qos" and "curr_node"
+	 * rest of the pointers will be cleaned up in caller function by
+	 * calling cam_cpas_qos_node_tree_cleanup()
+	 */
+	CAM_MEM_FREE(niu_qos);
+	of_node_put(curr_node);
+	return rc;
+}
+
 int cam_cpas_get_hw_features(struct platform_device *pdev,
 	struct cam_cpas_private_soc *soc_private)
 {
@@ -1328,6 +1483,145 @@ err:
 	return rc;
 }
 
+int cam_cpastop_populate_smart_qos(struct cam_cpas_private_soc *soc_private,
+	struct device_node *of_node)
+{
+	int rc = 0;
+	uint32_t value;
+
+	if (!soc_private) {
+		CAM_ERR(CAM_CPAS, "invalid input arg %pK ",
+			soc_private);
+		return -EINVAL;
+	}
+
+	if (soc_private->enable_smart_qos) {
+		soc_private->smart_qos_info = CAM_MEM_ZALLOC(sizeof(struct cam_cpas_smart_qos_info),
+			GFP_KERNEL);
+		if (!soc_private->smart_qos_info) {
+			CAM_ERR(CAM_CPAS, "Unable to alloc mem for smart_qos_info");
+			return -ENOMEM;
+		}
+
+		/*
+		 * If enabled, we expect min and max priority values,
+		 * clamp priority value, slope factor, least and most
+		 * stressed clamp threshold values, high and low stress
+		 * indicator threshold values, bw ratio scale factor value,
+		 * so treat as fatal error if not available.
+		 */
+		rc = of_property_read_u32(of_node, "rt-wr-priority-min",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid min Qos priority rc %d", rc);
+			return rc;
+		}
+		soc_private->smart_qos_info->rt_wr_priority_min = (uint8_t)value;
+
+		rc = of_property_read_u32(of_node, "rt-wr-priority-max",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid max Qos priority rc %d", rc);
+			return rc;
+		}
+		soc_private->smart_qos_info->rt_wr_priority_max = (uint8_t)value;
+
+		rc = of_property_read_u32(of_node, "rt-wr-priority-clamp",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid clamp Qos priority rc %d", rc);
+			return rc;
+		}
+		soc_private->smart_qos_info->rt_wr_priority_clamp = (uint8_t)value;
+
+		rc = of_property_read_u32(of_node, "rt-wr-slope-factor",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid slope factor rc %d", rc);
+			return rc;
+		}
+
+		if (value > CAM_CPAS_MAX_SLOPE_FACTOR) {
+			CAM_ERR(CAM_UTIL, "Invalid slope factor value %d", value);
+			return -EINVAL;
+		}
+		soc_private->smart_qos_info->rt_wr_slope_factor = (uint8_t)value;
+
+		CAM_DBG(CAM_CPAS,
+			"SmartQoS enabled, priority min=%u, max=%u, clamp=%u, slope factor=%u",
+			(uint32_t)soc_private->smart_qos_info->rt_wr_priority_min,
+			(uint32_t)soc_private->smart_qos_info->rt_wr_priority_max,
+			(uint32_t)soc_private->smart_qos_info->rt_wr_priority_clamp,
+			(uint32_t)soc_private->smart_qos_info->rt_wr_slope_factor);
+
+		rc = of_property_read_u32(of_node, "rt-wr-leaststressed-clamp-threshold",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid leaststressed clamp threshold rc %d", rc);
+			return rc;
+		}
+		soc_private->smart_qos_info->leaststressed_clamp_th = (uint8_t)value;
+
+		rc = of_property_read_u32(of_node, "rt-wr-moststressed-clamp-threshold",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid moststressed clamp threshold rc %d", rc);
+			return rc;
+		}
+		soc_private->smart_qos_info->moststressed_clamp_th = (uint8_t)value;
+
+		CAM_DBG(CAM_CPAS,
+			"leaststressed_clamp_th=%u, moststressed_clamp_th=%u",
+			(uint32_t)soc_private->smart_qos_info->leaststressed_clamp_th,
+			(uint32_t)soc_private->smart_qos_info->moststressed_clamp_th);
+
+		rc = of_property_read_u32(of_node, "rt-wr-highstress-indicator-threshold",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid highstress indicator threshold rc %d", rc);
+			return rc;
+		}
+
+		if (value > CAM_CPAS_MAX_STRESS_INDICATOR) {
+			CAM_ERR(CAM_UTIL, "Invalid highstress indicator threshold value %d", value);
+			return -EINVAL;
+		}
+		soc_private->smart_qos_info->highstress_indicator_th = (uint8_t)value;
+
+		rc = of_property_read_u32(of_node, "rt-wr-lowstress-indicator-threshold",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid lowstress indicator threshold rc %d", rc);
+			return rc;
+		}
+
+		if (value > CAM_CPAS_MAX_STRESS_INDICATOR) {
+			CAM_ERR(CAM_UTIL, "Invalid lowstress indicator threshold value %d", value);
+			return -EINVAL;
+		}
+		soc_private->smart_qos_info->lowstress_indicator_th = (uint8_t)value;
+
+		rc = of_property_read_u32(of_node, "rt-wr-bw-ratio-scale-factor",
+			&value);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Invalid bw ratio scale factor rc %d", rc);
+			return rc;
+		}
+		soc_private->smart_qos_info->bw_ratio_scale_factor = (uint8_t)value;
+
+		CAM_DBG(CAM_CPAS,
+			"highstress_indicator_th=%u, lowstress_indicator_th=%u, scale factor=%u",
+			(uint32_t)soc_private->smart_qos_info->highstress_indicator_th,
+			(uint32_t)soc_private->smart_qos_info->lowstress_indicator_th,
+			(uint32_t)soc_private->smart_qos_info->bw_ratio_scale_factor);
+	} else {
+		CAM_DBG(CAM_CPAS, "SmartQoS not enabled, use static settings");
+		soc_private->smart_qos_info = NULL;
+	}
+
+	return rc;
+}
+
 int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
 	struct platform_device *pdev, struct cam_cpas_private_soc *soc_private)
 {
@@ -1625,133 +1919,10 @@ parse_ahb_table:
 	soc_private->enable_smart_qos = of_property_read_bool(of_node,
 			"enable-smart-qos");
 
-	if (soc_private->enable_smart_qos) {
-		uint32_t value;
-
-		soc_private->smart_qos_info = CAM_MEM_ZALLOC(sizeof(struct cam_cpas_smart_qos_info),
-			GFP_KERNEL);
-		if (!soc_private->smart_qos_info) {
-			rc = -ENOMEM;
-			goto cleanup_clients;
-		}
-
-		/*
-		 * If enabled, we expect min and max priority values,
-		 * clamp priority value, slope factor, least and most
-		 * stressed clamp threshold values, high and low stress
-		 * indicator threshold values, bw ratio scale factor value,
-		 * so treat as fatal error if not available.
-		 */
-		rc = of_property_read_u32(of_node, "rt-wr-priority-min",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid min Qos priority rc %d", rc);
-			goto cleanup_clients;
-		}
-		soc_private->smart_qos_info->rt_wr_priority_min = (uint8_t)value;
-
-		rc = of_property_read_u32(of_node, "rt-wr-priority-max",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid max Qos priority rc %d", rc);
-			goto cleanup_clients;
-		}
-		soc_private->smart_qos_info->rt_wr_priority_max = (uint8_t)value;
-
-		rc = of_property_read_u32(of_node, "rt-wr-priority-clamp",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid clamp Qos priority rc %d", rc);
-			goto cleanup_clients;
-		}
-		soc_private->smart_qos_info->rt_wr_priority_clamp = (uint8_t)value;
-
-		rc = of_property_read_u32(of_node, "rt-wr-slope-factor",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid slope factor rc %d", rc);
-			goto cleanup_clients;
-		}
-
-		if (value > CAM_CPAS_MAX_SLOPE_FACTOR) {
-			CAM_ERR(CAM_UTIL, "Invalid slope factor value %d", value);
-			rc = -EINVAL;
-			goto cleanup_clients;
-		} else
-			soc_private->smart_qos_info->rt_wr_slope_factor = (uint8_t)value;
-
-		CAM_DBG(CAM_CPAS,
-			"SmartQoS enabled, priority min=%u, max=%u, clamp=%u, slope factor=%u",
-			(uint32_t)soc_private->smart_qos_info->rt_wr_priority_min,
-			(uint32_t)soc_private->smart_qos_info->rt_wr_priority_max,
-			(uint32_t)soc_private->smart_qos_info->rt_wr_priority_clamp,
-			(uint32_t)soc_private->smart_qos_info->rt_wr_slope_factor);
-
-		rc = of_property_read_u32(of_node, "rt-wr-leaststressed-clamp-threshold",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid leaststressed clamp threshold rc %d", rc);
-			goto cleanup_clients;
-		}
-		soc_private->smart_qos_info->leaststressed_clamp_th = (uint8_t)value;
-
-		rc = of_property_read_u32(of_node, "rt-wr-moststressed-clamp-threshold",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid moststressed clamp threshold rc %d", rc);
-			goto cleanup_clients;
-		}
-		soc_private->smart_qos_info->moststressed_clamp_th = (uint8_t)value;
-
-		CAM_DBG(CAM_CPAS,
-			"leaststressed_clamp_th=%u, moststressed_clamp_th=%u",
-			(uint32_t)soc_private->smart_qos_info->leaststressed_clamp_th,
-			(uint32_t)soc_private->smart_qos_info->moststressed_clamp_th);
-
-		rc = of_property_read_u32(of_node, "rt-wr-highstress-indicator-threshold",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid highstress indicator threshold rc %d", rc);
-			goto cleanup_clients;
-		}
-
-		if (value > CAM_CPAS_MAX_STRESS_INDICATOR) {
-			CAM_ERR(CAM_UTIL, "Invalid highstress indicator threshold value %d", value);
-			rc = -EINVAL;
-			goto cleanup_clients;
-		} else
-			soc_private->smart_qos_info->highstress_indicator_th = (uint8_t)value;
-
-		rc = of_property_read_u32(of_node, "rt-wr-lowstress-indicator-threshold",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid lowstress indicator threshold rc %d", rc);
-			goto cleanup_clients;
-		}
-
-		if (value > CAM_CPAS_MAX_STRESS_INDICATOR) {
-			CAM_ERR(CAM_UTIL, "Invalid lowstress indicator threshold value %d", value);
-			rc = -EINVAL;
-			goto cleanup_clients;
-		} else
-			soc_private->smart_qos_info->lowstress_indicator_th = (uint8_t)value;
-
-		rc = of_property_read_u32(of_node, "rt-wr-bw-ratio-scale-factor",
-			&value);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Invalid bw ratio scale factor rc %d", rc);
-			goto cleanup_clients;
-		}
-		soc_private->smart_qos_info->bw_ratio_scale_factor = (uint8_t)value;
-
-		CAM_DBG(CAM_CPAS,
-			"highstress_indicator_th=%u, lowstress_indicator_th=%u, scale factor=%u",
-			(uint32_t)soc_private->smart_qos_info->highstress_indicator_th,
-			(uint32_t)soc_private->smart_qos_info->lowstress_indicator_th,
-			(uint32_t)soc_private->smart_qos_info->bw_ratio_scale_factor);
-	} else {
-		CAM_DBG(CAM_CPAS, "SmartQoS not enabled, use static settings");
-		soc_private->smart_qos_info = NULL;
+	rc = cam_cpastop_populate_smart_qos(soc_private, of_node);
+	if (rc) {
+		CAM_ERR(CAM_CPAS, "Unable to populate Smart QOS, rc: %d", rc);
+		goto cleanup_clients;
 	}
 
 	rc = of_property_read_u32(of_node, "enable-cam-drv", &cam_drv_en_mask_val);
@@ -1790,6 +1961,12 @@ parse_ahb_table:
 		goto cleanup_tree;
 	}
 
+	rc = cam_cpas_parse_qos_nodes(cpas_core, of_node, soc_private);
+	if (rc) {
+		CAM_ERR(CAM_CPAS, "CPAS QOS Node tree parsing failed rc: %d", rc);
+		goto cleanup_qos_tree;
+	}
+
 	/* If SmartQoS is enabled, we expect few tags in dtsi, validate */
 	if (soc_private->enable_smart_qos) {
 		int port_idx;
@@ -1801,7 +1978,7 @@ parse_ahb_table:
 			CAM_ERR(CAM_CPAS, "Invalid number of level1 nodes %d",
 				soc_private->smart_qos_info->num_rt_wr_nius);
 			rc = -EINVAL;
-			goto cleanup_tree;
+			goto cleanup_qos_tree;
 		}
 
 		for (port_idx = 0; port_idx < cpas_core->num_axi_ports;
@@ -1820,7 +1997,7 @@ parse_ahb_table:
 				"RT AXI port not tagged, num ports %d",
 				cpas_core->num_axi_ports);
 			rc = -EINVAL;
-			goto cleanup_tree;
+			goto cleanup_qos_tree;
 		}
 	}
 
@@ -1867,6 +2044,8 @@ parse_ahb_table:
 
 cache_parse_fail:
 	soc_private->rpmh_info[CAM_RPMH_NUMBER_OF_BCMS] = 0;
+cleanup_qos_tree:
+	cam_cpas_qos_node_tree_cleanup(cpas_core, soc_private);
 cleanup_tree:
 	cam_cpas_node_tree_cleanup(cpas_core, soc_private);
 cleanup_clients:

@@ -252,6 +252,8 @@ static int cam_vfe_bus_ver3_set_rd_ctxt_sel(
 static void cam_vfe_bus_ver3_get_rd_ctxt_sel(
 	struct cam_vfe_bus_ver3_priv *bus_priv, uint32_t *rd_ctxt);
 
+static inline bool cam_vfe_bus_ver3_needs_lsb_alignment(uint32_t format);
+
 void cam_vfe_bus_ver3_debug_handler(
 	void      *priv,  void  *data)
 {
@@ -650,6 +652,88 @@ static enum cam_vfe_bus_ver3_packer_format
 	return PACKER_FMT_VER3_MAX;
 }
 
+static int cam_vfe_bus_ver3_update_wm_packer_fmt(
+	struct cam_vfe_bus_ver3_priv         *bus_priv,
+	struct cam_vfe_bus_ver3_wm_cfg_data  *cfg,
+	struct cam_vfe_bus_ver3_vfe_out_data *vfe_out,
+	int                                   plane_id)
+{
+	uint64_t supported_pack_formats;
+	uint64_t supported_formats;
+	struct cam_vfe_bus_ver3_reg_offset_bus_client *c_reg = NULL;
+	struct cam_vfe_bus_ver3_wm_resource_data  *wm_data   = NULL;
+
+	if (plane_id >= vfe_out->num_wm) {
+		CAM_ERR(CAM_ISP, "VFE[%u] plane_id %u num_wm %u, out_type %u",
+			vfe_out->common_data->core_index, plane_id, vfe_out->num_wm,
+			vfe_out->out_type);
+		return -EINVAL;
+	}
+
+	wm_data = vfe_out->wm_res[plane_id]->res_priv;
+	c_reg = &bus_priv->bus_hw_info->bus_client_reg[wm_data->index];
+	supported_formats = c_reg->supported_formats;
+	supported_pack_formats = c_reg->supported_pack_formats;
+
+	if ((supported_formats && supported_pack_formats) ||
+		(!supported_formats && !supported_pack_formats)) {
+		CAM_ERR(CAM_ISP,
+			"VFE[%u] %s: Invalid config, supported_formats %u, supported_pack_formats %llu",
+			vfe_out->common_data->core_index, vfe_out->wm_res[plane_id]->res_name,
+			supported_formats, supported_pack_formats);
+		return -EINVAL;
+	} else if (supported_formats &&
+		(!(supported_formats & BIT_ULL(cfg->format)))) {
+		CAM_ERR(CAM_ISP, "VFE[%u] %s Invalid format %d out_type:%d supported_formats %llu",
+			vfe_out->common_data->core_index, vfe_out->wm_res[plane_id]->res_name,
+			cfg->format, vfe_out->out_type, supported_formats);
+		return -EINVAL;
+	}
+
+	cfg->pack_fmt = cam_vfe_bus_ver3_get_packer_fmt(cfg->format, wm_data->index);
+	if (cfg->pack_fmt == PACKER_FMT_VER3_MAX) {
+		CAM_ERR(CAM_ISP,
+			"VFE[%u] %s format %d out_type:%d supported_formats %llu pack_fmt %u",
+			vfe_out->common_data->core_index, vfe_out->wm_res[plane_id]->res_name,
+			cfg->format, vfe_out->out_type, supported_formats, cfg->pack_fmt);
+			return -EINVAL;
+	}
+
+	switch (vfe_out->out_type) {
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI0:
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI1:
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI2:
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI3:
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI4:
+		if (!wm_data->use_wm_pack)
+			cfg->pack_fmt = PACKER_FMT_VER3_PLAIN_128;
+		break;
+	default:
+		break;
+	}
+
+	if (supported_pack_formats && (!(supported_pack_formats & BIT_ULL(cfg->pack_fmt)))) {
+		CAM_ERR(CAM_ISP,
+			"VFE:%u WM:%u %s format %d out_type:%d supported_pack_formats %llu, packer_fmt %u",
+			vfe_out->common_data->core_index, wm_data->index,
+			vfe_out->wm_res[plane_id]->res_name, cfg->format, vfe_out->out_type,
+			supported_pack_formats, cfg->pack_fmt, cfg->pack_fmt);
+		return -EINVAL;
+	}
+
+	/* LSB aligned */
+	if (cam_vfe_bus_ver3_needs_lsb_alignment(cfg->format))
+		cfg->pack_fmt |= (1 << bus_priv->common_data.pack_align_shift);
+
+	CAM_DBG(CAM_ISP,
+		"VFE:%u WM:%u %s format %d out_type:%d supported_pack_formats %llu pack_fmt %u",
+		vfe_out->common_data->core_index, wm_data->index,
+		vfe_out->wm_res[plane_id]->res_name, cfg->format, vfe_out->out_type,
+		supported_pack_formats, cfg->pack_fmt);
+
+	return 0;
+}
+
 static int cam_vfe_bus_ver3_handle_rup_top_half(uint32_t evt_id,
 	struct cam_irq_th_payload *th_payload)
 {
@@ -915,7 +999,6 @@ static int cam_vfe_bus_ver3_config_rdi_wm(
 {
 	struct cam_vfe_bus_ver3_reg_offset_common *common_reg = rsrc_data->common_data->common_reg;
 
-	rsrc_data->cfg.pack_fmt = PACKER_FMT_VER3_PLAIN_128;
 
 	if (rsrc_data->wm_mode == CAM_VFE_WM_FRAME_BASED_MODE)
 		cam_vfe_bus_ver3_config_frame_based_rdi_wm(rsrc_data);
@@ -932,12 +1015,9 @@ static int cam_vfe_bus_ver3_config_rdi_wm(
 
 	switch (rsrc_data->cfg.format) {
 	case CAM_FORMAT_MIPI_RAW_10:
-		if (rsrc_data->use_wm_pack) {
-			if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
-				rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
-
-			rsrc_data->cfg.pack_fmt = PACKER_FMT_VER3_MIPI10;
-		} else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+		if (rsrc_data->use_wm_pack && rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
+		else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
 			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width * 5) / 4, 16) / 16;
 
 		break;
@@ -953,22 +1033,16 @@ static int cam_vfe_bus_ver3_config_rdi_wm(
 
 		break;
 	case CAM_FORMAT_MIPI_RAW_12:
-		if (rsrc_data->use_wm_pack) {
-			if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
-				rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
-
-			rsrc_data->cfg.pack_fmt = PACKER_FMT_VER3_MIPI12;
-		} else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+		if (rsrc_data->use_wm_pack && rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
+		else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
 			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width * 3) / 2, 16) / 16;
 
 		break;
 	case CAM_FORMAT_MIPI_RAW_14:
-		if (rsrc_data->use_wm_pack) {
-			if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
-				rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
-
-			rsrc_data->cfg.pack_fmt = PACKER_FMT_VER3_MIPI14;
-		} else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+		if (rsrc_data->use_wm_pack && rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
+		else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
 			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width * 7) / 4, 16) / 16;
 
 		break;
@@ -978,11 +1052,9 @@ static int cam_vfe_bus_ver3_config_rdi_wm(
 
 		break;
 	case CAM_FORMAT_MIPI_RAW_20:
-		if (rsrc_data->use_wm_pack) {
-			if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
-				rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
-			rsrc_data->cfg.pack_fmt = PACKER_FMT_VER3_MIPI20;
-		} else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+		if (rsrc_data->use_wm_pack && rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
+		else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
 			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width * 5) / 2, 16) / 16;
 
 		break;
@@ -1007,19 +1079,10 @@ static int cam_vfe_bus_ver3_config_rdi_wm(
 	case CAM_FORMAT_PLAIN16_14:
 	case CAM_FORMAT_PLAIN16_16:
 	case CAM_FORMAT_PLAIN16_10_LSB:
-		if (rsrc_data->use_wm_pack) {
-			rsrc_data->cfg.pack_fmt = cam_vfe_bus_ver3_get_packer_fmt(
-				rsrc_data->cfg.format, rsrc_data->index);
-			/* LSB aligned */
-			rsrc_data->cfg.pack_fmt |= (1 << rsrc_data->common_data->pack_align_shift);
-
-			if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
-				rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
-		} else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+		if (rsrc_data->use_wm_pack && rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
+			rsrc_data->cfg.width = ALIGNUP((rsrc_data->cfg.width), 8);
+		else if (rsrc_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE)
 			rsrc_data->cfg.width = ALIGNUP(rsrc_data->cfg.width * 2, 16) / 16;
-
-		if (rsrc_data->cfg.format == CAM_FORMAT_PLAIN16_10_LSB)
-			rsrc_data->cfg.pack_fmt |= (1 << rsrc_data->common_data->pack_align_shift);
 		break;
 	case CAM_FORMAT_PLAIN64:
 		rsrc_data->cfg.width = ALIGNUP(rsrc_data->cfg.width * 8, 16) / 16;
@@ -1083,7 +1146,6 @@ static int cam_vfe_bus_ver3_config_ports_with_ubwc(
 		}
 		break;
 	case CAM_FORMAT_PLAIN16_10_LSB:
-		rsrc_data->cfg.pack_fmt |= (1 << rsrc_data->common_data->pack_align_shift);
 		switch (plane) {
 		case PLANE_C:
 			rsrc_data->cfg.height /= 2;
@@ -1111,7 +1173,7 @@ static int cam_vfe_bus_ver3_config_ports_with_ubwc(
 
 	rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
-	CAM_DBG(CAM_ISP, "pack_fmt: %d", rsrc_data->cfg.pack_fmt);
+	CAM_DBG(CAM_ISP, "en_cfg: 0x%x", rsrc_data->cfg.en_cfg);
 
 	return 0;
 }
@@ -1202,15 +1264,8 @@ static int cam_vfe_bus_ver3_config_port(
 		rsrc_data->cfg.stride = ALIGNUP(rsrc_data->cfg.width * 2, 8);
 		rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
-		/* LSB aligned */
-		rsrc_data->cfg.pack_fmt |= (1 << ver3_bus_priv->common_data.pack_align_shift);
 		break;
 	case CAM_VFE_BUS_VER3_VFE_OUT_RAW_DUMP:
-		if (cam_vfe_bus_ver3_needs_lsb_alignment(rsrc_data->cfg.format)) {
-			rsrc_data->cfg.pack_fmt |=
-				(1 << ver3_bus_priv->common_data.pack_align_shift);
-		}
-
 		rsrc_data->cfg.stride = rsrc_data->cfg.width;
 		rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
@@ -1219,11 +1274,6 @@ static int cam_vfe_bus_ver3_config_port(
 		rsrc_data->cfg.stride = ALIGNUP(rsrc_data->cfg.width * 2, 8);
 		rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
-		if (rsrc_data->cfg.format != CAM_FORMAT_PLAIN8)
-			/* LSB aligned */
-			rsrc_data->cfg.pack_fmt |= (1 <<
-				ver3_bus_priv->common_data.pack_align_shift);
-
 		break;
 	case CAM_VFE_BUS_VER3_VFE_OUT_PREPROCESS_2PD:
 		rsrc_data->cfg.stride = ALIGNUP(rsrc_data->cfg.width * 2, 8);
@@ -1239,8 +1289,6 @@ static int cam_vfe_bus_ver3_config_port(
 		rsrc_data->cfg.stride = rsrc_data->cfg.width;
 		rsrc_data->cfg.en_cfg = (common_reg->wm_mode_val[CAM_VFE_WM_LINE_BASED_MODE] <<
 			common_reg->wm_mode_shift) | (1 << common_reg->wm_en_shift);
-		/* LSB aligned */
-		rsrc_data->cfg.pack_fmt |= (1 << ver3_bus_priv->common_data.pack_align_shift);
 		break;
 	case CAM_VFE_BUS_VER3_VFE_OUT_PDAF_PREPROCESSED2:
 		rsrc_data->cfg.stride = ALIGNUP(rsrc_data->cfg.width * 2, 8);
@@ -1266,9 +1314,6 @@ static int cam_vfe_bus_ver3_acquire_wm(
 {
 	int32_t wm_idx = 0, rc = 0;
 	struct cam_vfe_bus_ver3_wm_resource_data  *rsrc_data = NULL;
-	uint64_t supported_formats;
-	uint32_t pack_format = 0;
-	uint64_t supported_pack_formats;
 	struct cam_vfe_bus_ver3_hw_info *bus_hw_info = NULL;
 
 	if (wm_res->res_state != CAM_ISP_RESOURCE_STATE_AVAILABLE) {
@@ -1291,9 +1336,6 @@ static int cam_vfe_bus_ver3_acquire_wm(
 	rsrc_data->cfg.format = out_acq_args->out_port_info->format;
 	rsrc_data->use_wm_pack = (out_acq_args->use_wm_pack ||
 				out_acq_args->out_port_info->use_wm_pack);
-	rsrc_data->cfg.pack_fmt = cam_vfe_bus_ver3_get_packer_fmt(rsrc_data->cfg.format,
-		wm_idx);
-
 	rsrc_data->cfg.width = out_acq_args->out_port_info->width;
 	rsrc_data->cfg.height = out_acq_args->out_port_info->height;
 	rsrc_data->acquired_width = out_acq_args->out_port_info->width;
@@ -1301,43 +1343,19 @@ static int cam_vfe_bus_ver3_acquire_wm(
 	rsrc_data->is_dual = out_acq_args->is_dual;
 	/* Set WM offset value to default */
 	rsrc_data->cfg.offset  = 0;
-	supported_formats = ver3_bus_priv->bus_hw_info->bus_client_reg[wm_idx].supported_formats;
-	supported_pack_formats = bus_hw_info->bus_client_reg[wm_idx].supported_pack_formats;
-
-	if ((supported_formats && supported_pack_formats) ||
-		(!supported_formats && !supported_pack_formats)) {
-		CAM_ERR(CAM_ISP, "%s: Invalid config, supported_formats %u, pack_formats %u",
-			wm_res->res_name, supported_formats, supported_pack_formats);
-		return rc;
-	}
-
 
 	CAM_DBG(CAM_ISP,
-		"VFE:%u WM:%d width %d height %d, supported_format: 0x%llx, pack_fmt: %d use_wm_pack:%s",
+		"VFE:%u WM:%d width %d height %d, use_wm_pack:%s",
 		wm_res->hw_intf->hw_idx, rsrc_data->index,
-		rsrc_data->cfg.width, rsrc_data->cfg.height, supported_formats,
-		rsrc_data->cfg.pack_fmt, CAM_BOOL_TO_YESNO(rsrc_data->use_wm_pack));
+		rsrc_data->cfg.width, rsrc_data->cfg.height,
+		CAM_BOOL_TO_YESNO(rsrc_data->use_wm_pack));
 
-	if (supported_formats &&
-		(!(supported_formats & BIT_ULL(rsrc_data->cfg.format)))) {
-		CAM_ERR(CAM_ISP, "Invalid format %d out_type:%d supported_formats %llu",
-			rsrc_data->cfg.format, vfe_out_res_id, supported_formats);
-	}
 
 	rc = cam_vfe_bus_ver3_config_port(ver3_bus_priv, rsrc_data, vfe_out_res_id, plane);
 	if (rc) {
 		CAM_ERR(CAM_ISP, "VFE:%u WM:%d %s Failed to configure port",
 			rsrc_data->common_data->core_index, rsrc_data->index, wm_res->res_name);
 		return rc;
-	}
-
-	pack_format = rsrc_data->cfg.pack_fmt & (~BIT(ver3_bus_priv->common_data.pack_align_shift));
-
-	if (supported_pack_formats && (!(supported_pack_formats & BIT_ULL(pack_format)))) {
-		CAM_ERR(CAM_ISP,
-			"Invalid pack format %d out_type:%d supported_pack_fmt 0x%llx, wm: %d",
-			pack_format, vfe_out_res_id, supported_pack_formats, wm_idx);
-		return -EINVAL;
 	}
 
 	if ((rsrc_data->cfg.en_cfg >> rsrc_data->common_data->common_reg->wm_mode_shift) !=
@@ -1370,10 +1388,10 @@ static int cam_vfe_bus_ver3_acquire_wm(
 	wm_res->tasklet_info = tasklet;
 
 	CAM_DBG(CAM_ISP,
-		"VFE:%u WM:%d %s processed width:%d height:%d stride:%d format:0x%X pack_fmt:%d ubwc_cap:%s %s",
+		"VFE:%u WM:%d %s processed width:%d height:%d stride:%d format:0x%X ubwc_cap:%s %s",
 		rsrc_data->common_data->core_index, rsrc_data->index,
 		wm_res->res_name, rsrc_data->cfg.width, rsrc_data->cfg.height,
-		rsrc_data->cfg.stride, rsrc_data->cfg.format, rsrc_data->cfg.pack_fmt,
+		rsrc_data->cfg.stride, rsrc_data->cfg.format,
 		CAM_BOOL_TO_YESNO(ver3_bus_priv->bus_hw_info->ubwc_clients_mask &
 		BIT_ULL(rsrc_data->index)),
 		cam_vfe_bus_ver3_wm_mode_to_string(rsrc_data->wm_mode));
@@ -1434,8 +1452,6 @@ static int cam_vfe_bus_ver3_start_wm_util(
 	void __iomem                               *reg_base;
 
 	reg_base =  common_data->mem_base + rsrc_data->client_base;
-
-	cam_io_w(rsrc_data->cfg.pack_fmt, reg_base + rsrc_data->hw_regs->packer_cfg);
 
 	/* Validate for debugfs and mmu reg info for targets that don't list it */
 	if (!(common_data->disable_mmu_prefetch) &&
@@ -4139,23 +4155,26 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 		 * to help debug the wrong programming on a target who
 		 * doesn't support 2 decode formats on CSID.
 		 */
-		if (wm_data->update_wm_format) {
-			if ((!update_buf->use_scratch_cfg) &&
-				(io_cfg->format != cfg->format))
-				CAM_WARN(CAM_ISP,
-					"VFE:%u format mismatch, wm_data format:%u io_cfg format:%u",
-					bus_priv->common_data.core_index,
-					cfg->format,
-					io_cfg->format);
+		if (wm_data->update_wm_format &&
+			(!update_buf->use_scratch_cfg) && (io_cfg->format != cfg->format))
+			CAM_WARN(CAM_ISP,
+				"VFE:%u format mismatch, WM:%d %s cfg_fmt:%u io_cfg_fmt:%u",
+				bus_priv->common_data.core_index, wm_data->index,
+				vfe_out_data->wm_res[i]->res_name, cfg->format, io_cfg->format);
 
-			val = cfg->pack_fmt;
-			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-				wm_data->client_base + wm_data->hw_regs->packer_cfg, val);
-			CAM_DBG(CAM_ISP, "VFE:%u WM:%d image pack_fmt %d",
-				bus_priv->common_data.core_index,
-				wm_data->index,
-				reg_val_pair[j-1]);
+		if (cam_vfe_bus_ver3_update_wm_packer_fmt(bus_priv, cfg, vfe_out_data, i)) {
+			CAM_ERR(CAM_ISP,
+				"VFE[%u] update_pkt fmt failed WM:%u %s format %u pack_fmt 0x%x",
+				bus_priv->common_data.core_index, wm_data->index,
+				vfe_out_data->wm_res[i]->res_name, cfg->format, cfg->pack_fmt);
+			return -EINVAL;
 		}
+
+		val = cfg->pack_fmt;
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
+			wm_data->client_base + wm_data->hw_regs->packer_cfg, val);
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%d image pack_fmt %d",
+			bus_priv->common_data.core_index, wm_data->index, reg_val_pair[j-1]);
 
 		if (wm_data->hw_regs->ubwc_regs && (bus_priv->bus_hw_info->ubwc_clients_mask &
 			BIT_ULL(wm_data->index))) {
@@ -4175,13 +4194,18 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 			}
 
 			/* UBWC meta address */
-			cam_vfe_bus_ver3_update_ubwc_meta_addr(
-				reg_val_pair, &j,
-				wm_data,
-				update_buf->wm_update->image_buf[i]);
-			CAM_DBG(CAM_ISP, "VFE:%u WM:%d ubwc meta addr 0x%llx",
-				bus_priv->common_data.core_index, wm_data->index,
-				update_buf->wm_update->image_buf[i]);
+			if (((wm_data->out_rsrc_data->mc_based ||
+				wm_data->out_rsrc_data->cntxt_cfg_except) &&
+				wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data.ubwc_mode_cfg) ||
+				wm_data->ubwc_cfg_data.ubwc_mode_cfg) {
+				cam_vfe_bus_ver3_update_ubwc_meta_addr(
+					reg_val_pair, &j,
+					wm_data,
+					update_buf->wm_update->image_buf[i]);
+				CAM_DBG(CAM_ISP, "VFE:%u WM:%d ubwc meta addr 0x%llx",
+					bus_priv->common_data.core_index, wm_data->index,
+					update_buf->wm_update->image_buf[i]);
+			}
 		}
 
 		frame_inc = stride * slice_h;
@@ -4704,7 +4728,6 @@ static int cam_vfe_bus_ver3_update_wm_config_v2(
 	struct cam_vfe_bus_ver3_priv                *bus_priv = NULL;
 	int32_t                                      hw_ctxt_id = 0;
 	unsigned long                                context_id_mask = 0;
-	enum   cam_vfe_bus_ver3_packer_format        packer_fmt = PACKER_FMT_VER3_MAX;
 	bool                                         update_wm_mode;
 
 	if (!cmd_args) {
@@ -4797,12 +4820,6 @@ static int cam_vfe_bus_ver3_update_wm_config_v2(
 		wm_data->update_wm_format = false;
 		if (wm_config->packer_format && (cfg->format != wm_config->packer_format)) {
 			cfg->format = wm_config->packer_format;
-			packer_fmt = cam_vfe_bus_ver3_get_packer_fmt(wm_config->packer_format,
-				wm_data->index);
-			if (cam_vfe_bus_ver3_needs_lsb_alignment(wm_data->cfg.format))
-				packer_fmt |= (1 << bus_priv->common_data.pack_align_shift);
-
-			cfg->pack_fmt = packer_fmt;
 			wm_data->update_wm_format = true;
 		}
 
@@ -4820,8 +4837,6 @@ static int cam_vfe_bus_ver3_update_wm_config_v2(
 	}
 
 	return 0;
-
-
 }
 
 static int cam_vfe_bus_ver3_update_wm_config(
@@ -4834,7 +4849,6 @@ static int cam_vfe_bus_ver3_update_wm_config(
 	struct cam_isp_vfe_wm_config                *wm_config = NULL;
 	struct cam_vfe_bus_ver3_reg_offset_common   *common_reg = NULL;
 	struct cam_vfe_bus_ver3_priv                *bus_priv = NULL;
-	enum   cam_vfe_bus_ver3_packer_format        packer_fmt = PACKER_FMT_VER3_MAX;
 	bool                                         update_wm_mode;
 
 	if (!cmd_args) {
@@ -4889,22 +4903,6 @@ static int cam_vfe_bus_ver3_update_wm_config(
 		if ((wm_config->packer_format != CAM_FORMAT_BASE) &&
 			(wm_data->cfg.format != wm_config->packer_format)) {
 			wm_data->cfg.format = wm_config->packer_format;
-			packer_fmt = cam_vfe_bus_ver3_get_packer_fmt(
-				wm_config->packer_format, wm_data->index);
-
-			/* Reconfigure only for valid packer fmt */
-			if (packer_fmt != PACKER_FMT_VER3_MAX) {
-				if (cam_vfe_bus_ver3_needs_lsb_alignment(wm_data->cfg.format))
-					packer_fmt |= (1 << bus_priv->common_data.pack_align_shift);
-
-				wm_data->cfg.pack_fmt = packer_fmt;
-			} else {
-				CAM_ERR(CAM_ISP, "VFE:%u Invalid format:%d",
-					vfe_out_data->common_data->core_index,
-					wm_config->packer_format);
-				return -EINVAL;
-			}
-
 			wm_data->update_wm_format = true;
 			CAM_DBG(CAM_ISP,
 				"VFE:%u WM:%d update format:%d pack_fmt:%d",

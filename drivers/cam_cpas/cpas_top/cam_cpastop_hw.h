@@ -126,6 +126,22 @@ enum cam_camnoc_hw_irq_type {
 		CAM_CAMNOC_IRQ_TFE_UBWC_1_ENCODE_ERROR,
 	CAM_CAMNOC_HW_IRQ_AHB_TIMEOUT =
 		CAM_CAMNOC_IRQ_AHB_TIMEOUT,
+	CAM_CAMNOC_HW_IRQ_NIU0_WR_ENCODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU1_WR_ENCODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU2_WR_ENCODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU3_WR_ENCODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU4_WR_ENCODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU5_WR_ENCODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU6_WR_ENCODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU0_RD_DECODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU1_RD_DECODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU2_RD_DECODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU3_RD_DECODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU4_RD_DECODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU5_RD_DECODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU6_RD_DECODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU7_RD_DECODE_ERROR,
+	CAM_CAMNOC_HW_IRQ_NIU8_RD_DECODE_ERROR,
 	CAM_CAMNOC_HW_IRQ_RESERVED1,
 	CAM_CAMNOC_HW_IRQ_RESERVED2,
 	CAM_CAMNOC_HW_IRQ_CAMNOC_TEST,
@@ -231,6 +247,116 @@ enum cam_camnoc_port_type {
 	CAM_CAMNOC_IFE01234_RDI_WRITE,
 	CAM_CAMNOC_IFE01_NRDI_WRITE,
 	CAM_CAMNOC_IFE2_NRDI_WRITE,
+};
+
+/**
+ * camnoc_xrt_dynattr : Dynamic Attr reg offsets
+ *
+ * @mainctl_low: mainctl_low register offset
+ *
+ */
+struct camnoc_xrt_dynattr {
+	uint32_t  mainctl_low;
+};
+
+/**
+ * camnoc_xrt_sbm : SBM Register offsets
+ *
+ * @flagoutset0_low: flagoutset0_low register offset
+ *
+ */
+struct camnoc_xrt_sbm {
+	uint32_t  flagoutset0_low;
+};
+
+/**
+ * camnoc_xrt_niu : camnoc NIU QOS Config reg offsets
+ *
+ * @enc_ctl_low: enc_ctl_low reg offset for WR NIU
+ * @enc_err_status_low: enc_err_status_low reg offset
+ * @enc_err_en_low: enc_err_en_low register offset
+ * @enc_err_clr_low: enc_err_clr_low register offset
+ * @dec_err_en_low: dec_err_en_low register offset
+ * @dec_err_status_low: dec_err_status_low register offset
+ * @dec_err_clr_low: dec_err_clr_low register offset
+ * @dec_ctl_low: dec_ctl_low register offset
+ * @maxrd_low: maxrd_low register offset
+ * @maxwr_low: maxwr_low register offset
+ * @maxwrclr_low: maxwrclr_low register offset
+ * @priority_lut_low: priority_lut_low Register offset
+ * @priority_lut_high: priority_lut_high Register offset
+ * @urgency_low: urgency_low register offset
+ * @danger_lut_low: danger_lut_low register offset
+ * @safe_lut_low: safe_lut_low register offset
+ *
+ */
+struct camnoc_xrt_niu {
+	uint32_t  enc_ctl_low;
+	uint32_t  enc_err_status_low;
+	uint32_t  enc_err_en_low;
+	uint32_t  enc_err_clr_low;
+	uint32_t  dec_ctl_low;
+	uint32_t  dec_err_en_low;
+	uint32_t  dec_err_status_low;
+	uint32_t  dec_err_clr_low;
+	uint32_t  maxrd_low;
+	uint32_t  maxwr_low;
+	uint32_t  maxwrclr_low;
+	uint32_t  priority_lut_low;
+	uint32_t  priority_lut_high;
+	uint32_t  urgency_low;
+	uint32_t  danger_lut_low;
+	uint32_t  safe_lut_low;
+};
+
+/**
+ * camnoc_xrt_qosgen : camnoc QOSGen reg offsets
+ *
+ * @mainctl_low: mainctl_low register offset
+ * @shaping_low: shaping_low register offset
+ * @shaping_high: shaping_high register offset
+ *
+ */
+struct camnoc_xrt_qosgen {
+	uint32_t   mainctl_low;
+	uint32_t   shaping_low;
+	uint32_t   shaping_high;
+};
+
+/**
+ * struct cam_camnoc_xrt_reg_offset : camnoc NIU reg offsets
+ *
+ * @sbm_base: sbm register base offset
+ * @sbm: sbm register set
+ * @niu_base: NIU Base register offset
+ * @niu_size: NIU register set size
+ * @max_wr_niu: Max WR NIU's supported
+ * @max_rd_niu: Max RD NIU's supported
+ * @max_rdwr_niu: Max RDWR NIU's supported
+ * @niu: NIU Register set
+ * @dynattr_base: Dynamic Attribute Base register offset
+ * @dynattr_size: Dynamic attribute register set size
+ * @dynattr: Dynamic Attribute register set
+ * @qosgen_base: QOS Gen base register offset
+ * @qosgen_size: QOS Gen base register set size
+ * @qosgen: QOS Gen register set
+ *
+ */
+struct cam_camnoc_xrt_reg_offset {
+	uint32_t                    sbm_base;
+	struct camnoc_xrt_sbm       sbm;
+	uint32_t                    niu_base;
+	uint32_t                    niu_size;
+	uint32_t                    max_wr_niu;
+	uint32_t                    max_rd_niu;
+	uint32_t                    max_rdwr_niu;
+	struct camnoc_xrt_niu       niu;
+	uint32_t                    dynattr_base;
+	uint32_t                    dynattr_size;
+	struct camnoc_xrt_dynattr   dynattr;
+	uint32_t                    qosgen_base;
+	uint32_t                    qosgen_size;
+	struct camnoc_xrt_qosgen    qosgen;
 };
 
 /**
@@ -511,6 +637,7 @@ struct cam_camnoc_addr_trans_info {
  * @reg_base: register base for camnoc RT/NRT/COMBINED register space
  * @niu: Pointer to camnoc NIU settings
  * @num_nius: Number of NIUs
+ * @reg_offset: cpas register offset for given cpas common version
  * @irq_sbm: Pointer to CAMNOC IRQ SBM settings
  * @irq_err: Pointer to CAMNOC IRQ Error settings
  * @irq_err_size: Array size of IRQ Error settings
@@ -519,6 +646,9 @@ struct cam_camnoc_addr_trans_info {
  * @test_irq_info: CAMNOC Test IRQ info
  * @addr_trans_info: CAMNOC address translator info
  * @dcd_div_offset: Clk DCD div register offset
+ * @ubwc_enc_mask: ubwc encoder mask per NIU index
+ * @ubwc_dec_mask: ubwc Decode mask per NIU Index
+ * @niu_present_mask: NIU present per NIU Index
  *
  */
 struct cam_camnoc_info {
@@ -526,6 +656,7 @@ struct cam_camnoc_info {
 	enum cam_cpas_reg_base reg_base;
 	struct cam_camnoc_niu *niu;
 	int num_nius;
+	struct cam_camnoc_xrt_reg_offset *reg_offset;
 	struct cam_camnoc_irq_sbm *irq_sbm;
 	struct cam_camnoc_irq_err *irq_err;
 	int irq_err_size;
@@ -534,6 +665,10 @@ struct cam_camnoc_info {
 	struct cam_cpas_test_irq_info test_irq_info;
 	struct cam_camnoc_addr_trans_info *addr_trans_info;
 	uint32_t dcd_div_offset;
+	uint32_t ubwc_enc_mask;
+	uint32_t ubwc_dec_mask;
+	uint32_t niu_present_mask;
+	int (*enable_sbm_irq_flag)(struct cam_camnoc_info *camnoc_info);
 };
 
 /**
@@ -653,6 +788,7 @@ struct cam_cpas_llcc_reg_info {
  * @cesta_info      : Pointer to cesta header info. Optional
  * @override_cb     : Pointer override function to override specific hw register info from base
  * @base            : Base hw register info
+ * @override_cb     : Override functionality to override the cam_cpas_hw_info config
  *
  */
 struct cam_cpas_hw_info {
@@ -661,9 +797,8 @@ struct cam_cpas_hw_info {
 	struct cam_cpas_info          *cpas_info;
 	struct cam_cpas_llcc_reg_info *llcc_reg_info;
 	struct cam_cpas_cesta_info    *cesta_info;
-
-	int                            (*override_cb)(void *hw_info);
 	void                          *base;
+	int                           (*override_cb)(void *hw_info);
 };
 
 

@@ -21,7 +21,7 @@
 /* Max isp hw pid values number */
 #define CAM_ISP_HW_MAX_PID_VAL      4
 /* Maximum number of output ports that map to an architecture specific input path */
-#define CAM_ISP_HW_PATH_PORT_MAP_MAX    3
+#define CAM_ISP_HW_PATH_PORT_MAP_MAX    4
 
 /*
  * MAX len of ISP Resource Name
