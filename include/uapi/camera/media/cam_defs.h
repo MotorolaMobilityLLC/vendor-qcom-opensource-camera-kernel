@@ -77,7 +77,7 @@
  * be common across the drivers.
  *
  */
-#define CAM_COMMON_GENERIC_BLOB_BASE          0x1000
+#define CAM_COMMON_GENERIC_BLOB_BASE          0x80
 #define CAM_COMMON_BUS_WR_CFG_BLOB            (CAM_COMMON_GENERIC_BLOB_BASE + 0x1)
 
 /* Definitions for CAM_COMMON_BUS_WR_CFG_BLOB  START */
@@ -1376,6 +1376,7 @@ struct cam_common_wr_hfr_cfg {
  * @lossy_init:                  Lossy init
  * @thresh_pix_sum_depth:        Threshold for pixel sum depth
  * @offset_table_var_th_chroma:  Offset table Chroma variance threshold
+ * @offset_table_var_th_luma:    Offset table Luma variance threshold
  * @offset_table_var_option_id:  Offset table variance option id
  * @h_init:                      UBWC horizontal initial coordinate in pixels
  * @v_init:                      UBWC vertical initial coordinate in lines
@@ -1399,6 +1400,7 @@ struct cam_common_wr_ubwc_planar_cfg {
 	__u32                    lossy_init;
 	__u32                    thresh_pix_sum_depth;
 	__u32                    offset_table_var_th_chroma;
+	__u32                    offset_table_var_th_luma;
 	__u32                    offset_table_var_option_id;
 	__u32                    h_init;
 	__u32                    v_init;
