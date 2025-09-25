@@ -339,6 +339,12 @@ struct cam_vfe_bus_ver3_ipcc_out_info {
 	u8          reserved[7];
 };
 
+enum cam_vfe_bus_ver3_stored_irq_masks {
+	CAM_VFE_BUS_VER3_BUF_DONE_MASK,
+	CAM_VFE_BUS_VER3_RUP_MASK,
+	CAM_VFE_BUS_VER3_MAX_STORED_MASKS,
+};
+
 /*
  * struct cam_vfe_bus_ver3_vfe_out_hw_info:
  *

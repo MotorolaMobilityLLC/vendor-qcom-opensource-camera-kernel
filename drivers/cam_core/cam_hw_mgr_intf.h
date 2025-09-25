@@ -770,6 +770,7 @@ struct cam_hw_mgr_intf {
 	int (*hw_recovery)(void *hw_priv, void *hw_recovery_args);
 	void (*hw_inject_evt)(void *hw_priv, void *evt_args);
 	int (*synx_trigger)(void *hw_priv, void *synx_params);
+	int (*hw_update_sensor_grp_stream_cfg)(void *hw_priv, void *hw_cfg_args);
 };
 
 #endif /* _CAM_HW_MGR_INTF_H_ */

@@ -156,6 +156,8 @@ struct cam_vfe_hw_vfe_bus_rd_acquire_args {
  * @is_master:               In case of Dual VFE, this is Master or Slave.
  *                           (Default is Master in case of Single VFE)
  * @dual_slave_core:         If Master and Slave exists, HW Index of Slave
+ * @vfe_res_out_id:          Vfe out resource id used in case of per_port feature
+ *                           to acquire all supported out resources
  * @cdm_ops:                 CDM operations
  * @disable_ubwc_comp:       Disable UBWC compression
  * @use_wm_pack:             Use WM Packing
@@ -166,15 +168,16 @@ struct cam_vfe_hw_vfe_bus_rd_acquire_args {
 struct cam_vfe_hw_vfe_out_acquire_args {
 	struct cam_isp_resource_node         *rsrc_node;
 	struct cam_isp_out_port_generic_info *out_port_info;
+	struct cam_cdm_utils_ops             *cdm_ops;
 	uint32_t                              unique_id;
 	uint32_t                              is_dual;
 	enum cam_isp_hw_split_id              split_id;
 	uint32_t                              is_master;
 	uint32_t                              dual_slave_core;
-	struct cam_cdm_utils_ops             *cdm_ops;
+	uint32_t                              vfe_res_out_id;
+	uint32_t                              comp_grp_id;
 	bool                                  disable_ubwc_comp;
 	bool                                  use_wm_pack;
-	uint32_t                              comp_grp_id;
 	bool                                  use_hw_ctxt;
 };
 
@@ -222,12 +225,13 @@ struct cam_vfe_hw_vfe_in_acquire_args {
  * @event_cb:                Callback function to hw mgr in case of hw events
  * @buf_done_controller:     Buf done controller for isp
  * @mc_comp_buf_done_controller: Hw context composite buf done controller for isp
+ * @per_port_acquire:        Indicates if acquire as real acquire or per port virual
+ *                           acquire for current res path
  * @vfe_out:                 Acquire args for VFE_OUT
  * @vfe_bus_rd               Acquire args for VFE_BUS_READ
  * @vfe_in:                  Acquire args for VFE_IN
  */
 struct cam_vfe_acquire_args {
-	enum cam_isp_resource_type           rsrc_type;
 	void                                *worker_ctx;
 	void                                *priv;
 	cam_hw_mgr_event_cb_func             event_cb;
@@ -238,6 +242,37 @@ struct cam_vfe_acquire_args {
 		struct cam_vfe_hw_vfe_bus_rd_acquire_args  vfe_bus_rd;
 		struct cam_vfe_hw_vfe_in_acquire_args      vfe_in;
 	};
+	enum cam_isp_resource_type           rsrc_type;
+	bool                                 per_port_acquire;
+};
+
+/**
+ * struct cam_vfe_resource_update
+ * @priv:                  Context data
+ * @res:                   HW resource to get the update from
+ * @vfe_acquire:           VFE acquire parameters
+ *
+ */
+struct cam_vfe_resource_update {
+	void                                *priv;
+	struct cam_isp_hw_mgr_res           *res;
+	struct cam_vfe_acquire_args         *vfe_acquire;
+};
+
+/**
+ * struct cam_vfe_res_irq_info
+ * @priv:                  Context data
+ * @node_res:              reource pointer array( ie CSID/IFE_SRC/IFE_OUT)
+ * @num_res:               number of resources
+ * @enable_irq:            TRUE: enables irq for requested path
+ *                         FALSE: disables irq for requested path
+ *
+ */
+struct cam_vfe_res_irq_info {
+	void                                *priv;
+	struct cam_isp_resource_node        **node_res;
+	uint32_t                             num_res;
+	bool                                 enable_irq;
 };
 
 /*
