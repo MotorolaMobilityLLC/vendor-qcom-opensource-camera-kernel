@@ -375,6 +375,7 @@ struct cam_camnoc_xrt_reg_offset {
 	struct camnoc_xrt_sbm       sbm;
 	uint32_t                    niu_base;
 	uint32_t                    niu_size;
+	uint32_t                    max_niu_num;
 	uint32_t                    max_wr_niu;
 	uint32_t                    max_rd_niu;
 	uint32_t                    max_rdwr_niu;

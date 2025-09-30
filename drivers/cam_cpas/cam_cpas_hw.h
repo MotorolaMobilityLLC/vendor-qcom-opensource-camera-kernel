@@ -76,6 +76,150 @@
 
 #define CAM_CPAS_LOG_BUF_LEN         512
 
+static const char * const g_niu_type_names[] = {
+	"RD_0",
+	"RD_1",
+	"RD_2",
+	"RD_3",
+	"RD_4",
+	"RD_5",
+	"RD_6",
+	"RD_7",
+	"RD_8",
+	"RD_9",
+	"RD_10",
+	"RD_11",
+	"WR_0",
+	"WR_1",
+	"WR_2",
+	"WR_3",
+	"WR_4",
+	"WR_5",
+	"WR_6",
+	"WR_7",
+	"WR_8",
+	"WR_9",
+	"WR_10",
+	"WR_11",
+	"RDWR_0",
+	"RDWR_1",
+	"RDWR_2",
+	"RDWR_3",
+};
+
+/*
+ *Core Type Definitions
+ */
+static const char * const g_camera_top_core_type_names[] = {
+	"TFE",             /* 1  */
+	"ICP",             /* 2  */
+	"IFE_LITE",        /* 3  */
+	"IPE",             /* 4  */
+	"OFE",             /* 5  */
+	"SQPF",            /* 6  */
+	"JPEG_ENC",        /* 7  */
+	"JPEG_DMA",        /* 8  */
+	"CRE",             /* 9  */
+	"CSID",            /* 10 */
+	"TPG",             /* 11 */
+	"CCI",             /* 12 */
+	"CDM",             /* 13 */
+	"RSCC",            /* 14 */
+	"CAMNOC_RT",       /* 15 */
+	"CAMNOC_NRT",      /* 16 */
+	"CAMNOC_PDX",      /* 17 */
+	"CAM_CC",          /* 18 */
+	"XPU",             /* 19 */
+	"PHY",             /* 20 */
+};
+
+/*
+ * Core ID definitions
+ */
+static const char * const g_camera_top_core_id_names[] = {
+	"TFE_0",             /* 0, */
+	"TFE_1",             /* 1, */
+	"TFE_2",             /* 2, */
+	"ICP_0",             /* 3, */
+	"ICP_1",             /* 4, */
+	"IFE_LITE_0",        /* 5, */
+	"IFE_LITE_1",        /* 6, */
+	"CSID_0",            /* 7, */
+	"CSID_1",            /* 8, */
+	"CSID_2",            /* 9, */
+	"TPG_0",             /* 10,*/
+	"TPG_1",             /* 11,*/
+	"TPG_2",             /* 12,*/
+	"CDM_0",             /* 13,*/
+	"CDM_1",             /* 14,*/
+	"CDM_2",             /* 15,*/
+	"CDM_3",             /* 16,*/
+	"CDM_4",             /* 17,*/
+	"CCI",               /* 18,*/
+	"CCI_1",             /* 19,*/
+	"CCI_2",             /* 20,*/
+	"JPEG_ENC",          /* 21,*/
+	"JPEC_DMA",          /* 22,*/
+	"IPE",               /* 23,*/
+	"OFE",               /* 24,*/
+	"SQPF",              /* 25,*/
+	"CRE",               /* 26,*/
+	"RSCC",              /* 27,*/
+	"CAMNOC_RT",         /* 28,*/
+	"CAMNOC_NRT",        /* 29,*/
+	"CAMNOC_PDX",        /* 30,*/
+	"CAM_CC",            /* 31,*/
+	"XPU",               /* 32,*/
+	"PHY_0",             /* 33,*/
+	"PHY_1",             /* 34,*/
+	"PHY_2",             /* 35,*/
+	"PHY_3",             /* 36,*/
+	"PHY_4",             /* 37,*/
+	"PHY_5",             /* 38,*/
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"UNDEFINED",
+	"CAMERA_TOP_SECURE", /* 69,*/
+	"CAMERA_TOP",        /* 70 */
+};
+
+/*
+ * NIU NRT Port type
+ */
+static const char * const g_camnoc_niu_port_type_names[] = {
+	"RD",             /* 0, */
+	"WR",             /* 1, */
+	"RD_WR",          /* 2, */
+	"RESERVE",        /* 3, */
+};
+
 /**
  * enum cam_cpas_hw_info_version - CPAS HW info version
  * @CAM_CPAS_HW_INFO_VER1: CPAS HW Info version 1 - camnoc registers with combined register
