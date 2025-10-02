@@ -744,10 +744,10 @@ static struct cam_cpas_hw_info cam_cpas_common_hw_info = {
 	.llcc_reg_info                  = &cam_llcc_reg_info,
 	.hw_query_supported = {
 		.bits = {
-			.cam_top = 0x1,
-			.camnoc_rt = 0x1,
-			.camnoc_nrt = 0x1,
-			.reserved = 0x0,
+			.cam_top       = 0x1,
+			.camnoc_rt     = 0x1,
+			.camnoc_nrt    = 0x1,
+			.reserved      = 0x0,
 		},
 	},
 };

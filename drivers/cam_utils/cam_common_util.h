@@ -439,6 +439,28 @@ int cam_common_user_dump_helper(
 	...);
 
 /**
+ * struct cam_common_query_lut - Holds LUT info
+ *
+ * @addr: Query LUT Address
+ * @value: Query LUT Value
+ */
+struct cam_common_query_lut {
+	uint32_t  addr;
+	uint32_t  value;
+};
+
+/**
+ * struct cam_common_query_data - LUT data with size
+ *
+ * @lut: Pointer to common LUT structure
+ * @size: Size of the LUT Table
+ */
+struct cam_common_query_data {
+	struct cam_common_query_lut *lut;
+	uint32_t size;
+};
+
+/**
  * struct cam_common_lut_info - Place holder for reading LUT
  *
  * @type:            Query type: common, custom
@@ -528,4 +550,14 @@ int cam_common_wr_bus_read_hw_query(void __iomem *base,
  */
 void cam_common_read_lut_util(struct cam_common_lut_info *lut, void __iomem *base,
 	uint32_t *buff, uint32_t num_entries);
+
+/**
+ * cam_common_update_lut()
+ *
+ * @brief       : Override lut values for query data
+ * @data        : common query override data
+ * @ptr         : base address for cpas query structure to be overwritten
+ */
+int32_t  cam_common_update_lut(struct cam_common_query_data *data,
+	uint32_t *ptr);
 #endif /* _CAM_COMMON_UTIL_H_ */

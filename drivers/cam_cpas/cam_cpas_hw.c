@@ -5738,6 +5738,44 @@ static int cam_cpas_util_read_hw_query(struct cam_hw_info *cpas_hw)
 	return 0;
 }
 
+static void cam_cpas_util_override_query_info(struct cam_cpas *cpas_core)
+{
+	struct cam_common_query_data *src_query_lut = NULL;
+	uint32_t *dst_query_lut = NULL;
+
+	/* Override CPASTOP Query Params */
+	if (cpas_core->hw_info->hw_query_supported.bits.cam_top &&
+		cpas_core->hw_info->query_override_lut.hw_query_override_flag.bits.cam_top &&
+		cpas_core->hw_info->query_override_lut.cpastop.lut &&
+		cpas_core->hw_info->query_override_lut.cpastop.size) {
+		src_query_lut = &cpas_core->hw_info->query_override_lut.cpastop;
+		dst_query_lut = (uint32_t *)cpas_core->cam_top_query;
+		cam_common_update_lut(src_query_lut, dst_query_lut);
+	}
+
+	/* Override CAMNOC_RT Query Params */
+	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_rt &&
+		cpas_core->hw_info->query_override_lut.hw_query_override_flag.bits.camnoc_rt &&
+		cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_RT].lut &&
+		cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_RT].size &&
+		cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]) {
+		src_query_lut = &cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_RT];
+		dst_query_lut = (uint32_t *)&cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]->camnoc_lut;
+		cam_common_update_lut(src_query_lut, dst_query_lut);
+	}
+
+	/* Override CAMNOC_NRT Query Params */
+	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_nrt &&
+		cpas_core->hw_info->query_override_lut.hw_query_override_flag.bits.camnoc_nrt &&
+		cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_NRT].lut &&
+		cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_NRT].size &&
+		cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]) {
+		src_query_lut = &cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_NRT];
+		dst_query_lut = (uint32_t *)&cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]->camnoc_lut;
+		cam_common_update_lut(src_query_lut, dst_query_lut);
+	}
+}
+
 static void cam_cpas_util_update_camnoc_query_info(struct cam_cpas *cpas_core)
 {
 	struct cam_camnoc_info  *camnoc_info = NULL;
@@ -5861,6 +5899,15 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_core->hw_info = (struct cam_cpas_hw_info *)match_dev->data;
 	if (cpas_core->hw_info) {
 		cpas_core->dt_match_based_hw_info = true;
+		if (cpas_core->hw_info->override_cb) {
+			CAM_DBG(CAM_CPAS, "calling cpas hw info override");
+			rc = cpas_core->hw_info->override_cb((void *)match_dev->data);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "Override Callback failed, hw_info: %pK rc: %d",
+					match_dev->data, rc);
+				goto release_workq;
+			}
+		}
 		CAM_DBG(CAM_CPAS, "hw_info_version %d", cpas_core->hw_info->hw_info_version);
 	} else {
 		/* not an error, hw_info information is populated based on hw version map array */
@@ -5932,15 +5979,6 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 		}
 	}
 
-	if (cpas_core->hw_info && cpas_core->hw_info->override_cb) {
-		CAM_DBG(CAM_CPAS, "calling cpas hw info override");
-		rc = cpas_core->hw_info->override_cb((void *)cpas_core->hw_info);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Failed to override");
-			goto disable_soc_res;
-		}
-	}
-
 	if (cpas_core->hw_info && cpas_core->hw_info->hw_query_supported.u32All) {
 		rc = cam_cpas_util_allocate_hw_query(cpas_core);
 		if (rc) {
@@ -5953,6 +5991,8 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 			if (rc)
 				CAM_ERR(CAM_CPAS, "Read hw_query Failed(non-fatal): %d", rc);
 		}
+
+		cam_cpas_util_override_query_info(cpas_core);
 
 		cam_cpas_util_update_camnoc_query_info(cpas_core);
 	}

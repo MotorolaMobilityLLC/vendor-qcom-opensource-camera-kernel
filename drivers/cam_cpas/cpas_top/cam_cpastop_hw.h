@@ -809,43 +809,66 @@ union cam_cpas_hw_query_flag {
 	uint32_t                          u32All;
 };
 
+struct _cam_cpas_hw_query_override_flag {
+	uint32_t   cam_top     : 1;          //[1:0]
+	uint32_t   camnoc_rt   : 1;          //[3:2]
+	uint32_t   camnoc_nrt  : 1;          //[5:4]
+	uint32_t   reserved    : 28;         //[31:6]
+};
+
+union cam_cpas_hw_query_override_flag {
+	struct _cam_cpas_hw_query_override_flag    bits;
+	uint32_t                                   u32All;
+};
+
+struct cam_cpas_query_override {
+	union cam_cpas_hw_query_override_flag  hw_query_override_flag;
+	struct cam_common_query_data           cpastop;
+	struct cam_common_query_data           camnoc[CAM_CAMNOC_HW_TYPE_MAX];
+};
+
 /**
  * struct cam_cpas_hw_info
  *
- * @hw_info_version : cpas hw info version
- * @camnoc_info     : Array of camnoc info pointer.
- *                    Particular NOC type's info is present at that type index.
- *                    i.e CAM_CAMNOC_HW_RT type info is present at camnoc_info[CAM_CAMNOC_HW_RT]
- *                    Array will have both NULLs, valid values in any order, valid camnocs info
- *                    need not to be always in the first entries.
- *                    Do not rely on num_valid_camnoc to iterate through the camnoc_info[] to find
- *                    valid NOCs, instead iterate through all up to TYP_MAX and check of
- *                    camnoc_info[i] NULL to find valid NOC types/information.
- *                    Exa 1 : If RT, NRT, PDX exists on a chipset,
- *                            [0] = NULL, [1] = RT info, [2] = NRT info, [3] = PDX info;
- *                    Exa 2 : If RT, NRT exists on a chipset,
- *                            [0] = NULL, [1] = RT info, [2] = NRT info, [3] = NULL;
- *                    Exa 3 : If COMBINED NOC exists on a chipset,
- *                       [0] = Combined NOC info, [1] = NULL, [2] = NULL, [3] = NULL;
- *                    either camnoc_info[COMBINED] or camnoc_info[RT and NRT] - Mandatory
- *                    camnoc_info[PDX] - Optional
- * @cpas_info       : cpas top hw info. Manadatary information.
- * @llcc_reg_info   : holding the llcc register information. Optional
- * @cesta_info      : Pointer to cesta header info. Optional
- * @override_cb     : Pointer override function to override specific hw register info from base
- * @base            : Base hw register info
- * @override_cb     : Override functionality to override the cam_cpas_hw_info config
+ * @hw_info_version        : cpas hw info version
+ * @camnoc_info            : Array of camnoc info pointer.
+ *                           Particular NOC type's info is present at that type index.
+ *                           i.e CAM_CAMNOC_HW_RT type info is present at
+ *                           camnoc_info[CAM_CAMNOC_HW_RT] Array will have both NULLs,
+ *			     valid values in any order, valid camnocs info
+ *                           need not to be always in the first entries.
+ *                           Do not rely on num_valid_camnoc to iterate through the camnoc_info[]
+ *                           to find valid NOCs, instead iterate through all up to TYP_MAX and
+ *                           check of camnoc_info[i] NULL to find valid NOC types/information.
+ *                           Exa 1 : If RT, NRT, PDX exists on a chipset,
+ *                                   [0] = NULL, [1] = RT info, [2] = NRT info, [3] = PDX info;
+ *                           Exa 2 : If RT, NRT exists on a chipset,
+ *                                   [0] = NULL, [1] = RT info, [2] = NRT info, [3] = NULL;
+ *                           Exa 3 : If COMBINED NOC exists on a chipset,
+ *                                   [0] = Combined NOC info, [1] = NULL, [2] = NULL, [3] = NULL;
+ *                                   either camnoc_info[COMBINED] or camnoc_info[RT and NRT]
+ *                                   -Mandatory
+ *                                   camnoc_info[PDX] - Optional
+ * @cpas_info              : cpas top hw info. Manadatary information.
+ * @llcc_reg_info          : holding the llcc register information. Optional
+ * @cesta_info             : Pointer to cesta header info. Optional
+ * @override_cb            : Pointer override function to specific hw register info from base
+ * @base                   : Base hw register info
+ * @override_cb            : Override functionality to override the cam_cpas_hw_info config
+ * @hw_query_supported     : CPAS HW Query Supported or not flag
+ * @query_override_lut     : Structure contains LUT query Override data
  *
  */
 struct cam_cpas_hw_info {
-	enum cam_cpas_hw_info_version  hw_info_version;
-	struct cam_camnoc_info        *camnoc_info[CAM_CAMNOC_HW_TYPE_MAX];
-	struct cam_cpas_info          *cpas_info;
-	struct cam_cpas_llcc_reg_info *llcc_reg_info;
-	struct cam_cpas_cesta_info    *cesta_info;
-	void                          *base;
-	int                           (*override_cb)(void *hw_info);
-	union cam_cpas_hw_query_flag  hw_query_supported;
+	enum cam_cpas_hw_info_version          hw_info_version;
+	struct cam_camnoc_info                *camnoc_info[CAM_CAMNOC_HW_TYPE_MAX];
+	struct cam_cpas_info                  *cpas_info;
+	struct cam_cpas_llcc_reg_info         *llcc_reg_info;
+	struct cam_cpas_cesta_info            *cesta_info;
+	void                                  *base;
+	int                                    (*override_cb)(void *hw_info);
+	union cam_cpas_hw_query_flag           hw_query_supported;
+	struct cam_cpas_query_override         query_override_lut;
 };
 
 
