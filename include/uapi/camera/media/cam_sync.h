@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
- * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef __UAPI_CAM_SYNC_H__
@@ -146,6 +146,15 @@
 #define CAM_SYNC_CRE_EVENT_HW_RESET_FAILED     (CAM_SYNC_CRE_EVENT_START + 4)
 #define CAM_SYNC_CRE_EVENT_HW_ERR              (CAM_SYNC_CRE_EVENT_START + 5)
 #define CAM_SYNC_CRE_EVENT_END                 (CAM_SYNC_CRE_EVENT_START + 50)
+
+/* Post Processor sync event reason types */
+#define CAM_SYNC_PP_EVENT_START                (CAM_SYNC_CRE_EVENT_END + 1)
+#define CAM_SYNC_PP_EVENT_UNKNOWN              (CAM_SYNC_PP_EVENT_START + 0)
+#define CAM_SYNC_PP_EVENT_HW_ERROR             (CAM_SYNC_PP_EVENT_START + 1)
+#define CAM_SYNC_PP_EVENT_HW_TIMEOUT           (CAM_SYNC_PP_EVENT_START + 2)
+#define CAM_SYNC_PP_EVENT_INVLD_CMD            (CAM_SYNC_PP_EVENT_START + 3)
+#define CAM_SYNC_PP_EVENT_PAGE_FAULT           (CAM_SYNC_PP_EVENT_START + 4)
+#define CAM_SYNC_PP_EVENT_END                  (CAM_SYNC_PP_EVENT_START + 50)
 
 #define CAM_SYNC_EVENT_MAX         8
 #define CAM_SYNC_EVENT_REASON_CODE_INDEX  0

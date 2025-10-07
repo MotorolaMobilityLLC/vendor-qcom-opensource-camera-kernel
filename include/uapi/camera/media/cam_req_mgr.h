@@ -15,27 +15,28 @@
 
 #define CAM_REQ_MGR_VNODE_NAME "cam-req-mgr-devnode"
 
-#define CAM_DEVICE_TYPE_BASE      (MEDIA_ENT_F_OLD_BASE)
-#define CAM_VNODE_DEVICE_TYPE     (CAM_DEVICE_TYPE_BASE)
-#define CAM_SENSOR_DEVICE_TYPE    (CAM_DEVICE_TYPE_BASE + 1)
-#define CAM_IFE_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 2)
-#define CAM_ICP_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 3)
-#define CAM_LRME_DEVICE_TYPE      (CAM_DEVICE_TYPE_BASE + 4)
-#define CAM_JPEG_DEVICE_TYPE      (CAM_DEVICE_TYPE_BASE + 5)
-#define CAM_FD_DEVICE_TYPE        (CAM_DEVICE_TYPE_BASE + 6)
-#define CAM_CPAS_DEVICE_TYPE      (CAM_DEVICE_TYPE_BASE + 7)
-#define CAM_CSIPHY_DEVICE_TYPE    (CAM_DEVICE_TYPE_BASE + 8)
-#define CAM_ACTUATOR_DEVICE_TYPE  (CAM_DEVICE_TYPE_BASE + 9)
-#define CAM_CCI_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 10)
-#define CAM_FLASH_DEVICE_TYPE     (CAM_DEVICE_TYPE_BASE + 11)
-#define CAM_EEPROM_DEVICE_TYPE    (CAM_DEVICE_TYPE_BASE + 12)
-#define CAM_OIS_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 13)
-#define CAM_CUSTOM_DEVICE_TYPE    (CAM_DEVICE_TYPE_BASE + 14)
-#define CAM_OPE_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 15)
-#define CAM_TFE_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 16)
-#define CAM_CRE_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 17)
-#define CAM_TPG_DEVICE_TYPE       (CAM_DEVICE_TYPE_BASE + 18)
-#define CAM_TFE_MC_DEVICE_TYPE    (CAM_DEVICE_TYPE_BASE + 19)
+#define CAM_DEVICE_TYPE_BASE                 (MEDIA_ENT_F_OLD_BASE)
+#define CAM_VNODE_DEVICE_TYPE                (CAM_DEVICE_TYPE_BASE)
+#define CAM_SENSOR_DEVICE_TYPE               (CAM_DEVICE_TYPE_BASE + 1)
+#define CAM_IFE_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 2)
+#define CAM_ICP_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 3)
+#define CAM_LRME_DEVICE_TYPE                 (CAM_DEVICE_TYPE_BASE + 4)
+#define CAM_JPEG_DEVICE_TYPE                 (CAM_DEVICE_TYPE_BASE + 5)
+#define CAM_FD_DEVICE_TYPE                   (CAM_DEVICE_TYPE_BASE + 6)
+#define CAM_CPAS_DEVICE_TYPE                 (CAM_DEVICE_TYPE_BASE + 7)
+#define CAM_CSIPHY_DEVICE_TYPE               (CAM_DEVICE_TYPE_BASE + 8)
+#define CAM_ACTUATOR_DEVICE_TYPE             (CAM_DEVICE_TYPE_BASE + 9)
+#define CAM_CCI_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 10)
+#define CAM_FLASH_DEVICE_TYPE                (CAM_DEVICE_TYPE_BASE + 11)
+#define CAM_EEPROM_DEVICE_TYPE               (CAM_DEVICE_TYPE_BASE + 12)
+#define CAM_OIS_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 13)
+#define CAM_CUSTOM_DEVICE_TYPE               (CAM_DEVICE_TYPE_BASE + 14)
+#define CAM_OPE_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 15)
+#define CAM_TFE_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 16)
+#define CAM_CRE_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 17)
+#define CAM_TPG_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 18)
+#define CAM_TFE_MC_DEVICE_TYPE               (CAM_DEVICE_TYPE_BASE + 19)
+#define CAM_CPP_DEVICE_TYPE                  (CAM_DEVICE_TYPE_BASE + 20)
 
 /* cam_req_mgr hdl info */
 #define CAM_REQ_MGR_HDL_IDX_POS           8
@@ -715,6 +716,11 @@ struct cam_mem_cpu_access_op {
  * @CAM_REQ_MGR_ISP_ERR_ILLEGAL_DT_SWITCH      : CSID received ILLEGAL DT SWITCH error
  * @CAM_REQ_MGR_ISP_ERR_NON_FAULTING_STREAM    : Error is propagated from a different
  *                                               stream/SW context
+ * @CAM_REQ_MGR_PP_ERR_VIOLATION               : Post Processor HW violation
+ * @CAM_REQ_MGR_PP_HW_CFG_ERR                  : Post Processor HW error resulted from wrong config
+ * @CAM_REQ_MGR_PP_CDM_HW_ERR                  : Post Processor CDM HW error
+ * @CAM_REQ_MGR_PP_HW_STARVATION               : Post Processor HW contention ultimately
+ *                                               leading to starvation in terms of frame processing
  */
 #define CAM_REQ_MGR_ISP_UNREPORTED_ERROR                 0
 #define CAM_REQ_MGR_LINK_STALLED_ERROR                   BIT(0)
@@ -741,6 +747,10 @@ struct cam_mem_cpu_access_op {
 #define CAM_REQ_MGR_ISP_ERR_SETTING_MISMATCHED           BIT(21)
 #define CAM_REQ_MGR_ISP_ERR_ILLEGAL_DT_SWITCH            BIT(22)
 #define CAM_REQ_MGR_ISP_ERR_NON_FAULTING_STREAM          BIT(23)
+#define CAM_REQ_MGR_PP_ERR_VIOLATION                     BIT(24)
+#define CAM_REQ_MGR_PP_HW_CFG_ERR                        BIT(25)
+#define CAM_REQ_MGR_PP_CDM_HW_ERR                        BIT(26)
+#define CAM_REQ_MGR_PP_HW_STARVATION                     BIT(27)
 
 /**
  * struct cam_req_mgr_error_msg
