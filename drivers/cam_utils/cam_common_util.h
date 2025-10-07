@@ -516,4 +516,16 @@ void inline cam_common_dec_idx(int32_t *val, int32_t step, int32_t max_val);
 int cam_common_wr_bus_read_hw_query(void __iomem *base,
 	struct cam_common_lut_info *lut,
 	struct cam_wr_bus_hw_query_info_v1 *query_ptr);
+
+/**
+ * cam_common_read_lut_util()
+ *
+ * @brief       : Read lut values from query registers
+ * @lut         : lut structure with dmi config
+ * @base        : IOMEM base address
+ * @buff        : Output buffer to store LUT data
+ * @num_entries : number of LUT Entries
+ */
+void cam_common_read_lut_util(struct cam_common_lut_info *lut, void __iomem *base,
+	uint32_t *buff, uint32_t num_entries);
 #endif /* _CAM_COMMON_UTIL_H_ */

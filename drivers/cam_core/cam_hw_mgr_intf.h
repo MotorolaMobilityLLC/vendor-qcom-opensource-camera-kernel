@@ -693,50 +693,6 @@ struct cam_acquire_dev_cmd_unified {
 };
 
 /**
- * struct cam_icp_res_info_unified - ICP output resource info
- *
- * @format: format of the resource
- * @width:  width in pixels
- * @height: height in lines
- * @fps:  fps
- * @port_id: ID of the out resource
- * @is_secure:  whether the port is secure
- */
-struct cam_icp_res_info_unified {
-	__u32 format;
-	__u32 width;
-	__u32 height;
-	__u32 fps;
-	__u32 port_id;
-	__u32 is_secure;
-};
-
-/**
- * struct cam_icp_acquire_dev_info_unified - An ICP device info
- *
- * @scratch_mem_size: Output param - size of scratch memory
- * @dev_type: device type (IPE_RT/IPE_NON_RT/BPS)
- * @io_config_cmd_size: size of IO config command
- * @io_config_cmd_handle: IO config command for each acquire
- * @secure_mode: camera mode (secure/non secure)
- * @chain_info: chaining info of FW device handles
- * @in_res: resource info used for clock and bandwidth calculation
- * @num_out_res: number of output resources
- * @out_res_flex: output resource
- */
-struct cam_icp_acquire_dev_info_unified {
-	__u32                   scratch_mem_size;
-	__u32                   dev_type;
-	__u32                   io_config_cmd_size;
-	__s32                   io_config_cmd_handle;
-	__u32                   secure_mode;
-	__s32                   chain_info;
-	struct cam_icp_res_info_unified in_res;
-	__u32                   num_out_res;
-	__DECLARE_FLEX_ARRAY(struct cam_icp_res_info_unified, out_res_flex);
-} __attribute__((__packed__));
-
-/**
  * cam_hw_mgr_intf - HW manager interface
  *
  * @hw_mgr_priv:               HW manager object

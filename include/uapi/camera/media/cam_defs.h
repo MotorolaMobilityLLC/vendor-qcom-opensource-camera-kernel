@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef __UAPI_CAM_DEFS_H__
@@ -72,6 +72,79 @@
 #define CAM_COMMON_QUERY_BLOB_BASE 0x0
 #define CAM_COMMON_QUERY_BLOB_END  0x32
 
+/*
+ * Definitions for Common blob types. These would
+ * be common across the drivers.
+ *
+ */
+#define CAM_COMMON_GENERIC_BLOB_BASE          0x80
+#define CAM_COMMON_BUS_WR_CFG_BLOB            (CAM_COMMON_GENERIC_BLOB_BASE + 0x1)
+
+/* Definitions for CAM_COMMON_BUS_WR_CFG_BLOB  START */
+
+#define CAM_COMMON_BUS_MAX_STRIPES  64
+
+/* Stripe location definitions */
+#define CAM_COMMON_BUS_STRIPE_LOCATION_LEFT     0
+#define CAM_COMMON_BUS_STRIPE_LOCATION_RIGHT    1
+#define CAM_COMMON_BUS_STRIPE_LOCATION_CENTER   2
+#define CAM_COMMON_BUS_STRIPE_LOCATION_FULL     3
+
+/* WR mode definitions */
+#define CAM_COMMON_BUS_WR_MODE_FRAME_BASED     0
+#define CAM_COMMON_BUS_WR_MODE_LINE_BASED      1
+#define CAM_COMMON_BUS_WR_MODE_INDEX_BASED     2
+
+/* Definitions for CFG TYPE  START*/
+#define CAM_COMMON_INVALID_CFG_TYPE            0
+
+/* Stream configuration, used with struct cam_common_wr_stream_cfg */
+#define CAM_COMMON_STREAM_CFG_TYPE             1
+
+/* UBWC configurations, used with struct cam_common_wr_ubwc_cfg */
+#define CAM_COMMON_UBWC_CFG_TYPE               2
+
+/* HFR configuration, used with struct cam_common_wr_hfr_cfg */
+#define CAM_COMMON_HFR_CFG_TYPE                3
+
+/* Cache configuration, used with struct cam_common_sys_cache_cfg */
+#define CAM_COMMON_SYS_CACHE_CFG_TYPE          4
+
+/* Stream configuration is valid, valid if the frame header is used
+ * cam_common_wr_planar_stream_cfg.frame_header_local_id might be used for
+ * some use-cases. Frame header buffer details are fetched from cam_common_buf_cfg
+ */
+#define CAM_COMMON_FRAME_HEADER_CFG_TYPE       5
+
+/* Striping configuration, used with struct cam_common_striping_cfg */
+#define CAM_COMMON_STRIPE_CFG_TYPE             6
+
+/* Definitions for CFG TYPE END */
+
+/* Write Port Features
+ * Indicate different features information for a client based on use-case.
+ * Used in structure cam_common_wr_planar_stream_cfg.feature_en_mask
+ */
+#define CAM_COMMON_WR_VIRTUAL_FRAME_EN         BIT(0)
+#define CAM_COMMON_WR_ADDR_REUSE_EN            BIT(1)
+#define CAM_COMMON_WR_LINE_DONE_EN             BIT(2)
+#define CAM_COMMON_WR_SLICE_EN                 BIT(3)
+#define CAM_COMMON_WR_EARLY_DONE_EN            BIT(4)
+#define CAM_COMMON_WR_USE_WM_PACK              BIT(5)
+#define CAM_COMMON_WR_PASS_BASED               BIT(6)
+#define CAM_COMMON_WR_RCS_EN                   BIT(7)
+#define CAM_COMMON_WR_BW_LIMIT_EN              BIT(8)
+
+/* Mask definitions for Multi Context cases.
+ * To be programmed in the structure cam_common_bus_wr_port_config.hw_ctxt_mask
+ *
+ */
+#define CAM_COMMON_MULTI_CTXT0_MASK            BIT(0)
+#define CAM_COMMON_MULTI_CTXT1_MASK            BIT(1)
+#define CAM_COMMON_MULTI_CTXT2_MASK            BIT(2)
+
+/* Definitions for CAM_COMMON_BUS_WR_CFG_BLOB  END */
+
 /**
  * enum flush_type_t - Identifies the various flush types
  *
@@ -84,6 +157,20 @@ enum flush_type_t {
 	CAM_FLUSH_TYPE_REQ,
 	CAM_FLUSH_TYPE_ALL,
 	CAM_FLUSH_TYPE_MAX
+};
+
+/**
+ * struct cam_spare_params - Spare params for Camera. Used for future extensions
+ *
+ * @num_params:    Number of valid spare params
+ * @param_mask:    Valid spare param mask
+ * @params:        Actual params
+ *
+ */
+struct cam_spare_params {
+	__u32                   num_params;
+	__u32                   param_mask;
+	__u32                   params[6];
 };
 
 /**
@@ -115,6 +202,39 @@ struct cam_custom_cmd {
 	__u32        cmd_type;
 	__u32        size;
 	__u64        handle;
+};
+
+/**
+ * struct cam_common_buf_cfg - Structure used to send memory pointer.
+ *
+ * @version:            Struct version
+ * @handle_type:        Type of memory handle: User pointer or shared handle
+ *                             User pointer: If the memory points to user space.
+ *                             Shared handle: Buffer is shared between user space
+ *                             and kernel space with sufficient protections
+ * @size:               Size of buffer
+ * @offset:             Buffer offset
+ * @cfg_type:           Configuration type, defined with the enums
+ *                            CAM_COMMON_INVALID_CFG_TYPE
+ *                            CAM_COMMON_STREAM_CFG_TYPE
+ *                            CAM_COMMON_UBWC_CFG_TYPE
+ *                            CAM_COMMON_HFR_CFG_TYPE
+ *                            CAM_COMMON_SYS_CACHE_CFG_TYPE
+ *                            CAM_COMMON_FRAME_HEADER_CFG_TYPE
+ *                            CAM_COMMON_STRIPE_CFG_TYPE
+ * @mem_handle:         Memory handle for the data. Based on the cfg_type, corresponding
+ *                      structures are typecasted. For the structure details, refer to
+ *                      cfg_type enum description
+ * @spare_params:       Spare params for future use
+ */
+struct cam_common_buf_cfg {
+	__u32                   version;
+	__u32                   handle_type;
+	__u32                   size;
+	__u32                   offset;
+	__u32                   cfg_type;
+	__u64                   mem_handle;
+	struct cam_spare_params spare_params;
 };
 
 /* camera IOCTL */
@@ -208,6 +328,16 @@ struct cam_iommu_handle {
 #define CAM_FORMAT_GBR_TP10                     52
 #define CAM_FORMAT_UBWC_P016                    53
 #define CAM_FORMAT_BAYER_UBWC_TP10              54
+#define CAM_FORMAT_RGB888                       55
+#define CAM_FORMAT_RGB161616                    56
+#define CAM_FORMAT_YUV422_PLAIN16               57
+#define CAM_FORMAT_YUV444_P010                  58
+#define CAM_FORMAT_UBWC_P210                    59
+#define CAM_FORMAT_GBR_LINEAR_PLAIN16_12        60
+#define CAM_FORMAT_GBR_LINEAR_PLAIN16_14        61
+#define CAM_FORMAT_GBR_LINEAR_PLAIN16_16        62
+#define CAM_FORMAT_GBR_UBWC_P016                63
+#define CAM_FORMAT_BAYER_UBWC_P016              64
 
 /* This macro is deprecated and no longer needed */
 #define CAM_FORMAT_MAX                          51
@@ -1158,4 +1288,319 @@ struct cam_synx_test_params {
 	} u;
 } __attribute__((__packed__));
 
+/**
+ * struct cam_common_striping_port_info - Per port striping configuration
+ *
+ * Place holder for Per port stripe configuration
+ *
+ * @version:            Struct version
+ * @offset:             Stripe offset
+ * @x_init:             X init position
+ * @y_init:             Y init position
+ * @stripe_location:    Stripe location
+ * @width:              Width of stripe
+ * @height:             Height of stripe
+ * @reserved:           64 bit alignment padding
+ * @spare_params:       Spare params for future use
+ */
+struct cam_common_striping_port_info {
+	__u32                        version;
+	__u32                        offset;
+	__u32                        x_init;
+	__u32                        y_init;
+	__u32                        stripe_location;
+	__u32                        width;
+	__u32                        height;
+	__u32                        reserved;
+	struct cam_spare_params      spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_striping_cfg - Stripping configuration
+ *
+ * Place holder for striping configuration
+ *
+ * @version:                Struct version
+ * @reuse:                  Reuse flag
+ * @num_stripes:            Num of stripes per plane
+ * @reserved:               64 bit alignment padding
+ * @stripe_info:            Stripe info per plane
+ * @spare_params:           Spare params for future use
+ */
+struct cam_common_striping_cfg {
+	__u32                                 version;
+	__u32                                 reuse;
+	__u32                                 num_stripes;
+	__u32                                 reserved;
+	struct cam_common_striping_port_info  stripe_info[CAM_PACKET_MAX_PLANES]
+		[CAM_COMMON_BUS_MAX_STRIPES];
+	struct cam_spare_params               spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_wr_hfr_cfg - HFR configuration
+ *
+ * Place holder for HFR configuration
+ *
+ * @version:                     Struct version
+ * @frm_drop_pattern:            Frame drop pattern
+ * @frm_drop_period:             Frame drop period
+ * @irq_subsample_pattern:       IRQ Subsample pattern
+ * @irq_subsample_period:        IRQ Subsample period
+ * @reserved:                    64 bit alignment padding
+ * @spare_params:                Spare params for future use
+ */
+struct cam_common_wr_hfr_cfg {
+	__u32                     version;
+	__u32                     frm_drop_pattern;
+	__u32                     frm_drop_period;
+	__u32                     irq_subsample_pattern;
+	__u32                     irq_subsample_period;
+	__u32                     reserved;
+	struct cam_spare_params   spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_wr_ubwc_planar_cfg - WR UBWC configuration
+ *
+ * Place holder for UBWC configuration
+ *
+ * @version:                     Struct version
+ * @ubwc_ver:                    UBWC version
+ * @ubwc_en:                     UBWC enable flag
+ * @compress_en:                 Compression Enable Flag
+ * @format_desc:                 Format Descriptor
+ * @bpp_indicator:               BPP Indicator
+ * @ubwc_format:                 UBWC Format of the data. It
+ *                               is different from the packer_format
+ *                               which is programmed to the HW.
+ *                               Should have its value derived based
+ *                               on the macro CAM_FORMAT_BASE.
+ * @meta_stride:                 Stride
+ * @gen_stats_en:                General Stats Enable flag
+ * @stats_reset:                 Stats reset
+ * @lossy_mode:                  Lossy threshold
+ * @min_delta_dark:              Minimum dark delta
+ * @bright_delta_dark:           Bright and dark delta
+ * @count_thresh_min:            Counter for minimum threshold
+ * @lossy_init:                  Lossy init
+ * @thresh_pix_sum_depth:        Threshold for pixel sum depth
+ * @offset_table_var_th_chroma:  Offset table Chroma variance threshold
+ * @offset_table_var_th_luma:    Offset table Luma variance threshold
+ * @offset_table_var_option_id:  Offset table variance option id
+ * @h_init:                      UBWC horizontal initial coordinate in pixels
+ * @v_init:                      UBWC vertical initial coordinate in lines
+ * @spare_params:                Spare params for future use
+ */
+struct cam_common_wr_ubwc_planar_cfg {
+	__u32                    version;
+	__u32                    ubwc_ver;
+	__u32                    ubwc_en;
+	__u32                    compress_en;
+	__u32                    format_desc;
+	__u32                    bpp_indicator;
+	__u32                    ubwc_format;
+	__u32                    meta_stride;
+	__u32                    gen_stats_en;
+	__u32                    stats_reset;
+	__u32                    lossy_mode;
+	__u32                    min_delta_dark[3];
+	__u32                    bright_delta_dark[3];
+	__u32                    count_thresh_min;
+	__u32                    lossy_init;
+	__u32                    thresh_pix_sum_depth;
+	__u32                    offset_table_var_th_chroma;
+	__u32                    offset_table_var_th_luma;
+	__u32                    offset_table_var_option_id;
+	__u32                    h_init;
+	__u32                    v_init;
+	struct cam_spare_params  spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_wr_ubwc_cfg - Write port UBWC Configurations
+ *
+ * Place holder for UBWC configuration
+ *
+ * @num_valid_planes:     Number of valid planes
+ * @reserved:             64 bit alignment padding
+ * @ubwc_cfg:             Per plane UBWC configuration
+ */
+struct cam_common_wr_ubwc_cfg {
+	__u32                                  num_valid_planes;
+	__u32                                  reserved;
+	struct cam_common_wr_ubwc_planar_cfg   ubwc_cfg[CAM_PACKET_MAX_PLANES];
+};
+
+/**
+ * struct cam_common_sys_cache_cfg - Sys cache configuration
+ *
+ * Place holder for sys cache configuration
+ *
+ * @version:              Struct version
+ * @cache_enable:         Cache enable flag. To enable or disable a cache ID
+ *                        per requeest basis. When cache_enable flag is set,
+ *                        use other parameters of the struct to program.
+ *                        When the flag is not set, write the default reset
+ *                        values to the register.
+ *                        In case the register is not expected to be programmed
+ *                        for a particular request, this cfg_type should be skipped.
+ * @cache_alloc:          Cache alloc type
+ * @cache_trtype:         Cache Transaction type
+ * @cache_index:          Cache index. Indicates the cache ID at LLCC level
+ * @cache_min_foot_print: Minimum foot print for cache
+ * @spare_params:         Spare params for future use
+ */
+struct cam_common_sys_cache_cfg {
+	__u32                    version;
+	__u32                    cache_enable;
+	__u32                    cache_alloc;
+	__u32                    cache_trtype;
+	__u32                    cache_index;
+	__u32                    cache_min_foot_print;
+	struct cam_spare_params  spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_wr_planar_stream_cfg - Write port Stream Configurations
+ *
+ * Place holder for write ports for each plane
+ *
+ * @version:               Struct version
+ * @wm_enable:             Enable/Disable WM
+ * @mode:                  Mode in which the port works:
+ *                              Frame Based: CAM_COMMON_BUS_WR_MODE_FRAME_BASED
+ *                              Line Based:  CAM_COMMON_BUS_WR_MODE_LINE_BASED
+ *                              Index Based: CAM_COMMON_BUS_WR_MODE_INDEX_BASED
+ * @image_width:           Image width to be programmed to WM
+ * @image_height:          Image height to be programmed to WM
+ * @image_stride:          Image stride of the stream
+ * @image_offset:          Image offset in bytes, Some use-cases may need buffer alignment
+ *                         to adjust the margins of the Image buffer. Image may not typically
+ *                         start with the buffer offset. This is different from the offset in
+ *                         IO buffer.
+ * @meta_size:             Size of Meta data.
+ * @meta_offset:           Meta offset for special buffer alignments for Meta data.
+ * @meta_stride:           Stride of Meta data.
+ * @format:                Image Format of the  port
+ * @slice_height:          Slice height
+ * @alignment:             Alignment shift
+ * @bw_counter_limit:      Latency buffer size
+ * @h_init:                Horizontal start coordinate in Pixels.
+ * @y_init:                Veritcal start.
+ * @frame_header_local_id: Frame header local ID
+ * @line_count:            Line count. Used when CAM_COMMON_WR_LINE_DONE_EN is set.
+ *                         Based on the line count value, HW generates the Line_done
+ *                         event.
+ * @feature_en_mask:       Any features enabled for this port. It comes as a hint
+ *                         for the kernel driver from the user spcace based on
+ *                         Use-Case requirements. Its a bit mask variable with
+ *                         below features. Can be enhanced to support new features.
+ *                                CAM_COMMON_WR_VIRTUAL_FRAME_EN
+ *                                CAM_COMMON_WR_ADDR_REUSE_EN
+ *                                CAM_COMMON_WR_LINE_DONE_EN
+ *                                CAM_COMMON_WR_SLICE_EN
+ *                                CAM_COMMON_WR_EARLY_DONE_EN
+ *                                CAM_COMMON_WR_USE_WM_PACK
+ *                                CAM_COMMON_WR_PASS_BASED
+ *                                CAM_COMMON_WR_RCS_EN
+ *                                CAM_COMMON_WR_BW_LIMIT_EN
+ * @spare_params:           Spare params for future use
+ */
+struct cam_common_wr_planar_stream_cfg {
+	__u32               version;
+	__u32               wm_enable;
+	__u32               mode;
+	__u32               image_width;
+	__u32               image_height;
+	__u32               image_stride;
+	__u32               image_offset;
+	__u32               meta_size;
+	__u32               meta_offset;
+	__u32               meta_stride;
+	__u32               slice_height;
+	__u32               format;
+	__u32               alignment;
+	__u32               bw_counter_limit;
+	__u32               h_init;
+	__u32               y_init;
+	__u32               frame_header_local_id;
+	__u32               line_count;
+	__u64               feature_en_mask;
+	struct cam_spare_params  spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_wr_stream_cfg - Write port Stream Configurations
+ *
+ * Place holder for write ports
+ *
+ * @num_valid_planes:     Number of valid planes
+ * @reserved:             64 bit alignment padding
+ * @stream_cfg:           Per plane stream configuration
+ */
+struct cam_common_wr_stream_cfg {
+	__u32                                  num_valid_planes;
+	__u32                                  reserved;
+	struct cam_common_wr_planar_stream_cfg stream_cfg[CAM_PACKET_MAX_PLANES];
+};
+
+/**
+ * struct cam_common_bus_wr_port_cfg - Write port Stream Configurations
+ *
+ * Place holder for write ports
+ *
+ * @version:                 Struct version
+ * @res_id:                  Resource ID
+ * @hw_ctxt_mask:            Hw context mask for this port, used in Multi context cases
+ *                           if the settings for all the contexts are same, Kernel driver
+ *                           gets only one out_port instance for that client.
+ *                           If the settings are different, kernel driver gets N instances
+ *                           in cam_common_bus_wr_blob_config.num_ports for that client.
+ *                           Context ID masks are programmed as per the definitions:
+ *                                  CAM_COMMON_MULTI_CTXT0_MASK
+ *                                  CAM_COMMON_MULTI_CTXT1_MASK
+ *                                  CAM_COMMON_MULTI_CTXT2_MASK>
+ *                           Programming examples:
+ *                              Enable CTX0 and CTX1
+ *                                hw_ctxt_mask = CAM_COMMON_MULTI_CTXT0_MASK |
+ *                                                CAM_COMMON_MULTI_CTXT1_MASK
+ *                              Enable CTX0, CTX1 and CTX2
+ *                                hw_ctxt_mask = CAM_COMMON_MULTI_CTXT0_MASK |
+ *                                                CAM_COMMON_MULTI_CTXT1_MASK |
+ *                                                CAM_COMMON_MULTI_CTXT2_MASK
+ *
+ * @pass_index:             Pass index in case of Multi pass cases. Pass N is specified as N - 1
+ * @num_valid_cfg:          Number of valid configuration in cfg[]. Driver would loop over
+ *                          this number.
+ * @reserved:               64 bit alignment padding
+ * @cfg:                    Configurations for this Write port
+ * @spare_params:           Spare params for future use
+ */
+struct cam_common_bus_wr_port_cfg {
+	__u32                                version;
+	__u32                                res_id;
+	__u32                                hw_ctxt_mask;
+	__u32                                pass_index;
+	__u32                                num_valid_cfg;
+	__u32                                reserved;
+	struct cam_common_buf_cfg            cfg[10];
+	struct cam_spare_params              spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_bus_wr_blob_config - Write Bus Configurations
+ *
+ * Place holder for ports which is common for all the drivers.
+ * Contains the data for the blob: CAM_COMMON_BUS_WR_CFG_BLOB
+ *
+ * @version:   Struct version
+ * @num_ports: Num ports to be configured
+ * @port_cfg:  Each Port configuration
+ */
+struct cam_common_bus_wr_blob_config {
+	__u32                                version;
+	__u32                                num_ports;
+	struct cam_common_bus_wr_port_cfg    port_cfg[];
+};
 #endif /* __UAPI_CAM_DEFS_H__ */

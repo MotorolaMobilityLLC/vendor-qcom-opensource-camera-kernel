@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/module.h>
@@ -633,15 +633,12 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 			}
 
 			if ((is_sensor_read) && (io_cfg != NULL)) {
-				mutex_lock(&(s_ctrl->read_buf_lock));
 				rc = cam_sensor_util_add_read_buf_to_list(&(s_ctrl->read_buf_list),
 					io_cfg->mem_handle[0]);
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR, "Add read buf to list failed rc:%d", rc);
-					mutex_unlock(&(s_ctrl->read_buf_lock));
 					goto end;
 				}
-				mutex_unlock(&(s_ctrl->read_buf_lock));
 			}
 			break;
 		}
@@ -1388,69 +1385,79 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 
 		/* Power up and probe sensor */
-		rc = cam_sensor_power_up(s_ctrl);
-		if (rc < 0) {
-			CAM_ERR(CAM_SENSOR,
-				"Power up failed for %s sensor_id: 0x%x, slave_addr: 0x%x",
-				s_ctrl->sensor_name,
-				s_ctrl->sensordata->slave_info.sensor_id,
-				s_ctrl->sensordata->slave_info.sensor_slave_addr
-				);
-			goto free_power_settings;
-		}
-
-		if (s_ctrl->i2c_data.reg_bank_unlock_settings.is_settings_valid) {
-			rc = cam_sensor_apply_settings(s_ctrl, 0,
-				CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_UNLOCK);
-			if (rc < 0) {
-				CAM_ERR(CAM_SENSOR, "REG_bank unlock failed");
-				cam_sensor_power_down(s_ctrl);
-				goto free_power_settings;
-			}
-			rc = delete_request(&(s_ctrl->i2c_data.reg_bank_unlock_settings));
+		if (!(s_ctrl->hw_no_probe_pw_ops)) {
+			rc = cam_sensor_power_up(s_ctrl);
 			if (rc < 0) {
 				CAM_ERR(CAM_SENSOR,
-					"failed while deleting REG_bank unlock settings");
-				cam_sensor_power_down(s_ctrl);
+					"Power up failed for %s sensor_id: 0x%x, slave_addr: 0x%x",
+					s_ctrl->sensor_name,
+					s_ctrl->sensordata->slave_info.sensor_id,
+					s_ctrl->sensordata->slave_info.sensor_slave_addr
+					);
 				goto free_power_settings;
 			}
-		}
 
-		/* Match sensor ID */
-		rc = cam_sensor_match_id(s_ctrl);
-		if (rc < 0) {
-			CAM_INFO(CAM_SENSOR,
-				"Probe failed for %s slot:%d, slave_addr:0x%x, sensor_id:0x%x",
+			if (s_ctrl->i2c_data.reg_bank_unlock_settings.is_settings_valid) {
+				rc = cam_sensor_apply_settings(s_ctrl, 0,
+					CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_UNLOCK);
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR, "REG_bank unlock failed");
+					cam_sensor_power_down(s_ctrl);
+					goto free_power_settings;
+				}
+				rc = delete_request(&(s_ctrl->i2c_data.reg_bank_unlock_settings));
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR,
+						"failed while deleting REG_bank unlock settings");
+					cam_sensor_power_down(s_ctrl);
+					goto free_power_settings;
+				}
+			}
+
+			/* Match sensor ID */
+			rc = cam_sensor_match_id(s_ctrl);
+			if (rc < 0) {
+				CAM_INFO(CAM_SENSOR,
+					"Probe failed for %s slot:%d, slave_addr:0x%x, sensor_id:0x%x",
+					s_ctrl->sensor_name,
+					s_ctrl->soc_info.index,
+					s_ctrl->sensordata->slave_info.sensor_slave_addr,
+					s_ctrl->sensordata->slave_info.sensor_id);
+				cam_sensor_power_down(s_ctrl);
+				msleep(20);
+				goto free_power_settings;
+			}
+
+			if (s_ctrl->i2c_data.reg_bank_lock_settings.is_settings_valid) {
+				rc = cam_sensor_apply_settings(s_ctrl, 0,
+					CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_LOCK);
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR, "REG_bank lock failed");
+					cam_sensor_power_down(s_ctrl);
+					goto free_power_settings;
+				}
+				rc = delete_request(&(s_ctrl->i2c_data.reg_bank_lock_settings));
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR,
+						"failed while deleting REG_bank lock settings");
+					cam_sensor_power_down(s_ctrl);
+					goto free_power_settings;
+				}
+			}
+		} else {
+			CAM_DBG(CAM_SENSOR, "%s-slot[%d] probe with hw_no_probe_pw_ops[%d]",
 				s_ctrl->sensor_name,
 				s_ctrl->soc_info.index,
-				s_ctrl->sensordata->slave_info.sensor_slave_addr,
-				s_ctrl->sensordata->slave_info.sensor_id);
-			cam_sensor_power_down(s_ctrl);
-			goto free_power_settings;
+				s_ctrl->hw_no_probe_pw_ops);
 		}
 
-		if (s_ctrl->i2c_data.reg_bank_lock_settings.is_settings_valid) {
-			rc = cam_sensor_apply_settings(s_ctrl, 0,
-				CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_LOCK);
+		if (!(s_ctrl->hw_no_probe_pw_ops)) {
+			rc = cam_sensor_power_down(s_ctrl);
 			if (rc < 0) {
-				CAM_ERR(CAM_SENSOR, "REG_bank lock failed");
-				cam_sensor_power_down(s_ctrl);
+				CAM_ERR(CAM_SENSOR, "Fail in %s sensor Power Down",
+					s_ctrl->sensor_name);
 				goto free_power_settings;
 			}
-			rc = delete_request(&(s_ctrl->i2c_data.reg_bank_lock_settings));
-			if (rc < 0) {
-				CAM_ERR(CAM_SENSOR,
-					"failed while deleting REG_bank lock settings");
-				cam_sensor_power_down(s_ctrl);
-				goto free_power_settings;
-			}
-		}
-
-		rc = cam_sensor_power_down(s_ctrl);
-		if (rc < 0) {
-			CAM_ERR(CAM_SENSOR, "Fail in %s sensor Power Down",
-				s_ctrl->sensor_name);
-			goto free_power_settings;
 		}
 
 		/*
@@ -1820,9 +1827,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 	}
 
 release_mutex:
-	mutex_lock(&(s_ctrl->read_buf_lock));
 	cam_sensor_util_release_read_buf(&(s_ctrl->read_buf_list));
-	mutex_unlock(&(s_ctrl->read_buf_lock));
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 	return rc;
 

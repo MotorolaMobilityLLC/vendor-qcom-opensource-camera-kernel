@@ -6706,6 +6706,7 @@ end:
 	ctx_isp->congestion_cnt = 0;
 	ctx_isp->flags.sof_dbg_irq_en = false;
 	ctx_isp->num_inits_post_flush = 0;
+	ctx_isp->init_pending_req_cnt = 0;
 	atomic_set(&ctx_isp->process_bubble, 0);
 	atomic_set(&ctx_isp->rxd_epoch, 0);
 	atomic_set(&ctx_isp->internal_recovery_set, 0);
@@ -6935,6 +6936,7 @@ end:
 	ctx_isp->congestion_cnt = 0;
 	ctx_isp->num_inits_post_flush = 0;
 	ctx_isp->flags.sof_dbg_irq_en = false;
+	ctx_isp->init_pending_req_cnt = 0;
 	atomic_set(&ctx_isp->process_bubble, 0);
 	atomic_set(&ctx_isp->rxd_epoch, 0);
 	atomic_set(&ctx_isp->internal_recovery_set, 0);
@@ -7662,7 +7664,7 @@ static int __cam_isp_ctx_flush_dev_in_top_state(struct cam_context *ctx,
 	struct cam_flush_dev_cmd *cmd)
 {
 	struct cam_isp_context *ctx_isp = ctx->ctx_priv;
-	struct cam_req_mgr_flush_request flush_req;
+	struct cam_req_mgr_flush_request flush_req = {0};
 
 	if (!ctx_isp->flags.offline_context) {
 		CAM_ERR(CAM_ISP, "flush dev only supported in offline context,ctx: %u, link:0x%x",
@@ -7821,6 +7823,7 @@ static int __cam_isp_ctx_release_hw_in_top_state(struct cam_context *ctx,
 	ctx_isp->vfe_bus_comp_grp = NULL;
 	ctx_isp->sfe_bus_comp_grp = NULL;
 	ctx_isp->last_sent_sof_timestamp = 0;
+	ctx_isp->init_pending_req_cnt = 0;
 
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
@@ -7895,6 +7898,7 @@ static int __cam_isp_ctx_release_dev_in_top_state(struct cam_context *ctx,
 	memset(&ctx_isp->flags, 0, sizeof(struct cam_isp_context_flags));
 	ctx_isp->req_info.last_bufdone_req_id = 0;
 	ctx_isp->v4l2_event_sub_ids = 0;
+	ctx_isp->init_pending_req_cnt = 0;
 
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
@@ -9258,6 +9262,42 @@ static int __cam_isp_ctx_issue_resume_util(struct cam_context *ctx)
 
 	CAM_DBG(CAM_ISP, "next state %d sub_state:%d ctx_id %u link: 0x%x", ctx->state,
 		ctx_isp->substate_activated, ctx->ctx_id, ctx->link_hdl);
+
+	/*
+	 * When resuming CSID, there may be some EOF triggered requests pending at CRM,
+	 * which needs to be applied at EOF IRQ. When dynamic EOF feature is enabled,
+	 * needs to explicitly check and register EOF IRQ accordingly.
+	 */
+	if (ctx->ctx_crm_intf && ctx->ctx_crm_intf->notify_msg) {
+		struct cam_req_mgr_notify_msg msg = {0};
+
+		msg.link_hdl = ctx->link_hdl;
+		msg.dev_hdl = ctx->dev_hdl;
+		msg.msg_type = CAM_REQ_MGR_MSG_CHECK_DYN_EOF_UNDER_RESUME;
+		rc = ctx->ctx_crm_intf->notify_msg(&msg);
+		if (rc) {
+			CAM_ERR(CAM_ISP,
+				"Failed at notifying for checking dyn EOF during resume on ctx: %u link: 0x%x",
+				ctx->ctx_id, ctx->link_hdl);
+			return rc;
+		}
+
+		if (msg.u.pending_eof_event) {
+			hw_cmd_args.ctxt_to_hw_map = ctx_isp->hw_ctx;
+			hw_cmd_args.cmd_type = CAM_HW_MGR_CMD_INTERNAL;
+			isp_hw_cmd_args.cmd_type = CAM_ISP_HW_MGR_REGISTER_EOF_IRQ;
+			isp_hw_cmd_args.u.eof_irq_enable = true;
+			hw_cmd_args.u.internal_args = (void *)&isp_hw_cmd_args;
+			rc = ctx->hw_mgr_intf->hw_cmd(ctx->hw_mgr_intf->hw_mgr_priv,
+				&hw_cmd_args);
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"Failed to register EOF IRQ during resume, rc: %d, ctx_id %u link: 0x%x",
+					rc, ctx->ctx_id, ctx->link_hdl);
+				return rc;
+			}
+		}
+	}
 
 	return rc;
 }

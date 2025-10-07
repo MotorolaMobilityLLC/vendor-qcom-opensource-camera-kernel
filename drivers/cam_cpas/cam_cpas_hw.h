@@ -13,6 +13,8 @@
 #include "cam_cpas_hw_intf.h"
 #include "cam_common_util.h"
 #include "cam_soc_bus.h"
+#include "camera_top_query_header.h"
+#include "camnoc_common_query_header.h"
 
 #define CAM_CPAS_INFLIGHT_WORKS              5
 #define CAM_CPAS_MAX_CLIENTS                 43
@@ -475,6 +477,39 @@ struct camnoc_qos_values {
 	struct camnoc_niu_qos_values *niu_qos[CAM_CPAS_NIU_INDEX_MAX];
 };
 
+enum cam_cpas_hw_query_type {
+	CPAS_TOP_QUERY        = 0,
+	CPAS_CAMNOC_RT_QUERY  = 1,
+	CPAS_CAMNOC_NRT_QUERY = 2,
+	CPAS_INVALID_QUERY    = 4,
+};
+
+/**
+ * struct camera_top_query_info
+ *
+ * @version: CPAS HW Query version.
+ * @lut_depth: CPAS HW Query LUT Depth.
+ * @cam_top_lut: camera top query lut values
+ */
+struct camera_top_query_info {
+	uint32_t    version;
+	uint32_t    lut_depth;
+	struct CAMERA_TOP_QUERY cam_top_lut;
+};
+
+/**
+ * struct camnoc_xrt_query_info
+ *
+ * @version: CPAS HW Query version.
+ * @lut_depth: CPAS HW Query LUT Depth.
+ * @camnoc_lut: camera top query lut values
+ */
+struct camnoc_xrt_query_info {
+	uint32_t    version;
+	uint32_t    lut_depth;
+	struct CAMNOC_COMMON_QUERY camnoc_lut;
+};
+
 /**
  * struct cam_cpas : CPAS core data structure info
  *
@@ -528,6 +563,9 @@ struct camnoc_qos_values {
  * @hlos_nrt_tree_axi_clk_lvl: Determined/applied hlos axi NRT / ICP clk level
  * @struct camnoc_data: data structure holds QOS Values per NIU
  * @cpas_header_dump: Debugfs flag to enable/disable header dump
+ * @cpas_query_dump: Debugfs flag to enable/disable HW Query dump
+ * @cam_top_query: data structure to hold CPASTOP Query params
+ * @camnoc_query: data structure to hold CAMNOC Query params
  */
 struct cam_cpas {
 	struct cam_cpas_hw_info *hw_info;
@@ -571,6 +609,9 @@ struct cam_cpas {
 	enum cam_vote_level hlos_nrt_tree_axi_clk_lvl;
 	struct camnoc_qos_values  *camnoc_data[CAM_CAMNOC_HW_TYPE_MAX];
 	bool cpas_header_dump;
+	bool cpas_query_dump;
+	struct camera_top_query_info   *cam_top_query;
+	struct camnoc_xrt_query_info   *camnoc_query[CAM_CAMNOC_HW_TYPE_MAX];
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);

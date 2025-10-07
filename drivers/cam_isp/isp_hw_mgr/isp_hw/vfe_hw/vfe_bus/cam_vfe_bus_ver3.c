@@ -626,10 +626,16 @@ static enum cam_vfe_bus_ver3_packer_format
 	case CAM_FORMAT_PLAIN16_10_LSB:
 		return PACKER_FMT_VER3_PLAIN_16_10BPP;
 	case CAM_FORMAT_PLAIN16_12:
+	case CAM_FORMAT_GBR_LINEAR_PLAIN16_12:
 		return PACKER_FMT_VER3_PLAIN_16_12BPP;
 	case CAM_FORMAT_PLAIN16_14:
+	case CAM_FORMAT_GBR_LINEAR_PLAIN16_14:
 		return PACKER_FMT_VER3_PLAIN_16_14BPP;
 	case CAM_FORMAT_PLAIN16_16:
+	case CAM_FORMAT_GBR_LINEAR_PLAIN16_16:
+	case CAM_FORMAT_GBR_UBWC_P016:
+	case CAM_FORMAT_BAYER_UBWC_P016:
+	case CAM_FORMAT_YUV422_PLAIN16:
 		return PACKER_FMT_VER3_PLAIN_16_16BPP;
 	case CAM_FORMAT_PLAIN32:
 	case CAM_FORMAT_ARGB:
@@ -645,6 +651,8 @@ static enum cam_vfe_bus_ver3_packer_format
 	case CAM_FORMAT_BAYER_UBWC_TP10:
 	case CAM_FORMAT_TP10:
 	case CAM_FORMAT_GBR_TP10:
+	case CAM_FORMAT_UBWC_P210:
+	case CAM_FORMAT_YUV444_P010:
 		return PACKER_FMT_VER3_TP_10;
 	default:
 		return PACKER_FMT_VER3_MAX;
@@ -1134,6 +1142,14 @@ static int cam_vfe_bus_ver3_config_ports_with_ubwc(
 	case CAM_FORMAT_Y_ONLY:
 	case CAM_FORMAT_TP10:
 	case CAM_FORMAT_GBR_TP10:
+	case CAM_FORMAT_GBR_LINEAR_PLAIN16_12:
+	case CAM_FORMAT_GBR_LINEAR_PLAIN16_14:
+	case CAM_FORMAT_GBR_LINEAR_PLAIN16_16:
+	case CAM_FORMAT_GBR_UBWC_P016:
+	case CAM_FORMAT_BAYER_UBWC_P016:
+	case CAM_FORMAT_YUV422_PLAIN16:
+	case CAM_FORMAT_UBWC_P210:
+	case CAM_FORMAT_YUV444_P010:
 		switch (plane) {
 		case PLANE_C:
 			rsrc_data->cfg.height /= 2;
@@ -2082,7 +2098,7 @@ static int cam_vfe_bus_ver3_acquire_vfe_out(void *bus_priv, void *acquire_args,
 	uint32_t args_size)
 {
 	int                                     rc = -ENODEV;
-	int                                     i;
+	int                                     i = 0;
 	enum cam_vfe_bus_ver3_vfe_out_type      vfe_out_res_id;
 	struct cam_vfe_bus_ver3_priv           *ver3_bus_priv = bus_priv;
 	struct cam_vfe_acquire_args            *acq_args = acquire_args;
@@ -2236,6 +2252,13 @@ static int cam_vfe_bus_ver3_acquire_vfe_out(void *bus_priv, void *acquire_args,
 		default:
 			break;
 		}
+	}
+
+	if (rsrc_data->num_wm > PLANE_MAX) {
+		CAM_ERR(CAM_ISP, "num_wm (%u) exceeds wm_res size (%u)",
+			rsrc_data->num_wm, PLANE_MAX);
+		rc = -EINVAL;
+		goto release_wm;
 	}
 
 	/* Acquire WM and retrieve COMP GRP ID */
@@ -5292,7 +5315,7 @@ static int cam_vfe_bus_ver3_deinit_hw(void *hw_priv,
 {
 	struct cam_vfe_bus_ver3_priv    *bus_priv = hw_priv;
 	int                              rc = 0, i;
-	unsigned long                    flags;
+	unsigned long                    flags = 0;
 
 	if (!bus_priv) {
 		CAM_ERR(CAM_ISP, "Error: Invalid args");
@@ -5357,9 +5380,18 @@ static int cam_vfe_bus_ver3_dump_wm_mid_info(
 
 found:
 	out_rsrc_data = (struct cam_vfe_bus_ver3_vfe_out_data *)bus_priv->vfe_out[i].res_priv;
+	if (!out_rsrc_data) {
+		CAM_ERR(CAM_ISP, "Invalid vfe bus resource private, client reg index: %d.", i);
+		return -EINVAL;
+	}
+
 	get_res->out_res_id = bus_priv->vfe_out[i].res_id;
 	for (num_wm = 0; num_wm < out_rsrc_data->num_wm; num_wm++) {
 		wm_data = out_rsrc_data->wm_res[num_wm]->res_priv;
+
+		if (!wm_data)
+			continue;
+
 		if (wm_data->index == i) {
 			CAM_INFO(CAM_ISP, "MID:%d PID:%d pid_mask:0x%lx match for WM[%u: %s] ctxt:%d is_meta %s",
 				get_res->mid, get_res->pid, c_reg->pid_mask, i, c_reg->name, j,

@@ -1608,12 +1608,14 @@ static int __cam_req_mgr_send_req(struct cam_req_mgr_core_link *link,
  *             traversed through
  * @idx      : index within input request queue
  * @validate_only : Whether to validate only and/or update settings
+ * @early_check   : When it's triggered by early checking at add_req, this
+ *                  flag can be used to avoid skip frame related logs
  *
  * @return   : 0 for success, negative for failure
  *
  */
 static int __cam_req_mgr_check_link_is_ready(struct cam_req_mgr_core_link *link,
-	int32_t idx, bool validate_only)
+	int32_t idx, bool validate_only, bool early_check)
 {
 	int                            rc;
 	struct cam_req_mgr_traverse    traverse_data;
@@ -1677,10 +1679,11 @@ static int __cam_req_mgr_check_link_is_ready(struct cam_req_mgr_core_link *link,
 		}
 	} else {
 		rc = -EAGAIN;
-		__cam_req_mgr_find_dev_name(link,
-			traverse_data.result_data.req_id,
-			traverse_data.result_data.pd,
-			traverse_data.result_data.masked_value);
+		if (!early_check)
+			__cam_req_mgr_find_dev_name(link,
+				traverse_data.result_data.req_id,
+				traverse_data.result_data.pd,
+				traverse_data.result_data.masked_value);
 	}
 
 	return rc;
@@ -1758,7 +1761,7 @@ static int __cam_req_mgr_check_sync_for_mslave(
 			return -EAGAIN;
 		}
 
-		rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true);
+		rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true, false);
 		if (rc) {
 			CAM_DBG(CAM_CRM,
 				"Req: %lld [master] not ready on link: %x, rc=%d",
@@ -1800,7 +1803,7 @@ static int __cam_req_mgr_check_sync_for_mslave(
 			}
 
 			rc = __cam_req_mgr_check_link_is_ready(sync_link,
-				sync_slot_idx, true);
+				sync_slot_idx, true, false);
 			if (rc &&
 				(sync_link->req.in_q->slot[sync_slot_idx].status
 				!= CRM_SLOT_STATUS_REQ_APPLIED)) {
@@ -1815,7 +1818,7 @@ static int __cam_req_mgr_check_sync_for_mslave(
 		if (link->initial_skip)
 			link->initial_skip = false;
 
-		rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true);
+		rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true, false);
 		if (rc) {
 			CAM_DBG(CAM_CRM,
 				"Req: %lld [slave] not ready on link: %x, rc=%d",
@@ -1858,7 +1861,7 @@ static int __cam_req_mgr_check_sync_for_mslave(
 
 			sync_slot = &sync_link->req.in_q->slot[sync_slot_idx];
 			rc = __cam_req_mgr_check_link_is_ready(sync_link,
-				sync_slot_idx, true);
+				sync_slot_idx, true, false);
 			if (rc && (sync_slot->status !=
 				CRM_SLOT_STATUS_REQ_APPLIED)) {
 				CAM_DBG(CAM_CRM,
@@ -2014,7 +2017,7 @@ static int __cam_req_mgr_check_sync_req_is_ready(
 		return -EAGAIN;
 	}
 
-	rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true);
+	rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true, false);
 	if (rc) {
 		CAM_DBG(CAM_CRM,
 			"Req: %lld [My link] not ready on link: %x, rc=%d",
@@ -2024,7 +2027,7 @@ static int __cam_req_mgr_check_sync_req_is_ready(
 
 	if (sync_link->req.in_q) {
 		rc = __cam_req_mgr_check_link_is_ready(sync_link,
-			sync_slot_idx, true);
+			sync_slot_idx, true, false);
 		if (rc &&
 			(sync_link->req.in_q->slot[sync_slot_idx].status !=
 				CRM_SLOT_STATUS_REQ_APPLIED) &&
@@ -2141,7 +2144,8 @@ static int __cam_req_mgr_check_multi_sync_link_ready(
 					sync_link[i]->link_hdl,
 					sync_link[i]->last_flush_id);
 
-				rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, true);
+				rc = __cam_req_mgr_check_link_is_ready(link, slot->idx,
+					true, false);
 				if (!rc)
 					continue;
 				else {
@@ -2211,7 +2215,7 @@ static int __cam_req_mgr_check_multi_sync_link_ready(
 	 *  and we can proceed to apply the given request.
 	 *  Ideally the next call should return success.
 	 */
-	rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, false);
+	rc = __cam_req_mgr_check_link_is_ready(link, slot->idx, false, false);
 	if (rc)
 		CAM_WARN(CAM_CRM, "Unexpected return value rc: %d", rc);
 
@@ -2376,7 +2380,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 			 * checking the inject delay.
 			 */
 			rc = __cam_req_mgr_check_link_is_ready(link,
-				slot->idx, true);
+				slot->idx, true, false);
 
 			if (!rc) {
 				rc = __cam_req_mgr_inject_delay(link->req.l_tbl,
@@ -2389,7 +2393,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 
 				if (!rc)
 					rc = __cam_req_mgr_check_link_is_ready(link,
-						slot->idx, false);
+						slot->idx, false, false);
 			}
 		}
 
@@ -2954,6 +2958,7 @@ static void __cam_req_mgr_destroy_link_info(struct cam_req_mgr_core_link *link)
 	link->max_delay = CAM_PIPELINE_DELAY_0;
 	link->min_delay = CAM_PIPELINE_DELAY_2;
 	link->is_early_applied = false;
+	link->is_standby = false;
 }
 
 /**
@@ -3015,6 +3020,7 @@ static struct cam_req_mgr_core_link *__cam_req_mgr_reserve_link(
 
 	link->parent = (void *)session;
 	link->is_sending_req = false;
+	link->is_standby = false;
 
 	/* Although cleaned up during unlink, reset it here to make sure as well */
 	link->is_early_applied = false;
@@ -3143,6 +3149,13 @@ static int __cam_req_mgr_flush_dev_with_max_pd(struct cam_req_mgr_core_link *lin
 	bool enable_standby = cam_req_mgr_check_for_functional_flush_caps(
 			CAM_REQ_MGR_ENABLE_SENSOR_STANDBY, flush_info);
 
+	enable_standby = (!g_crm_core_dev->disable_sensor_standby && enable_standby);
+
+	/* Standby flag on link is updated during flush and reset during synced resume */
+	link->is_standby = enable_standby;
+	CAM_DBG(CAM_CRM, "Link has been put on standby: %s, link->hdl: 0x%x",
+		CAM_BOOL_TO_YESNO(link->is_standby), link->link_hdl);
+
 	for (i = 0; i < link->num_devs; i++) {
 		device = &link->l_dev[i];
 		if (device->dev_info.p_delay > max_pd)
@@ -3152,8 +3165,7 @@ static int __cam_req_mgr_flush_dev_with_max_pd(struct cam_req_mgr_core_link *lin
 		flush_req.dev_hdl = device->dev_hdl;
 		flush_req.req_id = flush_info->req_id;
 		flush_req.type = flush_info->flush_type;
-		flush_req.enable_sensor_standby =
-			(!g_crm_core_dev->disable_sensor_standby && enable_standby);
+		flush_req.enable_sensor_standby = enable_standby;
 
 		if (device->ops && device->ops->flush_req)
 			rc = device->ops->flush_req(&flush_req);
@@ -3533,8 +3545,8 @@ static int __cam_req_mgr_update_link_slot(
 
 	if ((link_slot->status == CRM_SLOT_STATUS_REQ_READY) ||
 		(link_slot->status == CRM_SLOT_STATUS_REQ_WAIT)) {
-		CAM_WARN(CAM_CRM,
-			"Not expected: Link slot has been ready before add_req, idx: %d, req id: %lld, link hdl: 0x%x",
+		CAM_DBG(CAM_CRM,
+			"Link slot has been ready before add_req, idx: %d, req id: %lld, link hdl: 0x%x",
 			max_pd_idx, link_slot->req_id, link->link_hdl);
 		goto end;
 	}
@@ -3564,7 +3576,7 @@ static int __cam_req_mgr_update_link_slot(
 		}
 
 		/* Early checking for non-synced single link */
-		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true);
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true, true);
 		if (!rc) {
 			CAM_DBG(CAM_CRM,
 				"Link is ready before injecting delay, idx: %d, req id: %lld, link hdl: 0x%x",
@@ -3783,18 +3795,24 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 
 		if (!(link->properties_mask & CAM_LINK_PROPERTY_SENSOR_STANDBY_AFTER_EOF)) {
 			/*
-			 * If dynamic EOF feature is enabled, CSID does not listen to EOF IRQ
-			 * by default except only when there're requests that need to be triggered
-			 * at EOF
+			 * If dynamic EOF feature is enabled and no standby is happening,
+			 * CSID starts listening to EOF IRQ when EOF triggered requests come.
+			 * If some devices (e.g. sensor) is at standby, EOF IRQ will be
+			 * registered during resume.
 			 */
-			for (i = 0; i < link->num_devs; i++) {
-				tmp_dev = &link->l_dev[i];
-				evt_data.evt_type = CAM_REQ_MGR_LINK_EVT_REGISTER_EOF;
-				evt_data.dev_hdl = tmp_dev->dev_hdl;
-				evt_data.link_hdl = link->link_hdl;
-				evt_data.u.enable_eof_irq = true;
-				if (tmp_dev->ops && tmp_dev->ops->process_evt)
-					tmp_dev->ops->process_evt(&evt_data);
+			if (!link->is_standby) {
+				for (i = 0; i < link->num_devs; i++) {
+					tmp_dev = &link->l_dev[i];
+					if (tmp_dev->dev_info.dev_id != CAM_REQ_MGR_DEVICE_IFE)
+						continue;
+
+					evt_data.evt_type = CAM_REQ_MGR_LINK_EVT_REGISTER_EOF;
+					evt_data.dev_hdl = tmp_dev->dev_hdl;
+					evt_data.link_hdl = link->link_hdl;
+					evt_data.u.enable_eof_irq = true;
+					if (tmp_dev->ops && tmp_dev->ops->process_evt)
+						tmp_dev->ops->process_evt(&evt_data);
+				}
 			}
 		}
 	}
@@ -3908,7 +3926,7 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 			}
 		}
 
-		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true);
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, true, false);
 		if (rc) {
 			CAM_DBG(CAM_CRM,
 				"Devices are not ready before injecting delay, idx: %d, req id: %lld, link hdl: 0x%x",
@@ -3933,7 +3951,7 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 			goto end;
 		}
 
-		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, false);
+		rc = __cam_req_mgr_check_link_is_ready(link, link_slot->idx, false, false);
 		if (rc) {
 			/* Make sure it stays in PENDING state */
 			link_slot->status = CRM_SLOT_STATUS_REQ_PENDING;
@@ -4083,6 +4101,13 @@ int cam_req_mgr_issue_resume(void *priv, void *data)
 	}
 
 	link = (struct cam_req_mgr_core_link *)priv;
+
+	/*
+	 * The following send_evt will resume CRM and devices from standby, reset the flag
+	 * here to unblock any EOF IRQ registration afterwards (dynamic EOF is enabled)
+	 */
+	link->is_standby = false;
+
 	rc = __cam_req_mgr_send_evt(0, CAM_REQ_MGR_LINK_EVT_RESUME_HW,
 		CRM_KMD_ERR_MAX, link);
 
@@ -5113,6 +5138,18 @@ static int cam_req_mgr_cb_notify_msg(
 		}
 	}
 		break;
+	case CAM_REQ_MGR_MSG_CHECK_DYN_EOF_UNDER_RESUME: {
+		CAM_DBG(CAM_CRM,
+			"Check for dynamic EOF during resume, link hdl: 0x%x, link property mask: 0x%x, eof event cnt: %d",
+			link->link_hdl, link->properties_mask, atomic_read(&link->eof_event_cnt));
+
+		if ((link->properties_mask & CAM_LINK_PROPERTY_SENSOR_STANDBY_AFTER_EOF) ||
+			!atomic_read(&link->eof_event_cnt))
+			msg->u.pending_eof_event = false;
+		else
+			msg->u.pending_eof_event = true;
+	}
+		break;
 	default:
 		rc = -EINVAL;
 		CAM_ERR(CAM_CRM,
@@ -6141,7 +6178,7 @@ int cam_req_mgr_sync_config(
 	}
 
 	if (sync_info->sync_mode == CAM_REQ_MGR_SYNC_MODE_SYNC) {
-		for (i = 0; i < sync_info->num_links; i++) {
+		for (i = 0; i < sync_info->num_links && link[i]; i++) {
 			j = 0;
 			sync_idx = 0;
 			CAM_DBG(CAM_REQ|CAM_CRM, "link %x adds sync link:",
@@ -6160,7 +6197,7 @@ int cam_req_mgr_sync_config(
 			link[i]->sof_timestamp = 0;
 		}
 	} else {
-		for (j = 0; j < sync_info->num_links; j++) {
+		for (j = 0; j < sync_info->num_links && link[j]; j++) {
 			link[j]->initial_skip = true;
 			link[j]->sof_timestamp = 0;
 		}
@@ -6322,6 +6359,7 @@ int cam_req_mgr_link_control(struct cam_req_mgr_link_control *control)
 			__cam_req_mgr_send_evt(0, CAM_REQ_MGR_LINK_EVT_RESUME,
 				CRM_KMD_ERR_MAX, link);
 		} else if (control->ops == CAM_REQ_MGR_LINK_DEACTIVATE) {
+			link->is_standby = false;
 			/* notify nodes */
 			__cam_req_mgr_send_evt(0, CAM_REQ_MGR_LINK_EVT_PAUSE,
 				CRM_KMD_ERR_MAX, link);

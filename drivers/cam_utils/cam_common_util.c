@@ -922,7 +922,7 @@ void inline cam_common_dec_idx(int32_t *val, int32_t step, int32_t max_val)
 		*val = max_val + (*val);
 }
 
-static void cam_common_read_lut_util(struct cam_common_lut_info *lut, void __iomem *base,
+void cam_common_read_lut_util(struct cam_common_lut_info *lut, void __iomem *base,
 	uint32_t *buff, uint32_t num_entries)
 {
 	uint32_t i;

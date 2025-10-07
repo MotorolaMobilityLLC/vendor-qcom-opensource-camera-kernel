@@ -447,7 +447,6 @@ static int cam_cpastop_get_hw_info(struct cam_hw_info *cpas_hw,
 		soc_info->hw_version =
 			cam_cpas_hw_version_map[cam_version_id][cpas_version_id];
 	}
-
 	CAM_DBG(CAM_CPAS, "CPAS HW VERSION %x", soc_info->hw_version);
 
 	return 0;
@@ -593,13 +592,171 @@ static int cam_cpastop_setup_regbase_indices(struct cam_hw_soc_info *soc_info,
 	return 0;
 }
 
+static const char *camnoc_opc_str(uint32_t opc)
+{
+	switch (opc) {
+	case 0: return "RDI (Inc Read Resp)";
+	case 1: return "WRI (Inc Write Req)";
+	case 2: return "RDE (Excl Read Resp)";
+	case 3: return "WRE (Excl Write Req)";
+	case 4: return "CTL (Control)";
+	case 5: return "WRO (Ordered Write)";
+	case 6: return "RDW (Wrapping Read)";
+	case 7: return "ATOM (Atomic)";
+	default: return "Unknown";
+	}
+}
+
+static const char *camnoc_errcode_str(uint32_t code)
+{
+	switch (code) {
+	case 0: return "SLV (Target error)";
+	case 1: return "DEC (Addr decode error)";
+	case 2: return "UNS (Unsupported access)";
+	case 3: return "DISC (Disconnected)";
+	case 4: return "SEC (Security violation)";
+	case 5: return "HIDE (Hidden security)";
+	case 6: return "TMO (Timeout)";
+	case 7: return "TAG (Tag mismatch)";
+	default: return "Unknown";
+	}
+}
+
+static const char *camnoc_trtype_str(uint32_t trtype)
+{
+	switch (trtype) {
+	case 0: return "DEV_NE";
+	case 1: return "DEV_E";
+	case 2: return "NORMAL";
+	case 3: return "CACHED";
+	case 4: return "SHARED";
+	default: return "RSV";
+	}
+}
+
+static const char *camnoc_atopc_str(uint32_t atopc)
+{
+	switch (atopc) {
+	case 0x0: return "ADD_LE";
+	case 0x1: return "CLR";
+	case 0x2: return "EOR";
+	case 0x3: return "SET";
+	case 0x4: return "SMAX_LE";
+	case 0x5: return "SMIN_LE";
+	case 0x6: return "UMAX_LE";
+	case 0x7: return "UMIN_LE";
+	case 0x8: return "ADD_BE";
+	case 0x9: return "SWAP";
+	case 0xA: return "COMP";
+	case 0xB: return "RSV";
+	case 0xC: return "SMAX_BE";
+	case 0xD: return "SMIN_BE";
+	case 0xE: return "UMAX_BE";
+	case 0xF: return "UMIN_BE";
+	default: return "Unknown";
+	}
+}
+
+static void cam_cpastop_errlogger_print_minimal(struct cam_camnoc_irq_slave_err_data *slave_err)
+{
+	uint8_t log_buffer[512];
+	size_t buf_len = 0;
+	uint32_t opc = slave_err->errlog0_low.opc;
+	uint32_t err_code = slave_err->errlog0_low.err_code;
+
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 512, &buf_len,
+		"==== CAMNOC ERROR LOGGER [MINIMAL] ====");
+
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 512, &buf_len,
+		"WordError: %u, NonSecure: %u, OPC: 0x%x (%s), ErrCode: 0x%x (%s), Path: 0x%x",
+		slave_err->errlog0_low.word_error,
+		slave_err->errlog0_low.non_secure,
+		opc, camnoc_opc_str(opc),
+		err_code, camnoc_errcode_str(err_code),
+		slave_err->errlog1_low.path);
+
+	/* For read transactions, print Len1 and AddrLow
+	 * 0 - RDI
+	 * 2 - RDE
+	 * 6 - RDW
+	 */
+	if (opc == 0 || opc == 2 || opc == 6) {
+		CAM_ERR_BUF(CAM_CPAS, log_buffer, 512, &buf_len,
+			"Len1 : 0x%x, AddrLow  : 0x%x",
+			slave_err->errlog0_high.len1,
+			slave_err->errlog2_low.value);
+	}
+
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 512, &buf_len,
+		"======================================");
+}
+
+static void cam_cpastop_errlogger_print_full(struct cam_camnoc_irq_slave_err_data *slave_err)
+{
+	uint8_t log_buffer[1024];
+	size_t buf_len = 0;
+	uint32_t opc = slave_err->errlog0_low.opc;
+	uint32_t err_code = slave_err->errlog0_low.err_code;
+	uint32_t trtype = slave_err->errlog0_low.tr_type;
+	uint32_t atopc = slave_err->errlog0_low.at_opc;
+
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"==== CAMNOC ERROR LOGGER [FULL] ====");
+
+	/* ERRLOG0_LOW */
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"ERRLOG0_LOW -> LogInfoVld: %u, WordError: %u, NonSecure: %u, OPC: 0x%x (%s), ErrCode: 0x%x (%s), TrType: 0x%x (%s), AddrSpace: 0x%x, AtOpc: 0x%x (%s)",
+		slave_err->errlog0_low.loginfo_vld,
+		slave_err->errlog0_low.word_error,
+		slave_err->errlog0_low.non_secure,
+		opc, camnoc_opc_str(opc),
+		err_code, camnoc_errcode_str(err_code),
+		trtype, camnoc_trtype_str(trtype),
+		slave_err->errlog0_low.addr_space,
+		atopc, camnoc_atopc_str(atopc));
+
+	/* ERRLOG0_HIGH */
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"ERRLOG0_HIGH -> Len1: 0x%x, Redirect: 0x%x",
+		slave_err->errlog0_high.len1,
+		slave_err->errlog0_high.redirect);
+
+	/* ERRLOG1_LOW/HIGH */
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"ERRLOG1_LOW -> Path: 0x%x",
+		slave_err->errlog1_low.path);
+
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"ERRLOG1_HIGH -> ExtId: 0x%x",
+		slave_err->errlog1_high.extid);
+
+	/* ERRLOG2_LOW/HIGH */
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"ERRLOG2_LOW -> AddrLow: 0x%x",
+		slave_err->errlog2_low.errlog2_lsb);
+
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"ERRLOG2_HIGH -> AddrHigh: 0x%x",
+		slave_err->errlog2_high.errlog2_msb);
+
+	/* ERRLOG3_LOW/HIGH */
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"ERRLOG3_LOW -> LogUser_LSB: 0x%x",
+		slave_err->errlog3_low.errlog3_lsb);
+
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"ERRLOG3_HIGH -> LogUser_MSB: 0x%x",
+		slave_err->errlog3_high.errlog3_msb);
+
+	CAM_ERR_BUF(CAM_CPAS, log_buffer, 1024, &buf_len,
+		"=====================================");
+}
+
 static int cam_cpastop_handle_errlogger(enum cam_camnoc_hw_type camnoc_type,
 	struct cam_cpas *cpas_core,
 	struct cam_hw_soc_info *soc_info,
 	struct cam_camnoc_irq_slave_err_data *slave_err)
 {
-	uint8_t log_buffer[512];
-	size_t buf_len = 0;
 	struct cam_camnoc_info *curr_camnoc_info = cpas_core->hw_info->camnoc_info[camnoc_type];
 	int regbase_idx = cpas_core->regbase_index[curr_camnoc_info->reg_base];
 	int err_code_index = 0;
@@ -653,20 +810,10 @@ static int cam_cpastop_handle_errlogger(enum cam_camnoc_hw_type camnoc_type,
 	if (err_code_index > CAMNOC_SLAVE_MAX_ERR_CODE)
 		err_code_index = CAMNOC_SLAVE_MAX_ERR_CODE;
 
-	CAM_ERR_BUF(CAM_CPAS, log_buffer, 512, &buf_len,
-		"%s NoC Error Info: %s, MAINCTL_LOW = 0x%x, ERRVLD_LOW = 0x%x",
-		g_camnoc_slave_err_code[err_code_index],
-		g_camnoc_names[camnoc_type], slave_err->mainctrl.value,
-		slave_err->errvld.value, log_buffer);
-
-	CAM_ERR_BUF(CAM_CPAS, log_buffer, 512, &buf_len,
-		"ERRLOG0_LOW = 0x%x, ERRLOG0_HIGH = 0x%x, ERRLOG1_LOW = 0x%x, ERRLOG1_HIGH = 0x%x, ERRLOG2_LOW = 0x%x, ERRLOG2_HIGH = 0x%x, ERRLOG3_LOW = 0x%x, ERRLOG3_HIGH = 0x%x",
-		 slave_err->errlog0_low.value, slave_err->errlog0_high.value,
-		 slave_err->errlog1_low.value, slave_err->errlog1_high.value,
-		 slave_err->errlog2_low.value, slave_err->errlog2_high.value,
-		 slave_err->errlog3_low.value, slave_err->errlog3_high.value);
-
-	CAM_ERR(CAM_CPAS, "%s", log_buffer);
+	if (slave_err->errlog0_low.loginfo_vld)
+		cam_cpastop_errlogger_print_full(slave_err);
+	else
+		cam_cpastop_errlogger_print_minimal(slave_err);
 
 	return 0;
 }
@@ -2384,90 +2531,6 @@ static int cam_cpastop_set_tpg_mux_sel(struct cam_hw_info *cpas_hw,
 	return 0;
 }
 
-static void cam_cpastop_print_cpas_reg(const struct cam_cpas_reg *sbm_reg,
-	const char *str)
-{
-	if (!sbm_reg)
-		return;
-
-	CAM_INFO(CAM_CPAS,
-		"%s: access_type:%d masked_value:0x%x offset:0x%x mask:0x%x shift:0x%x value:0x%x",
-		str,
-		sbm_reg->access_type,
-		sbm_reg->masked_value,
-		sbm_reg->offset,
-		sbm_reg->mask,
-		sbm_reg->shift,
-		sbm_reg->value);
-}
-
-static int32_t cam_cpastop_dump_camnoc_info(
-	struct cam_camnoc_info *camnoc_info)
-{
-	struct cam_camnoc_irq_sbm *irq_sbm = camnoc_info->irq_sbm;
-	struct cam_camnoc_irq_err *irq_err = camnoc_info->irq_err;
-	int32_t  i, irq_err_size = camnoc_info->irq_err_size;
-
-	if (irq_sbm) {
-		if (irq_sbm->sbm_enable.enable)
-			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_enable, "irq_sbm->sbm_enable");
-
-		if (irq_sbm->sbm_status.enable)
-			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_status, "irq_sbm->sbm_status");
-
-		if (irq_sbm->sbm_clear.enable)
-			cam_cpastop_print_cpas_reg(&irq_sbm->sbm_clear, "irq_sbm->sbm_clear");
-	}
-
-	for (i = 0; i < irq_err_size; i++) {
-		const struct cam_camnoc_irq_err *err = &irq_err[i];
-
-		if (err->enable) {
-			CAM_INFO(CAM_CPAS, "irq_err[%d]: irq_type:%d sbm_port:0x%x",
-				i, err->irq_type, err->sbm_port);
-
-			if (err->err_enable.enable)
-				cam_cpastop_print_cpas_reg(&err->err_enable, "err_enable");
-
-			if (err->err_status.enable)
-				cam_cpastop_print_cpas_reg(&err->err_status, "err_status");
-
-			if (err->err_clear.enable)
-				cam_cpastop_print_cpas_reg(&err->err_clear, "err_clear");
-		}
-	}
-
-	return 0;
-}
-
-static void cam_cpastop_populate_sbm_irq(struct cam_cpas *cpas_core)
-{
-	struct cam_camnoc_info  *camnoc_info = NULL;
-
-	if (cpas_core->hw_info->hw_info_version == CAM_CPAS_HW_INFO_VER2) {
-		camnoc_info =
-			cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_RT];
-		if (camnoc_info->enable_sbm_irq_flag)
-			camnoc_info->enable_sbm_irq_flag(camnoc_info);
-
-		if (cpas_core->cpas_header_dump) {
-			CAM_INFO(CAM_CPAS, "*************DUMP CAMNOC_RT*****************");
-			cam_cpastop_dump_camnoc_info(camnoc_info);
-		}
-
-		camnoc_info =
-			cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_NRT];
-		if (camnoc_info->enable_sbm_irq_flag)
-			camnoc_info->enable_sbm_irq_flag(camnoc_info);
-
-		if (cpas_core->cpas_header_dump) {
-			CAM_INFO(CAM_CPAS, "*************DUMP CAMNOC_NRT****************");
-			cam_cpastop_dump_camnoc_info(camnoc_info);
-		}
-
-	}
-}
-
 static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 	struct cam_cpas_hw_caps *hw_caps)
 {
@@ -2578,7 +2641,6 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 	}
 
 setup_camnoc:
-	cam_cpastop_populate_sbm_irq(cpas_core);
 
 	rc = cam_cpastop_setup_camnoc_info(cpas_core);
 	if (rc) {

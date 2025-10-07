@@ -22,6 +22,7 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_req_mgr_interface.h"
 #include "cam_vmrm_interface.h"
+#include "cam_common_util.h"
 
 #define CAM_CPAS_APPLY_TYPE_START  1
 #define CAM_CPAS_APPLY_TYPE_STOP   2
@@ -2807,6 +2808,151 @@ static int cam_cpas_util_create_vote_all_paths(
 	return 0;
 }
 
+static void cam_cpas_util_print_cpas_reg(const struct cam_cpas_reg *sbm_reg,
+	const char *str)
+{
+	if (!sbm_reg)
+		return;
+
+	CAM_INFO(CAM_CPAS,
+		"%s: access_type:%d masked_value:0x%x offset:0x%x mask:0x%x shift:0x%x value:0x%x",
+		str,
+		sbm_reg->access_type,
+		sbm_reg->masked_value,
+		sbm_reg->offset,
+		sbm_reg->mask,
+		sbm_reg->shift,
+		sbm_reg->value);
+}
+
+static int32_t cam_cpas_util_dump_camnoc_info(
+	struct cam_camnoc_info *camnoc_info)
+{
+	struct cam_camnoc_irq_sbm *irq_sbm = camnoc_info->irq_sbm;
+	struct cam_camnoc_irq_err *irq_err = camnoc_info->irq_err;
+	int32_t  i, irq_err_size = camnoc_info->irq_err_size;
+
+	if (irq_sbm) {
+		if (irq_sbm->sbm_enable.enable)
+			cam_cpas_util_print_cpas_reg(&irq_sbm->sbm_enable, "irq_sbm->sbm_enable");
+
+		if (irq_sbm->sbm_status.enable)
+			cam_cpas_util_print_cpas_reg(&irq_sbm->sbm_status, "irq_sbm->sbm_status");
+
+		if (irq_sbm->sbm_clear.enable)
+			cam_cpas_util_print_cpas_reg(&irq_sbm->sbm_clear, "irq_sbm->sbm_clear");
+	}
+
+	for (i = 0; i < irq_err_size; i++) {
+		const struct cam_camnoc_irq_err *err = &irq_err[i];
+
+		if (err->enable) {
+			CAM_INFO(CAM_CPAS, "irq_err[%d]: irq_type:%d sbm_port:0x%x",
+				i, err->irq_type, err->sbm_port);
+
+			if (err->err_enable.enable)
+				cam_cpas_util_print_cpas_reg(&err->err_enable, "err_enable");
+
+			if (err->err_status.enable)
+				cam_cpas_util_print_cpas_reg(&err->err_status, "err_status");
+
+			if (err->err_clear.enable)
+				cam_cpas_util_print_cpas_reg(&err->err_clear, "err_clear");
+		}
+	}
+
+	return 0;
+}
+
+static void cam_cpas_util_dump_header(struct cam_cpas *cpas_core)
+{
+	struct cam_camnoc_info  *camnoc_info = NULL;
+
+	if (cpas_core->hw_info && cpas_core->hw_info->hw_info_version == CAM_CPAS_HW_INFO_VER2) {
+		camnoc_info = cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_RT];
+		CAM_INFO(CAM_CPAS, "*************DUMP CAMNOC_RT*****************");
+		camnoc_info = cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_NRT];
+		cam_cpas_util_dump_camnoc_info(camnoc_info);
+		CAM_INFO(CAM_CPAS, "*************DUMP CAMNOC_NRT****************");
+		cam_cpas_util_dump_camnoc_info(camnoc_info);
+	}
+}
+
+static void cam_cpas_util_dump_hw_query(struct cam_hw_info *cpas_hw)
+{
+	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+	struct camera_top_query_info  *cam_top_query =
+		cpas_core->cam_top_query;
+	uint32_t *lut = NULL;
+	int32_t size, index;
+
+	if (cam_top_query) {
+		CAM_DBG(CAM_CPAS, "******************TITAN TOP QUERY******************");
+
+		CAM_DBG(CAM_CPAS, "lut_depth: 0x%x", cam_top_query->lut_depth);
+		CAM_DBG(CAM_CPAS,
+			"core_num: %d core_query_num: %d phy_num: %d tfe_num: %d",
+			cam_top_query->cam_top_lut.core_num_1.bits.CORE_NUM,
+			cam_top_query->cam_top_lut.core_num_1.bits.CORE_QUERY_NUM,
+			cam_top_query->cam_top_lut.core_num_1.bits.PHY_NUM,
+			cam_top_query->cam_top_lut.core_num_1.bits.TFE_NUM);
+
+		CAM_DBG(CAM_CPAS,
+			"ofe_num: %d ipe_num: %d icp_num: %d ife_lite_num: %d csid_num: %d csid_lite_num: %d",
+			cam_top_query->cam_top_lut.core_num_2.bits.OFE_NUM,
+			cam_top_query->cam_top_lut.core_num_2.bits.IPE_NUM,
+			cam_top_query->cam_top_lut.core_num_2.bits.ICP_NUM,
+			cam_top_query->cam_top_lut.core_num_2.bits.IFE_LITE_NUM,
+			cam_top_query->cam_top_lut.core_num_2.bits.CSID_NUM,
+			cam_top_query->cam_top_lut.core_num_2.bits.CSID_LITE_NUM);
+
+		CAM_DBG(CAM_CPAS,
+			"cdm_num: %d tpg_num: %d jpeg_num: %d jpeg_num_enc: %d jpeg_num_dma: %d cci_num: %d",
+			cam_top_query->cam_top_lut.core_num_3.bits.CDM_NUM,
+			cam_top_query->cam_top_lut.core_num_3.bits.TPG_NUM,
+			cam_top_query->cam_top_lut.core_num_3.bits.JPEG_NUM,
+			cam_top_query->cam_top_lut.core_num_3.bits.JPEG_NUM_ENCODER,
+			cam_top_query->cam_top_lut.core_num_3.bits.JPEG_NUM_DMA,
+			cam_top_query->cam_top_lut.core_num_3.bits.CCI_NUM);
+
+		CAM_DBG(CAM_CPAS,
+			"cci_master_num: %d asc_num: %d",
+			cam_top_query->cam_top_lut.core_num_3.bits.CCI_I2C_NUM,
+			cam_top_query->cam_top_lut.core_num_3.bits.ASC_NUM);
+
+		CAM_DBG(CAM_CPAS, "cre_num: %d sqpf_num: %d",
+			cam_top_query->cam_top_lut.core_num_4.bits.CRE_NUM,
+			cam_top_query->cam_top_lut.core_num_4.bits.SQPF_NUM);
+
+		CAM_DBG(CAM_CPAS,
+			"features: nrt_drv: %d rt_drv: %d i3c: %d titan_pwr_rail_mm: %d titan_pwer_rail_cx: %d]",
+			cam_top_query->cam_top_lut.features.bits.NRT_DRV,
+			cam_top_query->cam_top_lut.features.bits.RT_DRV,
+			cam_top_query->cam_top_lut.features.bits.I3C,
+			cam_top_query->cam_top_lut.features.bits.TITAN_POWER_RAIL_MM,
+			cam_top_query->cam_top_lut.features.bits.TITAN_POWER_RAIL_CX);
+
+		CAM_DBG(CAM_CPAS, "titan_split_rail: %d camnoc_split: %d",
+			cam_top_query->cam_top_lut.features.bits.TITAN_SPLIT_RAIL,
+			cam_top_query->cam_top_lut.features.bits.CAMNOC_SPLIT);
+	}
+
+	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]) {
+		size = sizeof(struct camnoc_xrt_query_info) / 4;
+		CAM_DBG(CAM_CPAS, "******************TITAN CAMNOC RT QUERY******************");
+		lut = (uint32_t *)(cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]);
+		for (index = 0; index < size; index++)
+			CAM_DBG(CAM_CPAS, "lut[%d]: 0x%x", index, *(lut + index));
+	}
+
+	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]) {
+		CAM_DBG(CAM_CPAS, "******************TITAN CAMNOC NRT QUERY******************");
+		lut = (uint32_t *)(cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]);
+		for (index = 0; index < size; index++)
+			CAM_DBG(CAM_CPAS, "lut[%d]: 0x%x", index, *(lut + index));
+	}
+}
+
 static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 	uint32_t arg_size)
 {
@@ -2870,6 +3016,18 @@ static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 
 	if (!CAM_CPAS_CLIENT_VALID(client_indx))
 		return -EINVAL;
+
+	if (cpas_core->hw_info &&
+		(cpas_core->hw_info->hw_query_supported.u32All) &&
+		(cpas_core->cpas_query_dump)) {
+		cam_cpas_util_dump_hw_query(cpas_hw);
+		cpas_core->cpas_query_dump = false;
+	}
+
+	if (cpas_core->cpas_header_dump) {
+		cam_cpas_util_dump_header(cpas_core);
+		cpas_core->cpas_header_dump = false;
+	}
 
 	mutex_lock(&cpas_hw->hw_mutex);
 	mutex_lock(&cpas_core->client_mutex[client_indx]);
@@ -3921,7 +4079,8 @@ static void *cam_cpas_user_dump_state_monitor_array_info(
 	*addr++ = monitor->applied_camnoc_clk.hw_client[2].low,
 	*addr++ = monitor->applied_ahb_level;
 	*addr++ = num_valid_camnoc;
-	*addr++ = soc_private->smart_qos_info->num_rt_wr_nius;
+	if (soc_private->enable_smart_qos)
+		*addr++ = soc_private->smart_qos_info->num_rt_wr_nius;
 	*addr++ = num_vcds;
 	*addr++ = cpas_core->num_axi_ports;
 
@@ -3971,14 +4130,17 @@ static void *cam_cpas_user_dump_state_monitor_array_info(
 		}
 	}
 
-	for (i = 0; i < soc_private->smart_qos_info->num_rt_wr_nius; i++) {
-		niu_node = soc_private->smart_qos_info->rt_wr_niu_node[i];
-		dst = (uint8_t *)addr;
-		hdr = (struct cam_common_hw_dump_header *)dst;
-		scnprintf(hdr->tag, CAM_COMMON_HW_DUMP_TAG_MAX_LEN, "%s:", niu_node->node_name);
-		addr = (uint64_t *)(dst + sizeof(struct cam_common_hw_dump_header));
-		*addr++ = monitor->rt_wr_niu_pri_lut_high[i];
-		*addr++ = monitor->rt_wr_niu_pri_lut_low[i];
+	if (soc_private->enable_smart_qos) {
+		for (i = 0; i < soc_private->smart_qos_info->num_rt_wr_nius; i++) {
+			niu_node = soc_private->smart_qos_info->rt_wr_niu_node[i];
+			dst = (uint8_t *)addr;
+			hdr = (struct cam_common_hw_dump_header *)dst;
+			scnprintf(hdr->tag,
+				CAM_COMMON_HW_DUMP_TAG_MAX_LEN, "%s:", niu_node->node_name);
+			addr = (uint64_t *)(dst + sizeof(struct cam_common_hw_dump_header));
+			*addr++ = monitor->rt_wr_niu_pri_lut_high[i];
+			*addr++ = monitor->rt_wr_niu_pri_lut_low[i];
+		}
 	}
 
 	vcd_reg_debug_info = &monitor->vcd_reg_debug_info;
@@ -4071,9 +4233,11 @@ static int cam_cpas_dump_state_monitor_array_info(
 			}
 		}
 
-		for (j = 0; j < soc_private->smart_qos_info->num_rt_wr_nius; j++)
-			min_len += sizeof(struct cam_common_hw_dump_header) +
-				CAM_CPAS_DUMP_NUM_WORDS_RT_WR_NIUS * sizeof(uint64_t);
+		if (soc_private->enable_smart_qos) {
+			for (j = 0; j < soc_private->smart_qos_info->num_rt_wr_nius; j++)
+				min_len += sizeof(struct cam_common_hw_dump_header) +
+					CAM_CPAS_DUMP_NUM_WORDS_RT_WR_NIUS * sizeof(uint64_t);
+		}
 
 		for (j = 0; j < CAM_CPAS_MAX_CESTA_VCD_NUM; j++)
 			min_len += CAM_CPAS_DUMP_NUM_WORDS_VCD_CURR_LVL * sizeof(uint64_t);
@@ -5108,6 +5272,9 @@ static int cam_cpas_util_create_debugfs(struct cam_cpas *cpas_core)
 	debugfs_create_bool("cpas_header_dump", 0644,
 		cpas_core->dentry, &cpas_core->cpas_header_dump);
 
+	debugfs_create_bool("cpas_query_dump", 0644,
+		cpas_core->dentry, &cpas_core->cpas_query_dump);
+
 end:
 	return rc;
 }
@@ -5224,6 +5391,301 @@ end:
 	return rc;
 }
 
+void cam_cpas_cleanup_hw_query_mem(struct cam_cpas *cpas_core)
+{
+	if (cpas_core->cam_top_query) {
+		CAM_MEM_FREE(cpas_core->cam_top_query);
+		cpas_core->cam_top_query = NULL;
+	}
+
+	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]) {
+		CAM_MEM_FREE(cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]);
+		cpas_core->camnoc_query[CAM_CAMNOC_HW_RT] = NULL;
+	}
+
+	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]) {
+		CAM_MEM_FREE(cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]);
+		cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT] = NULL;
+	}
+}
+
+int cam_cpas_util_allocate_hw_query(struct cam_cpas *cpas_core)
+{
+	int rc = 0;
+
+	if (cpas_core->hw_info->hw_query_supported.bits.cam_top) {
+		cpas_core->cam_top_query =
+			CAM_MEM_ZALLOC(sizeof(struct camera_top_query_info), GFP_KERNEL);
+		if (!cpas_core->cam_top_query) {
+			CAM_ERR(CAM_CPAS, "memory alloc failed for cam_top_query!!!..");
+			return -ENOMEM;
+		}
+	}
+
+	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_rt) {
+		cpas_core->camnoc_query[CAM_CAMNOC_HW_RT] =
+			CAM_MEM_ZALLOC(sizeof(struct camnoc_xrt_query_info), GFP_KERNEL);
+		if (!cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]) {
+			CAM_ERR(CAM_CPAS, "memory alloc failed for camnoc_query[rt] !!!..");
+			goto free_query_mem;
+		}
+	}
+
+	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_nrt) {
+		cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT] =
+			CAM_MEM_ZALLOC(sizeof(struct camnoc_xrt_query_info), GFP_KERNEL);
+		if (!cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]) {
+			CAM_ERR(CAM_CPAS, "memory alloc failed for camnoc_query[nrt] !!!..");
+			goto free_query_mem;
+		}
+	}
+
+	return rc;
+
+free_query_mem:
+	cam_cpas_cleanup_hw_query_mem(cpas_core);
+
+	return -ENOMEM;
+}
+
+static void cam_cpas_util_read_camnoc_xrt_query(struct camnoc_xrt_query_info *camnoc_query,
+	void __iomem *base,
+	struct cam_common_lut_info  *lut,
+	struct cam_camnoc_xrt_reg_offset *reg_offset)
+{
+	struct CAMNOC_COMMON_QUERY *camnoc_lut = &camnoc_query->camnoc_lut;
+	uint32_t  num_entries = 3;
+	uint32_t  niu_type, niu_index, lut_addr_offset, num_niu, max_niu_index;
+	int i = 0;
+
+	/* Read niu_type, ubwc_encoder_present, ubwc_decoder_present */
+	cam_common_read_lut_util(lut, base, (uint32_t *)camnoc_lut, num_entries);
+
+	niu_type = camnoc_lut->niu_type;
+
+	/* Compute size of each NIU entries in 4-byte size */
+	num_entries = sizeof(struct CAMNOC_COMMON_NIU) / 4;
+
+	/* Here niu_type holds the indicies of each niu type RD/WR/RDWR
+	 * Its gauranted that we always have continuous NIU's enabled which
+	 * means niu_type: 0x7001 or 0x700F03F, there will not be any case
+	 * of discontinued NIU indices like 0xA001 ==> Here we have WR_NIU_1
+	 * and WR_NIU_3 are enabled instead it should be WR_NIU_0 & WR_NIU 1
+	 */
+	while (niu_type && (i < 3)) {
+		/* Find the NIU index that is SET starting from LSB (0-indexed) */
+		niu_index = __ffs(niu_type);
+
+		/* Calculate max niu_index per NIU Type */
+		max_niu_index = reg_offset->niu_index_range[i].end_index -
+			reg_offset->niu_index_range[i].start_index + 1 + niu_index;
+
+		/* Compute LUT Addr offset in LUT Table */
+		lut_addr_offset = (offsetof(struct CAMNOC_COMMON_QUERY, niu) / 4) +
+			(num_entries * niu_index);
+
+		/* Compute Number of NIU's */
+		num_niu = hweight_long(niu_type & ((1U << max_niu_index) - 1));
+
+		/* Start configuring LUT Address offset */
+		cam_io_w_mb(lut_addr_offset, base + lut->dmi_cfg);
+
+		/* Start reading from Query indices for given niu_index */
+		cam_common_read_lut_util(lut, base, (uint32_t *)(camnoc_lut + lut_addr_offset),
+			(num_entries * num_niu));
+
+		/* Clear current set bit (NIU Index) & move to the next index in niu_type */
+		niu_type &= ~(1U << (niu_index + num_niu));
+
+		/* Move to next NIU Type: RD --> WR --> RDWR */
+		i++;
+	}
+}
+
+static void cam_cpas_util_read_dma_data(struct cam_cpas *cpas_core,
+	void __iomem *base,
+	enum cam_cpas_hw_query_type query_type)
+{
+	uint32_t query_version_offset, query_lut_depth_offset;
+	struct cam_common_lut_info  lut = {0};
+	struct cam_camnoc_xrt_reg_offset *reg_offset = NULL;
+	struct cam_camnoc_info *camnoc_info;
+	int camnoc_type, num_entries, lut_depth;
+	uint32_t  *query_info = NULL;
+	uint32_t  query_size = 0;
+	struct camnoc_xrt_query_info *camnoc_query = NULL;
+	struct cam_cpas_info *cpas_info = NULL;
+
+	switch (query_type) {
+	case CPAS_TOP_QUERY:
+		query_info      = (uint32_t *)&cpas_core->cam_top_query->cam_top_lut;
+		query_size      = (sizeof(struct CAMERA_TOP_QUERY)/4);
+
+		cpas_info              = cpas_core->hw_info->cpas_info;
+		lut.type               = cpas_info->cpastop_query.lut_sel_value;
+		lut.dmi_cfg            = cpas_info->cpastop_query.lut_addr;
+		lut.dmi_data           = cpas_info->cpastop_query.lut_data;
+		lut.dmi_lut_cfg        = cpas_info->cpastop_query.lut_sel;
+		query_version_offset   = cpas_info->cpastop_query.query_version;
+		query_lut_depth_offset = cpas_info->cpastop_query.query_lut_depth;
+
+		/* Read Query Version */
+		cpas_core->cam_top_query->version =
+			cam_io_r_mb(base + query_version_offset);
+		/* Read LUT Depth (No. of Words in DMI) */
+		cpas_core->cam_top_query->lut_depth =
+			cam_io_r_mb(base + query_lut_depth_offset);
+		lut_depth = cpas_core->cam_top_query->lut_depth;
+
+		break;
+
+	case CPAS_CAMNOC_RT_QUERY:
+		camnoc_type     = CAM_CAMNOC_HW_RT;
+		query_info      = (uint32_t *)&cpas_core->camnoc_query[camnoc_type]->camnoc_lut;
+		query_size      = (sizeof(struct CAMNOC_COMMON_QUERY)/4);
+
+		camnoc_query           = cpas_core->camnoc_query[camnoc_type];
+		camnoc_info            = cpas_core->hw_info->camnoc_info[camnoc_type];
+		reg_offset             = camnoc_info->reg_offset;
+		lut.type               = reg_offset->camnoc_rt_query.lut_sel_value;
+		lut.dmi_cfg            = reg_offset->camnoc_rt_query.lut_addr;
+		lut.dmi_data           = reg_offset->camnoc_rt_query.lut_data;
+		lut.dmi_lut_cfg        = reg_offset->camnoc_rt_query.lut_sel;
+		query_version_offset   = reg_offset->camnoc_rt_query.query_version;
+		query_lut_depth_offset = reg_offset->camnoc_rt_query.query_lut_depth;
+
+		/* Read Query Version */
+		cpas_core->camnoc_query[camnoc_type]->version =
+			cam_io_r_mb(base + query_version_offset);
+		/* Read LUT Depth (No. of Words in DMI) */
+		cpas_core->camnoc_query[camnoc_type]->lut_depth =
+			cam_io_r_mb(base + query_lut_depth_offset);
+		lut_depth = cpas_core->camnoc_query[camnoc_type]->lut_depth;
+
+		break;
+
+	case CPAS_CAMNOC_NRT_QUERY:
+		camnoc_type     = CAM_CAMNOC_HW_NRT;
+		query_info      = (uint32_t *)&cpas_core->camnoc_query[camnoc_type]->camnoc_lut;
+		query_size      = (sizeof(struct CAMNOC_COMMON_QUERY)/4);
+
+		camnoc_query           = cpas_core->camnoc_query[camnoc_type];
+		camnoc_info            = cpas_core->hw_info->camnoc_info[camnoc_type];
+		reg_offset             = camnoc_info->reg_offset;
+		lut.type               = reg_offset->camnoc_nrt_query.lut_sel_value;
+		lut.dmi_cfg            = reg_offset->camnoc_nrt_query.lut_addr;
+		lut.dmi_data           = reg_offset->camnoc_nrt_query.lut_data;
+		lut.dmi_lut_cfg        = reg_offset->camnoc_nrt_query.lut_sel;
+		query_version_offset   = reg_offset->camnoc_nrt_query.query_version;
+		query_lut_depth_offset = reg_offset->camnoc_nrt_query.query_lut_depth;
+
+		/* Read Query Version */
+		cpas_core->camnoc_query[camnoc_type]->version =
+			cam_io_r_mb(base + query_version_offset);
+		/* Read LUT Depth (No. of Words in DMI) */
+		cpas_core->camnoc_query[camnoc_type]->lut_depth =
+			cam_io_r_mb(base + query_lut_depth_offset);
+		lut_depth = cpas_core->camnoc_query[camnoc_type]->lut_depth;
+
+		break;
+
+	default:
+		CAM_ERR(CAM_CPAS, "Invalid Query Type: %d", query_type);
+		return;
+	}
+
+	/* Write Bank_Sel and LUT_Sel to DMI config register */
+	cam_io_w_mb(0, base + lut.dmi_cfg);
+	cam_io_w_mb(lut.type, base + lut.dmi_lut_cfg);
+
+	/* Compare lut_depth value with query structure size to avoid overflow */
+	if (lut_depth < query_size)
+		num_entries = lut_depth;
+	else
+		num_entries = query_size;
+
+	if (query_type == CPAS_TOP_QUERY)
+		/* Start reading from CPASTOP Query LUT Address */
+		cam_common_read_lut_util(&lut, base, query_info, num_entries);
+	else
+		cam_cpas_util_read_camnoc_xrt_query(camnoc_query, base, &lut, reg_offset);
+}
+
+static int cam_cpas_util_read_hw_query(struct cam_hw_info *cpas_hw)
+{
+	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+	struct cam_hw_soc_info *soc_info = NULL;
+	int32_t reg_indx;
+
+	if (!cpas_core) {
+		CAM_ERR(CAM_CPAS, "Invalid cpas_core: %p", cpas_core);
+		return -EINVAL;
+	}
+
+	soc_info = &cpas_hw->soc_info;
+
+	if (cpas_core->cam_top_query) {
+		reg_indx = cpas_core->regbase_index[CAM_CPAS_REG_CPASTOP];
+		cam_cpas_util_read_dma_data(
+			cpas_core, soc_info->reg_map[reg_indx].mem_base, CPAS_TOP_QUERY);
+	}
+
+	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]) {
+		reg_indx = cpas_core->regbase_index[CAM_CPAS_REG_CAMNOC_RT];
+		cam_cpas_util_read_dma_data(
+			cpas_core, soc_info->reg_map[reg_indx].mem_base, CPAS_CAMNOC_RT_QUERY);
+	}
+
+	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]) {
+		reg_indx = cpas_core->regbase_index[CAM_CPAS_REG_CAMNOC_NRT];
+		cam_cpas_util_read_dma_data(
+			cpas_core, soc_info->reg_map[reg_indx].mem_base, CPAS_CAMNOC_NRT_QUERY);
+	}
+
+	return 0;
+}
+
+static void cam_cpas_util_update_camnoc_query_info(struct cam_cpas *cpas_core)
+{
+	struct cam_camnoc_info  *camnoc_info = NULL;
+	struct camnoc_xrt_query_info   *camnoc_query = NULL;
+
+	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_rt) {
+		camnoc_query = cpas_core->camnoc_query[CAM_CAMNOC_HW_RT];
+		camnoc_info = cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_RT];
+
+		camnoc_info->niu_present_mask = camnoc_query->camnoc_lut.niu_type;
+		camnoc_info->ubwc_enc_mask = camnoc_query->camnoc_lut.ubwc_encoder_present;
+		camnoc_info->ubwc_dec_mask = camnoc_query->camnoc_lut.ubwc_decoder_present;
+	}
+
+	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_nrt) {
+		camnoc_query = cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT];
+		camnoc_info = cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_NRT];
+
+		camnoc_info->niu_present_mask = camnoc_query->camnoc_lut.niu_type;
+		camnoc_info->ubwc_enc_mask = camnoc_query->camnoc_lut.ubwc_encoder_present;
+		camnoc_info->ubwc_dec_mask = camnoc_query->camnoc_lut.ubwc_decoder_present;
+	}
+}
+
+static void cam_cpas_util_populate_sbm_irq(struct cam_cpas *cpas_core)
+{
+	struct cam_camnoc_info  *camnoc_info = NULL;
+
+	if (cpas_core->hw_info && cpas_core->hw_info->hw_info_version == CAM_CPAS_HW_INFO_VER2) {
+		camnoc_info =
+			cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_RT];
+		if (camnoc_info->enable_sbm_irq_flag)
+			camnoc_info->enable_sbm_irq_flag(camnoc_info);
+
+		camnoc_info =
+			cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_NRT];
+		if (camnoc_info->enable_sbm_irq_flag)
+			camnoc_info->enable_sbm_irq_flag(camnoc_info);
+	}
+}
+
 int cam_cpas_hw_probe(struct platform_device *pdev,
 	struct cam_hw_intf **hw_intf)
 {
@@ -5268,6 +5730,7 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_core->full_state_dump = false;
 	cpas_core->smart_qos_dump = false;
 	cpas_core->cpas_header_dump = false;
+	cpas_core->cpas_query_dump = false;
 	cpas_core->force_core_secure = false;
 
 	atomic64_set(&cpas_core->monitor_head, -1);
@@ -5385,6 +5848,24 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 		}
 	}
 
+	if (cpas_core->hw_info && cpas_core->hw_info->hw_query_supported.u32All) {
+		rc = cam_cpas_util_allocate_hw_query(cpas_core);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Unable to alloc mem for hw_query: %d", rc);
+			goto disable_soc_res;
+		}
+
+		if (!cam_vmrm_no_register_read_on_bind()) {
+			rc = cam_cpas_util_read_hw_query(cpas_hw);
+			if (rc)
+				CAM_ERR(CAM_CPAS, "Read hw_query Failed(non-fatal): %d", rc);
+		}
+
+		cam_cpas_util_update_camnoc_query_info(cpas_core);
+	}
+
+	cam_cpas_util_populate_sbm_irq(cpas_core);
+
 	if (internal_ops->get_hw_info) {
 		rc = internal_ops->get_hw_info(cpas_hw, &cpas_core->hw_caps);
 		if (rc) {
@@ -5459,6 +5940,7 @@ release_workq:
 	destroy_workqueue(cpas_core->work_queue);
 release_mem:
 	mutex_destroy(&cpas_hw->hw_mutex);
+	cam_cpas_cleanup_hw_query_mem(cpas_core);
 	CAM_MEM_FREE(cpas_core);
 	CAM_MEM_FREE(cpas_hw);
 	CAM_MEM_FREE(cpas_hw_intf);
@@ -5495,6 +5977,7 @@ int cam_cpas_hw_remove(struct cam_hw_intf *cpas_hw_intf)
 	flush_workqueue(cpas_core->work_queue);
 	destroy_workqueue(cpas_core->work_queue);
 	mutex_destroy(&cpas_hw->hw_mutex);
+	cam_cpas_cleanup_hw_query_mem(cpas_core);
 	CAM_MEM_FREE(cpas_core);
 	CAM_MEM_FREE(cpas_hw);
 	CAM_MEM_FREE(cpas_hw_intf);
