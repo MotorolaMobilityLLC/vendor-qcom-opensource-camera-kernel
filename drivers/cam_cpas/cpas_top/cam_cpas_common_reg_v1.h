@@ -600,8 +600,8 @@ static struct cam_camnoc_addr_trans_client_info
 static struct cam_cpas_cesta_vcd_reg_info cam_cpas_common_cesta_reg_info = {
 	.vcd_currol = {
 		.reg_offset = 0x266C,  /* TITAN_CRMC: TITAN_VCDm_CURR_PERF_OL */
-		.vcd_base_inc = 0x210, /* TITAN_CRMC: */
-		.num_vcds = 8,
+		.vcd_base_inc = 0x198, /* TITAN_CRMC: */
+		.num_vcds = 9,
 	},
 };
 

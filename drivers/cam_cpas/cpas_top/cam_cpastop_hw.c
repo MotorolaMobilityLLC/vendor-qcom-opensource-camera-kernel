@@ -1008,7 +1008,7 @@ static int cam_cpastop_reset_irq(uint32_t irq_status,
 	}
 #endif
 
-	if (!curr_camnoc_info->irq_sbm->sbm_enable.enable)
+	if (!curr_camnoc_info->irq_sbm || !curr_camnoc_info->irq_sbm->sbm_enable.enable)
 		return 0;
 
 	cam_cpas_util_reg_update(cpas_hw, curr_camnoc_info->reg_base,
