@@ -239,11 +239,12 @@ int cam_vfe_top_clock_update(struct cam_vfe_top_priv_common *top_common,
 
 static struct cam_axi_vote *cam_vfe_top_delay_bw_reduction(
 	struct cam_vfe_top_priv_common *top_common,
-	uint64_t *to_be_applied_camnoc_bw, uint64_t *to_be_applied_mnoc_bw)
+	uint64_t *to_be_applied_camnoc_bw, uint64_t *to_be_applied_mnoc_bw,
+	bool *bw_vote_changed)
 {
-	uint32_t i, j;
-	int camnoc_vote_idx = -1, mnoc_vote_idx = -1;
-	uint64_t max_camnoc_bw = 0, max_mnoc_bw = 0;
+	uint32_t i, j, idx;
+	int mnoc_vote_idx = -1;
+	uint64_t max_mnoc_bw = 0;
 
 	/*
 	 * Index x may have camnoc=100, mnoc=50; index y may have camnoc=80,
@@ -251,10 +252,6 @@ static struct cam_axi_vote *cam_vfe_top_delay_bw_reduction(
 	 * we need to pick camnoc votes from index x, mnoc votes from index y.
 	 */
 	for (i = 0; i < CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ; i++) {
-		if (top_common->last_total_camnoc_bw_vote[i] >= max_camnoc_bw) {
-			camnoc_vote_idx = i;
-			max_camnoc_bw = top_common->last_total_camnoc_bw_vote[i];
-		}
 
 		if (top_common->last_total_mnoc_bw_vote[i] >= max_mnoc_bw) {
 			mnoc_vote_idx = i;
@@ -262,61 +259,74 @@ static struct cam_axi_vote *cam_vfe_top_delay_bw_reduction(
 		}
 	}
 
-	CAM_DBG(CAM_PERF|CAM_ISP,
-		"ife[%d] : camnoc_vote_idx=%d, mnoc_vote_idx=%d",
-		top_common->hw_idx, camnoc_vote_idx, mnoc_vote_idx);
-
-	if (camnoc_vote_idx == mnoc_vote_idx) {
-		*to_be_applied_camnoc_bw = max_camnoc_bw;
-		*to_be_applied_mnoc_bw = max_mnoc_bw;
-
-		return &top_common->last_bw_vote[mnoc_vote_idx];
-	}
+	CAM_DBG(CAM_PERF|CAM_ISP, "ife[%d] : mnoc_vote_idx=%d",
+		top_common->hw_idx,  mnoc_vote_idx);
 
 	memset(&top_common->final_apply_bw_vote, 0, sizeof(struct cam_axi_vote));
 	memcpy(&top_common->final_apply_bw_vote,
 		&top_common->last_bw_vote[mnoc_vote_idx], sizeof(struct cam_axi_vote));
-	for (i = 0; i < top_common->last_bw_vote[mnoc_vote_idx].num_paths; i++)
-		top_common->final_apply_bw_vote.axi_path[i].camnoc_bw = 0;
 
 	/*
 	 * Iterate through max camnoc vote idx, overwrite camnoc value if path
 	 * already exists, otherwise add a new path entry and set mnoc to 0
 	 */
-	for (i = 0; i < top_common->last_bw_vote[camnoc_vote_idx].num_paths; i++) {
-		for (j = 0; j < top_common->final_apply_bw_vote.num_paths; j++) {
-			if (top_common->last_bw_vote[camnoc_vote_idx].axi_path[i].path_data_type ==
-				top_common->final_apply_bw_vote.axi_path[j].path_data_type) {
-				break;
+	for (idx = 0; idx < CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ; idx++) {
+		for (i = 0; i < top_common->last_bw_vote[idx].num_paths; i++) {
+			for (j = 0; j < top_common->final_apply_bw_vote.num_paths; j++) {
+				if (top_common->final_apply_bw_vote.axi_path[j].path_data_type ==
+					top_common->last_bw_vote[idx].axi_path[i].path_data_type) {
+					break;
+				}
 			}
-		}
 
-		if (j < top_common->final_apply_bw_vote.num_paths) {
-			top_common->final_apply_bw_vote.axi_path[j].camnoc_bw =
-				top_common->last_bw_vote[camnoc_vote_idx].axi_path[i].camnoc_bw;
-		} else if (top_common->final_apply_bw_vote.num_paths <
-			CAM_CPAS_MAX_PATHS_PER_CLIENT) {
-			memcpy(&top_common->final_apply_bw_vote.axi_path[
-				top_common->final_apply_bw_vote.num_paths],
-				&top_common->last_bw_vote[camnoc_vote_idx].axi_path[i],
-				sizeof(struct cam_cpas_axi_per_path_bw_vote));
+			if (j < top_common->final_apply_bw_vote.num_paths) {
+				if (top_common->final_apply_bw_vote.axi_path[j].camnoc_bw <
+					top_common->last_bw_vote[idx].axi_path[i].camnoc_bw) {
+					top_common->final_apply_bw_vote.axi_path[j].camnoc_bw =
+						top_common->last_bw_vote[idx].axi_path[i].camnoc_bw;
+					*bw_vote_changed = true;
+				}
+			} else if (top_common->final_apply_bw_vote.num_paths <
+				CAM_CPAS_MAX_PATHS_PER_CLIENT) {
+				memcpy(&top_common->final_apply_bw_vote.axi_path[
+					top_common->final_apply_bw_vote.num_paths],
+					&top_common->last_bw_vote[idx].axi_path[i],
+					sizeof(struct cam_cpas_axi_per_path_bw_vote));
 
-			top_common->final_apply_bw_vote.axi_path[
-				top_common->final_apply_bw_vote.num_paths].mnoc_ab_bw = 0;
-			top_common->final_apply_bw_vote.axi_path[
-				top_common->final_apply_bw_vote.num_paths].mnoc_ib_bw = 0;
-			top_common->final_apply_bw_vote.num_paths++;
-		} else {
-			CAM_WARN(CAM_PERF, "Too many voted path:%d mnoc path:%d camnoc path:%d",
-				top_common->final_apply_bw_vote.num_paths,
-				top_common->last_bw_vote[mnoc_vote_idx].num_paths,
-				top_common->last_bw_vote[camnoc_vote_idx].num_paths);
+				top_common->final_apply_bw_vote.axi_path[
+					top_common->final_apply_bw_vote.num_paths].mnoc_ab_bw = 0;
+				top_common->final_apply_bw_vote.axi_path[
+					top_common->final_apply_bw_vote.num_paths].mnoc_ib_bw = 0;
+				top_common->final_apply_bw_vote.num_paths++;
+				*bw_vote_changed = true;
+			} else {
+				CAM_WARN(CAM_PERF, "Too many voted path:%d path:%d",
+					top_common->final_apply_bw_vote.num_paths,
+					top_common->last_bw_vote[idx].num_paths);
+			}
 		}
 	}
 
-	*to_be_applied_camnoc_bw = max_camnoc_bw;
-	*to_be_applied_mnoc_bw = max_mnoc_bw;
+	*to_be_applied_camnoc_bw = 0;
+	for (i = 0; i < top_common->final_apply_bw_vote.num_paths; i++) {
+		CAM_DBG(CAM_PERF|CAM_ISP,
+			"ife[%d] : New Final To be applied BW Vote : counter[%d] [%s][%s][%s] [%llu %llu %llu]",
+			top_common->hw_idx,
+			top_common->last_bw_counter,
+			cam_cpas_axi_util_path_type_to_string(
+			top_common->final_apply_bw_vote.axi_path[i].path_data_type),
+			cam_cpas_axi_util_trans_type_to_string(
+			top_common->final_apply_bw_vote.axi_path[i].transac_type),
+			cam_cpas_axi_util_drv_vote_lvl_to_string(
+			top_common->final_apply_bw_vote.axi_path[i].vote_level),
+			top_common->final_apply_bw_vote.axi_path[i].camnoc_bw,
+			top_common->final_apply_bw_vote.axi_path[i].mnoc_ab_bw,
+			top_common->final_apply_bw_vote.axi_path[i].mnoc_ib_bw);
 
+		*to_be_applied_camnoc_bw += top_common->final_apply_bw_vote.axi_path[i].camnoc_bw;
+	}
+
+	*to_be_applied_mnoc_bw = max_mnoc_bw;
 	return &top_common->final_apply_bw_vote;
 }
 
@@ -330,6 +340,7 @@ static int cam_vfe_top_calc_axi_bw_vote(
 	uint32_t num_paths = 0;
 	bool bw_unchanged = true;
 	struct cam_axi_vote *final_bw_vote = NULL;
+	bool bw_vote_changed = false;
 
 	if (top_common->num_mux > CAM_VFE_TOP_MUX_MAX) {
 		CAM_ERR(CAM_PERF,
@@ -434,7 +445,7 @@ static int cam_vfe_top_calc_axi_bw_vote(
 		 * that we want to vote to CPAS now.
 		 */
 		final_bw_vote = cam_vfe_top_delay_bw_reduction(top_common,
-			total_camnoc_bw_new_vote, total_mnoc_bw_new_vote);
+			total_camnoc_bw_new_vote, total_mnoc_bw_new_vote, &bw_vote_changed);
 		if ((*total_camnoc_bw_new_vote == 0) && (*total_mnoc_bw_new_vote == 0))
 			CAM_WARN(CAM_PERF, "to_be_applied_axi_vote is 0, req_id:%llu", request_id);
 	}
@@ -455,9 +466,10 @@ static int cam_vfe_top_calc_axi_bw_vote(
 	}
 
 	if ((*total_camnoc_bw_new_vote == top_common->total_camnoc_bw_applied) &&
-		(*total_mnoc_bw_new_vote == top_common->total_mnoc_bw_applied)) {
-		CAM_DBG(CAM_PERF|CAM_ISP, "VFE:%d Final BW Unchanged after delay",
-			top_common->hw_idx);
+		(*total_mnoc_bw_new_vote == top_common->total_mnoc_bw_applied) &&
+		!bw_vote_changed) {
+		CAM_DBG(CAM_PERF|CAM_ISP, "VFE:%d Final BW Unchanged after delay bw_vote_changed:%d",
+			top_common->hw_idx, bw_vote_changed);
 		top_common->bw_state = CAM_CLK_BW_STATE_UNCHANGED;
 		*to_be_applied_axi_vote = NULL;
 		goto end;
