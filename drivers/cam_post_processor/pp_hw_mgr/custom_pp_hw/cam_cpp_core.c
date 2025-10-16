@@ -1,0 +1,525 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ */
+
+#include <linux/irqreturn.h>
+
+#include "cam_cpp_core.h"
+#include "cam_cpp_soc.h"
+#include "cam_cdm_util.h"
+#include "cam_hw.h"
+#include "cam_debug_util.h"
+#include "cam_pp_hw_mgr_intf.h"
+#include "cam_mem_mgr_api.h"
+#include "cam_cpas_api.h"
+
+static int __cam_cpp_hw_vote_update(
+	struct cam_cpp_hw_core_info *core_info,
+	struct cam_pp_cpas_vote *cpas_vote)
+{
+	int rc;
+	struct cam_hw_soc_info *soc_info =
+		core_info->soc_info;
+	struct cam_cpp_soc_private *soc_priv =
+		soc_info->soc_private;
+
+	if (likely(cpas_vote->ahb_vote_valid))  {
+		rc = cam_cpas_update_ahb_vote(soc_priv->cpas_handle,
+			&cpas_vote->ahb_vote);
+		if (rc)
+			CAM_ERR(CAM_PERF, "AHB vote failed rc: %d", rc);
+	}
+
+	if (likely(cpas_vote->axi_vote_valid))  {
+		rc = cam_cpas_update_axi_vote(soc_priv->cpas_handle,
+			&cpas_vote->axi_vote);
+		if (rc)
+			CAM_ERR(CAM_PERF, "AXI vote failed rc: %d", rc);
+	}
+
+	return rc;
+}
+
+static int __cam_cpp_deinit_hw_util(
+	struct cam_cpp_hw_core_info *core_info)
+{
+	int rc;
+	struct cam_hw_soc_info *soc_info = core_info->soc_info;
+	struct cam_cpp_soc_private *soc_priv = soc_info->soc_private;
+
+	if ((!soc_info) || (!soc_priv)) {
+		CAM_ERR(CAM_PP, "Invalid args soc_info: %pK soc_priv: %pK",
+			soc_info, soc_priv);
+		return -EINVAL;
+	}
+
+	rc = cam_cpp_disable_soc_resources(soc_info, core_info->clk_en);
+	if (rc)
+		CAM_ERR(CAM_PP, "Failed to disable soc platform rc: %d", rc);
+
+	if (core_info->cpas_start) {
+		rc = cam_cpas_stop(soc_priv->cpas_handle);
+		if (!rc)
+			core_info->cpas_start = false;
+	}
+	core_info->clk_en = false;
+	return rc;
+}
+
+
+static int __cam_cpp_init_hw_util(
+	struct cam_cpp_hw_core_info *core_info)
+{
+	int rc;
+	struct cam_hw_soc_info *soc_info = core_info->soc_info;
+	struct cam_cpp_soc_private *soc_priv  = soc_info->soc_private;
+	struct cam_ahb_vote ahb_vote;
+	struct cam_axi_vote axi_vote;
+
+	if ((!soc_info) || (!soc_priv)) {
+		CAM_ERR(CAM_PP, "Invalid args soc_info: %pK soc_priv: %pK",
+			soc_info, soc_priv);
+		return -EINVAL;
+	}
+
+	ahb_vote.type = CAM_VOTE_ABSOLUTE;
+	ahb_vote.vote.level = CAM_LOWSVS_D1_VOTE;
+	axi_vote.num_paths = 1;
+	axi_vote.axi_path[0].path_data_type = CAM_AXI_PATH_DATA_ALL;
+	axi_vote.axi_path[0].transac_type = CAM_AXI_TRANSACTION_WRITE;
+	axi_vote.axi_path[0].camnoc_bw = CAM_CPAS_DEFAULT_AXI_BW;
+	axi_vote.axi_path[0].mnoc_ab_bw = CAM_CPAS_DEFAULT_AXI_BW;
+	axi_vote.axi_path[0].mnoc_ib_bw = CAM_CPAS_DEFAULT_AXI_BW;
+
+	rc = cam_cpas_start(soc_priv->cpas_handle, &ahb_vote, &axi_vote);
+	if (rc) {
+		CAM_ERR(CAM_PP, "CPAS start failed with rc: %d", rc);
+		return rc;
+	}
+
+	core_info->cpas_start = true;
+	rc = cam_cpp_enable_soc_resources(soc_info);
+	if (rc)
+		goto cpas_stop;
+
+	core_info->clk_en = true;
+	return rc;
+
+cpas_stop:
+	cam_cpas_stop(soc_priv->cpas_handle);
+	return rc;
+}
+
+
+irqreturn_t cam_cpp_isr(int irq_num, void *data)
+{
+	int need_bh = 0;
+	struct cam_hw_info *cpp_hw;
+	struct cam_cpp_top *cpp_top;
+	struct cam_cpp_hw_core_info *core_info;
+	struct cam_pp_irq_th_data cpp_irq_data = {0};
+
+	if (!data)
+		return IRQ_NONE;
+
+	cpp_hw = (struct cam_hw_info *)data;
+	core_info = (struct cam_cpp_hw_core_info *)cpp_hw->core_info;
+	cpp_top = core_info->cpp_top;
+
+	/* Read top status */
+	if (likely(cpp_top->cam_cpp_top_irq_th))
+		need_bh = cpp_top->cam_cpp_top_irq_th(cpp_top->top_data, &cpp_irq_data);
+
+	/* Read rd status */
+
+	/* Read wr status */
+
+	/* Handle test interrupt for top */
+	if (core_info->irq_test_en) {
+		CAM_INFO(CAM_PP, "CPP Test IRQ validated");
+		core_info->irq_test_en = false;
+		complete(&cpp_hw->hw_complete);
+		return IRQ_HANDLED;
+	}
+
+	spin_lock(&cpp_hw->hw_lock);
+	if ((need_bh || cpp_irq_data.is_err) && core_info->irq_cb_args.hw_mgr_th)
+		core_info->irq_cb_args.hw_mgr_th(core_info->irq_cb_args.priv,
+			&cpp_irq_data);
+	spin_unlock(&cpp_hw->hw_lock);
+
+	return IRQ_HANDLED;
+}
+
+int cam_cpp_core_init(struct cam_cpp_hw_core_info *core_info,
+	struct cam_hw_soc_info *soc_info, struct cam_hw_intf *hw_intf,
+	struct cam_cpp_hw_info *hw_info)
+{
+	int rc;
+	struct cam_cpp_top_dependent_th dependent_th = {0};
+
+	core_info->soc_info = soc_info;
+
+	/* Power on the core */
+	__cam_cpp_init_hw_util(core_info);
+
+	/* Common Bus Rd init */
+
+	/* Common Bus Wr init */
+
+	/* Submodule init */
+	rc =  cam_cpp_module_init(soc_info, hw_intf, NULL, &core_info->cpp_mod);
+	if (rc)
+		goto mod_init_failed;
+
+	/* Initialized with common bus output settings after core setup */
+	dependent_th.wr_th = NULL;
+	dependent_th.wr_priv = NULL;
+	dependent_th.rd_th = NULL;
+	dependent_th.rd_priv = NULL;
+
+	dependent_th.mod_th = core_info->cpp_mod->mod_th;
+	dependent_th.mod_priv = &core_info->cpp_mod->module_data;
+
+	rc = cam_cpp_top_init(soc_info, hw_intf, &dependent_th, hw_info->top_hw_info,
+		&core_info->cpp_top);
+	if (rc)
+		goto top_init_failed;
+
+	/* Power off the core */
+	__cam_cpp_deinit_hw_util(core_info);
+	return rc;
+
+top_init_failed:
+	cam_cpp_module_deinit(&core_info->cpp_mod);
+	core_info->cpp_top = NULL;
+mod_init_failed:
+	/* common bus deinit */
+	core_info->bus_wr = NULL;
+	core_info->bus_rd = NULL;
+	__cam_cpp_deinit_hw_util(core_info);
+	return rc;
+}
+
+int cam_cpp_core_deinit(struct cam_cpp_hw_core_info *core_info)
+{
+	/* Common bus deinit */
+	cam_cpp_top_deinit(&core_info->cpp_top);
+	return 0;
+}
+
+int cam_cpp_get_hw_caps(void *hw_priv,
+	void *get_hw_cap_args, uint32_t arg_size)
+{
+	return 0;
+}
+
+int cam_cpp_init_hw(void *hw_priv,
+	void *init_hw_args, uint32_t arg_size)
+{
+	int rc = 0;
+	struct cam_hw_info *cpp_dev = hw_priv;
+	struct cam_cpp_hw_core_info *core_info;
+	struct cam_hw_soc_info *soc_info;
+	struct cam_cpp_soc_private *soc_priv;
+	struct cam_cpp_top *cpp_top;
+
+	if (!hw_priv) {
+		CAM_ERR(CAM_PP, "Invalid hw priv %pK", hw_priv);
+		return -EINVAL;
+	}
+
+	core_info = (struct cam_cpp_hw_core_info *)cpp_dev->core_info;
+	soc_info = core_info->soc_info;
+	soc_priv = soc_info->soc_private;
+	cpp_top = core_info->cpp_top;
+
+	rc = __cam_cpp_init_hw_util(core_info);
+	if (rc)
+		return rc;
+
+	if (cpp_top->hw_ops.init) {
+		rc = cpp_top->hw_ops.init(cpp_top->top_data, NULL, 0x0);
+		if (rc)
+			goto disable_soc;
+	}
+
+	return rc;
+
+disable_soc:
+	__cam_cpp_deinit_hw_util(core_info);
+	return rc;
+}
+
+int cam_cpp_deinit_hw(void *hw_priv,
+	void *deinit_hw_args, uint32_t arg_size)
+{
+	struct cam_hw_info *cpp_dev = hw_priv;
+	struct cam_cpp_top *cpp_top;
+	struct cam_cpp_hw_core_info *core_info = NULL;
+
+	if (!hw_priv) {
+		CAM_ERR(CAM_PP, "Invalid hw priv %pK", hw_priv);
+		return -EINVAL;
+	}
+
+	core_info = (struct cam_cpp_hw_core_info *)cpp_dev->core_info;
+	cpp_top = core_info->cpp_top;
+
+	if (cpp_top->hw_ops.deinit)
+		cpp_top->hw_ops.deinit(cpp_top->top_data, NULL, 0x0);
+
+	return __cam_cpp_deinit_hw_util(core_info);
+}
+
+int cam_cpp_reset(void *hw_priv,
+	void *reset_core_args, uint32_t arg_size)
+{
+	int rc = -EOPNOTSUPP;
+	struct cam_hw_info *cpp_dev = hw_priv;
+	struct cam_cpp_hw_core_info *core_info;
+	struct cam_cpp_top *cpp_top;
+
+	if (!hw_priv) {
+		CAM_ERR(CAM_PP, "Invalid hw priv %pK", hw_priv);
+		return -EINVAL;
+	}
+
+	core_info = (struct cam_cpp_hw_core_info *)cpp_dev->core_info;
+	cpp_top = core_info->cpp_top;
+
+	if (likely(cpp_top->hw_ops.reset))
+		rc = cpp_top->hw_ops.reset(cpp_top->top_data, NULL, 0x0);
+
+	return rc;
+}
+
+int cam_cpp_reserve(void *device_priv,
+	void *reserve_args, uint32_t arg_size)
+{
+	return -EOPNOTSUPP;
+}
+
+int cam_cpp_release(void *device_priv,
+	void *reserve_args, uint32_t arg_size)
+{
+	return -EOPNOTSUPP;
+}
+int cam_cpp_start(void *device_priv,
+	void *start_args, uint32_t arg_size)
+{
+	return -EOPNOTSUPP;
+}
+
+int cam_cpp_stop(void *device_priv,
+	void *stop_args, uint32_t arg_size)
+{
+	return -EOPNOTSUPP;
+}
+
+int cam_cpp_process_cmd(void *dev_priv, uint32_t cmd_type,
+	void *cmd_args, uint32_t cmd_arg_size)
+{
+	int rc = 0;
+	struct cam_hw_info *cpp_dev = dev_priv;
+	struct cam_hw_soc_info *soc_info = NULL;
+	struct cam_cpp_hw_core_info *core_info = NULL;
+
+	if (!dev_priv || !cmd_args) {
+		CAM_ERR(CAM_PP, "Invalid dev_args: %pK cmd_args: %pK for cmd: %u",
+			dev_priv, cmd_args, cmd_type);
+		return -EINVAL;
+	}
+
+	soc_info = &cpp_dev->soc_info;
+	core_info = (struct cam_cpp_hw_core_info *)cpp_dev->core_info;
+	if ((!soc_info) || (!core_info)) {
+		CAM_ERR(CAM_PP, "Invalid args soc_info: %pK core_info: %pK",
+			soc_info, core_info);
+		return -EINVAL;
+	}
+
+	switch (cmd_type) {
+	case CAM_PP_HW_SET_IRQ_CB: {
+		struct cam_pp_set_irq_cb_args *irq_cb_args =
+			(struct cam_pp_set_irq_cb_args *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_set_irq_cb_args)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		spin_lock(&cpp_dev->hw_lock);
+		core_info->irq_cb_args.hw_mgr_th = irq_cb_args->hw_mgr_th;
+		core_info->irq_cb_args.priv = irq_cb_args->priv;
+		spin_unlock(&cpp_dev->hw_lock);
+	}
+		break;
+	case CAM_PP_HW_PROCESS_IRQ_BH: {
+		struct cam_cpp_top *cpp_top = core_info->cpp_top;
+		struct cam_pp_irq_th_data *th_data =
+			(struct cam_pp_irq_th_data *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_irq_th_data)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		if (likely(cpp_top->hw_ops.process_cmd))
+			rc = cpp_top->hw_ops.process_cmd(cpp_top->top_data,
+				CAM_PP_HW_PROCESS_IRQ_BH, th_data, cmd_arg_size);
+	}
+		break;
+	case CAM_PP_HW_QUERY_CAPS: {
+		struct cam_cpp_top *cpp_top = core_info->cpp_top;
+		struct cam_pp_hw_capability *caps =
+			(struct cam_pp_hw_capability *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_hw_capability)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		if (likely(cpp_top->hw_ops.process_cmd))
+			rc = cpp_top->hw_ops.process_cmd(cpp_top->top_data,
+				CAM_PP_HW_QUERY_CAPS, caps, cmd_arg_size);
+	}
+		break;
+	case CAM_PP_HW_BW_VOTE: {
+		struct cam_pp_cpas_vote *cpas_vote =
+			(struct cam_pp_cpas_vote *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_cpas_vote)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		rc = __cam_cpp_hw_vote_update(core_info, cpas_vote);
+	}
+		break;
+	case CAM_PP_HW_CLK_CONTROL: {
+		struct cam_pp_clk_update_cmd *clk_upd_cmd =
+			(struct cam_pp_clk_update_cmd *)cmd_args;
+		struct cam_cpp_soc_private *soc_priv = soc_info->soc_private;
+		struct cam_ahb_vote ahb_vote;
+		uint32_t clk_rate;
+		int32_t err, clk_level;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_clk_update_cmd)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		clk_rate = clk_upd_cmd->req_clk_rate;
+		CAM_DBG(CAM_PERF|CAM_PP, "CPP src clk rate = %d", clk_rate);
+
+		/* Check for clk disable */
+		if (clk_upd_cmd->clk_disable) {
+			if (core_info->clk_en) {
+				cam_cpp_toggle_clk(soc_info, false);
+				core_info->clk_en = false;
+			}
+			break;
+		}
+
+		if (!core_info->clk_en) {
+			cam_cpp_toggle_clk(soc_info, true);
+			core_info->clk_en = true;
+		}
+
+		rc = cam_cpp_update_clk_rate(soc_info, clk_rate);
+		if (unlikely(rc))
+			CAM_ERR(CAM_PERF, "Failed to update clk %d", clk_rate);
+
+		err = cam_soc_util_get_clk_level(soc_info,
+			clk_rate, soc_info->src_clk_idx,
+			&clk_level);
+
+		if (!err) {
+			ahb_vote.type = CAM_VOTE_ABSOLUTE;
+			ahb_vote.vote.level = clk_level;
+
+			rc = cam_cpas_update_ahb_vote(soc_priv->cpas_handle, &ahb_vote);
+			if (rc) {
+				CAM_ERR(CAM_PERF, "Failed at updating ahb vote level rc: %d", rc);
+				return rc;
+			}
+
+			rc = cam_cpas_update_axi_floor_lvl(soc_priv->cpas_handle, clk_level);
+			if (rc) {
+				CAM_ERR(CAM_PERF,
+					"Failed at updating axi vote level clk_level: %d rc: %d",
+					clk_level, rc);
+				return rc;
+			}
+		}
+	}
+		break;
+	default:
+		CAM_ERR(CAM_PP, "Unsupported cmd_type: %u", cmd_type);
+		return -EINVAL;
+	}
+
+	return rc;
+}
+
+int cam_cpp_flush(void *device_priv,
+	void *flush_args, uint32_t arg_size)
+{
+	return -EOPNOTSUPP;
+}
+
+int cam_cpp_test_irq_line(void *hw_priv)
+{
+	int rc = 0;
+	unsigned long rem_jiffies;
+	struct cam_hw_info *cpp_dev = hw_priv;
+	struct cam_cpp_hw_core_info *core_info;
+	struct cam_hw_soc_info *soc_info;
+
+	if (!hw_priv) {
+		CAM_ERR(CAM_PP, "Invalid hw priv %pK", hw_priv);
+		return -EINVAL;
+	}
+
+	core_info = (struct cam_cpp_hw_core_info *)cpp_dev->core_info;
+	soc_info = core_info->soc_info;
+
+	rc = cam_cpp_init_hw(hw_priv, NULL, 0x0);
+	if (rc)
+		goto err;
+
+	reinit_completion(&cpp_dev->hw_complete);
+	core_info->irq_test_en = true;
+	/* Test for top interrupt */
+	cam_io_w_mb(0x1,
+		soc_info->reg_map[0].mem_base +
+		core_info->hw_info->top_hw_info->common_reg->top_irq_mask);
+	cam_io_w_mb(0x1,
+		soc_info->reg_map[0].mem_base +
+		core_info->hw_info->top_hw_info->common_reg->top_irq_set);
+	cam_io_w_mb(0x10,
+		soc_info->reg_map[0].mem_base +
+		core_info->hw_info->top_hw_info->common_reg->top_irq_cmd);
+
+	rem_jiffies = cam_common_wait_for_completion_timeout(&cpp_dev->hw_complete,
+		msecs_to_jiffies(1000));
+	if (!rem_jiffies) {
+		CAM_ERR(CAM_PP, "CPP IRQ verification timed out");
+		rc = -ETIMEDOUT;
+	}
+
+	core_info->irq_test_en = false;
+	cam_io_w_mb(0x0, soc_info->reg_map[0].mem_base +
+		core_info->hw_info->top_hw_info->common_reg->top_irq_mask);
+	rc = cam_cpp_deinit_hw(hw_priv, NULL, 0x0);
+	if (rc)
+		goto err;
+
+	return rc;
+
+err:
+	CAM_ERR(CAM_PP, "CPP IRQ verification failed");
+	return rc;
+}

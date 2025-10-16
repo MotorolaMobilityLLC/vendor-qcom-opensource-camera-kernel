@@ -1,0 +1,213 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ */
+
+#ifndef CAM_PP_HW_MGR_INTF_H_
+#define CAM_PP_HW_MGR_INTF_H_
+
+#include <linux/of.h>
+#include <media/cam_custom_postprocessor.h>
+#include "cam_hw_mgr_intf.h"
+#include "cam_cpas_api.h"
+#include "cam_packet_util.h"
+
+#define CAM_PP_DEF_CTX_MAX 15
+#define CAM_CPP_CTX_MAX    10
+
+#define CAM_PP_HW_ACQUIRE_CMD     0x1
+#define CAM_PP_HW_RELEASE_CMD     0x2
+#define CAM_PP_HW_CLK_DISABLE_CMD 0x3
+
+#define CAM_PP_HW_REQ_MAX_STRIPES   1
+#define CAM_PP_HW_REQ_MAX_PASSES    2
+
+enum cam_pp_subdev_type {
+	CAM_CPP_SUBDEV_TYPE = 1,
+};
+
+/*
+ * Default refers to the primary HW core supported by a given PP hw_mgr.
+ * If the hw_mgr supports multiple cores, a new type should be
+ * added to this enumeration to represent each additional core explicitly
+ */
+enum cam_pp_hw_type {
+	CAM_PP_HW_TYPE_DEFAULT,
+	CAM_PP_HW_TYPE_MAX,
+};
+
+enum cam_pp_hw_event_type {
+	CAM_PP_EVT_ID_FRAME_DONE = 1,
+	CAM_PP_EVT_ID_ERROR,
+	CAM_PP_EVT_ID_INJECT_EVENT,
+};
+
+enum cam_pp_hw_cmd_type {
+	CAM_PP_HW_QUERY_CAPS = 1,
+	CAM_PP_HW_PREPARE_CDM_BL,
+	CAM_PP_HW_SET_IRQ_CB,
+	CAM_PP_HW_PROCESS_IRQ_BH,
+	CAM_PP_HW_CLK_CONTROL,
+	CAM_PP_HW_BW_VOTE,
+};
+
+enum cam_pp_hw_error_type {
+	CAM_PP_ERR_TYPE_NONE,
+};
+
+/**
+ * struct cam_pp_hw_frame_done_evt_data
+ * @buf_done_data: buf done payload
+ * @frame_status: frame status (success/cancel/error)
+ */
+struct cam_pp_hw_frame_done_evt_data {
+	void      *buf_done_data;
+	uint32_t   frame_status;
+};
+
+/**
+ * struct cam_pp_hw_error_evt_data
+ *
+ * @err_type: type of error (hang/overflow/violation etc.)
+ * @req_id: request id on which error was flagged
+ */
+struct cam_pp_hw_error_evt_data {
+	enum cam_pp_hw_error_type err_type;
+	uint64_t req_id;
+};
+
+/**
+ * struct cam_pp_hw_intf_data - PP hw intf data
+ *
+ * @Brief:    PP hw intf pointer and pid list data
+ *
+ * @hw_intf:  PP hw intf pointer
+ * @num_pid:  Number of pids for given hw
+ * @pid:      hw pid values
+ */
+struct cam_pp_hw_intf_data {
+	struct cam_hw_intf *hw_intf;
+	uint32_t            num_pid;
+	uint32_t           *pid;
+};
+
+/**
+ * struct cam_pp_hw_capability
+ *
+ * @version:       Device HW version
+ * @num_out_ports: Number of output ports supported on this device
+ * @out_port_mask: Out port definition set as a bit position
+ * @num_in_ports:  Number of input ports supported on this device
+ * @in_port_mask:  In port definition set as a bit position
+ */
+struct cam_pp_hw_capability {
+	uint32_t version;
+	uint32_t num_out_ports;
+	uint64_t out_port_mask;
+	uint32_t num_in_ports;
+	uint64_t in_port_mask;
+};
+
+/**
+ * TH handler prototype
+ */
+typedef int (*cam_pp_irq_hw_mgr_th)(void *priv, void *data);
+
+/**
+ * struct cam_pp_irq_th_data
+ *
+ * @hw_type:    Hardware type identifier for the PP module
+ * @top_status: Status register value for the top module
+ * @rd_status:  Status register value for the read module
+ * @wr_status:  Status register value for the write module
+ * @cpp_status: Status register value for the CPP module
+ * @is_err:     Error flag indicating if an error occurred
+ */
+struct cam_pp_irq_th_data {
+	enum cam_pp_hw_type hw_type;
+	uint32_t top_status;
+	uint32_t rd_status;
+	uint32_t wr_status;
+	uint32_t cpp_status;
+	uint8_t is_err;
+};
+
+/**
+ * struct cam_pp_set_irq_cb_args
+ *
+ * @hw_mgr_th: Callback handler for IRQ events
+ * @priv:      Private data pointer passed to the callback
+ */
+struct cam_pp_set_irq_cb_args {
+	cam_pp_irq_hw_mgr_th hw_mgr_th;
+	void *priv;
+};
+
+/**
+ * struct cam_pp_cpas_vote
+ *
+ * @ahb_vote: AHB vote info
+ * @axi_vote: AXI vote info
+ * @ahb_vote_valid: If set ahb vote vld
+ * @axi_vote_valid: If set axi vote vld
+ */
+struct cam_pp_cpas_vote {
+	struct cam_ahb_vote ahb_vote;
+	struct cam_axi_vote axi_vote;
+	bool ahb_vote_valid;
+	bool axi_vote_valid;
+};
+
+
+/**
+ * struct cam_pp_clk_update_cmd - Payload for clk upd command
+ *
+ * @req_clk_rate: Requested clk rate to HW
+ * @clk_disable: If set disable clk
+ */
+struct cam_pp_clk_update_cmd {
+	uint32_t req_clk_rate;
+	bool clk_disable;
+};
+
+
+/**
+ * cam_cpp_hw_init()
+ *
+ * @brief:              Initialize the CPP dev intf
+ *
+ * @pp_hw_intf_data:    Device interface to be populated
+ * @hw_idx:             Hardware Index
+ */
+int cam_cpp_hw_init(struct cam_pp_hw_intf_data **pp_hw_intf_data,
+	uint32_t hw_idx);
+
+/**
+ * cam_pp_hw_mgr_init()
+ *
+ * @brief:              Initialize the PP hardware manager. This is the
+ *                      etnry functinon for the PP HW manager.
+ *
+ * @dev_name:           Driver device name
+ * @max_contexts:       Maximum number of streams supported by this hw_mgr
+ * @dev_type:           The driver device type HW mgr is being initialized
+ * @of_node:            Device node to determine HW instances
+ * @hw_mgr_intf:        Hardware manager object returned (o/p)
+ * @pp_hw_mgr:          PP HW mgr that is initialized for a given subdevice (o/p)
+ * @iommu_hdl:          Iommu handle to be returned (o/p)
+ */
+int cam_pp_hw_mgr_init(char *dev_name, uint32_t max_contexts,
+	enum cam_pp_subdev_type dev_type, struct device_node *of_node,
+	struct cam_hw_mgr_intf *hw_mgr_intf, void **pp_hw_mgr, int *iommu_hdl);
+
+/**
+ * cam_pp_hw_mgr_deinit()
+ *
+ * @brief:              Deinitialize the PP hardware manager. This is the
+ *                      exit functinon for the PP HW manager.
+ *
+ * @hw_mgr:             HW mgr to deinit
+ */
+void cam_pp_hw_mgr_deinit(void *pp_hw_mgr);
+
+#endif /* CAM_PP_HW_MGR_INTF_H_ */

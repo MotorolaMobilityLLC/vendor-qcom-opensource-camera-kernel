@@ -86,6 +86,10 @@ static const struct of_device_id msm_cam_hw_cdm_dt_match[] = {
 		.data = &cam_cdm_2_1_reg_offset,
 	},
 	{
+		.compatible  = CAM_HW_CDM_PP_NAME_2_2,
+		.data = &cam_cdm_2_2_reg_offset,
+	},
+	{
 		.compatible  = CAM_HW_CDM_RT_NAME_2_2,
 		.data = &cam_cdm_2_2_reg_offset,
 	},
@@ -127,6 +131,9 @@ static enum cam_cdm_id cam_hw_cdm_get_id_by_name(char *name)
 	if (strnstr(name, CAM_HW_CDM_RT_NAME_2_2,
 			strlen(CAM_HW_CDM_RT_NAME_2_2)))
 		return CAM_CDM_RT;
+	if (strnstr(name, CAM_HW_CDM_PP_NAME_2_2,
+			strlen(CAM_HW_CDM_PP_NAME_2_2)))
+		return CAM_CDM_PP;
 	return CAM_CDM_MAX;
 }
 

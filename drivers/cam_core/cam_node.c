@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/debugfs.h>
@@ -866,6 +866,21 @@ static int cam_node_translate_acquire_dev_to_v2 (
 	return 0;
 }
 
+static int __cam_node_handle_query_blob(struct cam_node *node, uint32_t size,
+	void *query_blob)
+{
+	struct cam_query_caps_blob_cmd query_blob_cmd = {0};
+	struct cam_hw_mgr_intf *hw_mgr_intf = &node->hw_mgr_intf;
+
+	if (!hw_mgr_intf->hw_caps_blob_query) {
+		CAM_ERR(CAM_CORE, "Node %s blob query cap not supported", node->name);
+		return -EINVAL;
+	}
+
+	query_blob_cmd.query_blob = query_blob;
+	query_blob_cmd.blob_size = size;
+	return hw_mgr_intf->hw_caps_blob_query(hw_mgr_intf->hw_mgr_priv, &query_blob_cmd);
+}
 
 int cam_node_handle_ioctl(struct cam_node *node, struct cam_control *cmd)
 {
@@ -1240,6 +1255,45 @@ release_free:
 			    node->name, rc);
 		break;
 	}
+	case CAM_QUERY_CAP_GENERIC_BLOB: {
+		void *query_blob = NULL;
+
+		if ((cmd->size == 0) || (cmd->size == 0xffffffff)) {
+			CAM_ERR(CAM_CORE,
+				"Failed to retrieve query size - invalid size: %zu", cmd->size);
+			rc = -EINVAL;
+			break;
+		}
+
+		query_blob = CAM_MEM_ZALLOC(cmd->size, GFP_KERNEL);
+		if (!query_blob) {
+			CAM_ERR(CAM_CORE, "Failed to allocate for query blob for %s", node->name);
+			rc = -ENOMEM;
+			break;
+		}
+
+		if (copy_from_user(query_blob, u64_to_user_ptr(cmd->handle), cmd->size)) {
+			rc = -EFAULT;
+			CAM_ERR(CAM_CORE, "Failed to copy query blob from usr for %s", node->name);
+			CAM_MEM_FREE(query_blob);
+			break;
+		}
+
+		rc = __cam_node_handle_query_blob(node, cmd->size, query_blob);
+		if (rc) {
+			CAM_ERR(CAM_CORE, "Failed to process query blob for %s", node->name);
+			CAM_MEM_FREE(query_blob);
+			break;
+		}
+
+		if (copy_to_user(u64_to_user_ptr(cmd->handle), query_blob, cmd->size)) {
+			rc = -EFAULT;
+			CAM_ERR(CAM_CORE, "Failed to copy to usr for %s", node->name);
+		}
+
+		CAM_MEM_FREE(query_blob);
+		break;
+	};
 	default:
 		CAM_ERR(CAM_CORE, "Unknown op code %d", cmd->op_code);
 		rc = -EINVAL;

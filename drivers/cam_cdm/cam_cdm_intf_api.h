@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_CDM_API_H_
@@ -27,6 +27,7 @@ enum cam_cdm_id {
 	CAM_CDM_BPS,
 	CAM_CDM_VFE,
 	CAM_CDM_RT,
+	CAM_CDM_PP,
 	CAM_CDM_MAX
 };
 
