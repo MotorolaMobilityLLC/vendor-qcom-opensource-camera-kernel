@@ -5800,6 +5800,124 @@ static void cam_cpas_util_update_camnoc_query_info(struct cam_cpas *cpas_core)
 	}
 }
 
+struct camnoc_query_port_hash_map *cam_cpas_util_query_get_portmap(struct cam_cpas *cpas_core,
+	uint32_t key)
+{
+	struct camnoc_query_port_hash_map  *found_port_map = NULL;
+
+	spin_lock(&cpas_core->query_spin_lock);
+	/* Iterate over all possible entries over hash bucket */
+	hash_for_each_possible(cpas_core->query_hash_map, found_port_map, node, key) {
+		if (found_port_map->port_map_key == key)
+			goto found;
+	}
+found:
+	spin_unlock(&cpas_core->query_spin_lock);
+	return found_port_map;
+}
+
+static void cam_cpas_util_remove_query_hashmap(struct cam_cpas *cpas_core)
+{
+	struct camnoc_query_port_hash_map  *found_port_map = NULL;
+	struct hlist_node *tmp_node = NULL;
+	int bucket;
+
+	hash_for_each_safe(cpas_core->query_hash_map, bucket, tmp_node, found_port_map, node) {
+		hash_del(&found_port_map->node);
+		CAM_MEM_FREE(found_port_map);
+	}
+}
+
+static int cam_cpas_util_create_hash_entry(struct cam_cpas *cpas_core,
+	enum cam_camnoc_hw_type camnoc_type)
+{
+	uint32_t  niu_type, niu_index, initid_base, mid_base, port_index;
+	struct camnoc_query_port_hash_map  *port_map = NULL;
+	struct CAMNOC_COMMON_QUERY *camnoc_lut = NULL;
+	struct CAMNOC_COMMON_NIU   *niu = NULL;
+
+	if (!cpas_core->camnoc_query[camnoc_type]) {
+		CAM_ERR(CAM_CPAS, "Invalid memory for camnoc_query[%s]",
+			(camnoc_type == CAM_CAMNOC_HW_RT) ?
+			"CAM_CAMNOC_HW_RT" : "CAM_CAMNOC_HW_NRT");
+		return -EINVAL;
+	}
+
+	if (fls(MAX_NUM_CAMNOC_COMMON_NIU * MAX_NUM_CAMNOC_COMMON_NIU_PORT) >
+		CPAS_HASHTABLE_BITS) {
+		CAM_ERR(CAM_CPAS,
+			"CPAS_HASHTABLE_BITS:%d can't create hash for max_niu:%d port_index:%d",
+			CPAS_HASHTABLE_BITS, MAX_NUM_CAMNOC_COMMON_NIU,
+			MAX_NUM_CAMNOC_COMMON_NIU_PORT);
+		return -EINVAL;
+	}
+
+	camnoc_lut = &cpas_core->camnoc_query[camnoc_type]->camnoc_lut;
+	niu_type = camnoc_lut->niu_type;
+	while (niu_type) {
+		/* Find the NIU index that is SET starting from LSB (0-indexed) */
+		niu_index = __ffs(niu_type);
+		niu = &camnoc_lut->niu[niu_index];
+		initid_base = niu->info_0.bits.INITIDBASE;
+		mid_base = niu->info_0.bits.MIDBASE;
+		port_index = 0;
+		while (niu->port[port_index].u32All) {
+			/* Iterate all valid port mappings: Format:
+			 * {<8-bit core_type>,<8-bit core_instance>,<4-bit MSF PORT ID>,
+			 * <2-bit RD/WR/RD-WR>}
+			 */
+			port_map = CAM_MEM_ZALLOC(sizeof(struct camnoc_query_port_hash_map),
+				GFP_KERNEL);
+			if (!port_map) {
+				CAM_ERR(CAM_CPAS,
+					"memory alloc failed for port_map with port_index: %d",
+					port_index);
+				return -ENOMEM;
+			}
+			port_map->port_map_key = niu->port[port_index].u32All;
+			snprintf(port_map->port_name, 32, "%s_%d_MSFID_%d_%s_%d",
+				g_camera_top_core_type_names[niu->port[port_index].bits.CORE_TYPE],
+				niu->port[port_index].bits.CORE_INSTANCE,
+				niu->port[port_index].bits.MSF_ID,
+				g_camnoc_niu_port_type_names[niu->port[port_index].bits.TYPE],
+				(niu_index % CAM_CPAS_NIU_INDEX_WR0));
+			port_map->initid = initid_base + port_index;
+			port_map->mid_base = mid_base;
+			hash_add(cpas_core->query_hash_map, &port_map->node,
+				port_map->port_map_key);
+			/* Move to next port mapping index */
+			CAM_DBG(CAM_CPAS, "Added Hash Entry: Key: 0x%x name: %s initid: %d",
+				port_map->port_map_key, port_map->port_name, port_map->initid);
+			port_index++;
+		}
+	}
+	return 0;
+}
+
+static int cam_cpas_util_prepare_hash_map(struct cam_cpas *cpas_core)
+{
+	int rc = 0;
+
+	if (cpas_core->hw_info &&
+		cpas_core->hw_info->hw_query_supported.bits.camnoc_rt) {
+		rc = cam_cpas_util_create_hash_entry(cpas_core, CAM_CAMNOC_HW_RT);
+		if (rc < 0) {
+			CAM_ERR(CAM_CPAS, "Creating HASH Entry failed for RT: rc: %d", rc);
+			return rc;
+		}
+	}
+
+	if (cpas_core->hw_info &&
+		cpas_core->hw_info->hw_query_supported.bits.camnoc_nrt) {
+		rc = cam_cpas_util_create_hash_entry(cpas_core, CAM_CAMNOC_HW_NRT);
+		if (rc < 0) {
+			CAM_ERR(CAM_CPAS, "Creating HASH Entry failed for NRT: rc: %d", rc);
+			return rc;
+		}
+	}
+	return 0;
+}
+
 static void cam_cpas_util_populate_sbm_irq(struct cam_cpas *cpas_core)
 {
 	struct cam_camnoc_info  *camnoc_info = NULL;
@@ -5945,6 +6063,8 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_core->num_clients = soc_private->num_clients;
 	atomic_set(&cpas_core->soc_access_count, 0);
 	init_waitqueue_head(&cpas_core->soc_access_count_wq);
+	spin_lock_init(&cpas_core->query_spin_lock);
+	hash_init(cpas_core->query_hash_map);
 
 	if (internal_ops->setup_regbase) {
 		rc = internal_ops->setup_regbase(&cpas_hw->soc_info,
@@ -6006,6 +6126,12 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	}
 
 	cam_cpas_util_populate_sbm_irq(cpas_core);
+
+	rc = cam_cpas_util_prepare_hash_map(cpas_core);
+	if (rc < 0) {
+		CAM_ERR(CAM_CPAS, "unable to prepare hash_map: %d", rc);
+		goto disable_soc_res;
+	}
 
 	if (internal_ops->get_hw_info) {
 		rc = internal_ops->get_hw_info(cpas_hw, &cpas_core->hw_caps);
@@ -6082,6 +6208,7 @@ release_workq:
 release_mem:
 	mutex_destroy(&cpas_hw->hw_mutex);
 	cam_cpas_cleanup_hw_query_mem(cpas_core);
+	cam_cpas_util_remove_query_hashmap(cpas_core);
 	CAM_MEM_FREE(cpas_core);
 	CAM_MEM_FREE(cpas_hw);
 	CAM_MEM_FREE(cpas_hw_intf);
@@ -6118,6 +6245,7 @@ int cam_cpas_hw_remove(struct cam_hw_intf *cpas_hw_intf)
 	cam_worker_wrapper_flush(cpas_core->worker_ctx);
 	cam_worker_wrapper_deinit(cpas_core->worker_ctx);
 	mutex_destroy(&cpas_hw->hw_mutex);
+	cam_cpas_util_remove_query_hashmap(cpas_core);
 	cam_cpas_cleanup_hw_query_mem(cpas_core);
 	CAM_MEM_FREE(cpas_core);
 	CAM_MEM_FREE(cpas_hw);

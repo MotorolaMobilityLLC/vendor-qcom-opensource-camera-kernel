@@ -9,6 +9,8 @@
 
 #include <dt-bindings/msm-camera.h>
 
+#include <linux/spinlock_types.h>
+#include <linux/hashtable.h>
 #include "cam_cpas_api.h"
 #include "cam_cpas_hw_intf.h"
 #include "cam_common_util.h"
@@ -75,6 +77,16 @@
 #define CAM_CAMNOC_QCHANNEL_MAX      3
 
 #define CAM_CPAS_LOG_BUF_LEN         512
+
+/* Maximum we have 28 niu_index and 8 port mappings per NIU
+ * overall maximum we have (8 * 28 = 224), 224 entries of hash
+ * map. Then nearest bucket size that fits this requirement is
+ * 2^8 = 256, with this CPAS_HASHTABLE_BITS = 8 we can hit a
+ * good balance that is lower collisions and optimum memory usage.
+ * Also, load_factor = 224 entries / 256 buckets = 0.875, is within
+ * the acceptable range for a hast table/map.
+ */
+#define CPAS_HASHTABLE_BITS            8
 
 static const char * const g_niu_type_names[] = {
 	"RD_0",
@@ -655,6 +667,23 @@ struct camnoc_xrt_query_info {
 };
 
 /**
+ * struct camnoc_query_port_hash_map
+ *
+ * @port_map_key: camnoc port mapping from Query table.
+ * @port_name:    Name formatted like {core_type, core_instance, msf_id, niu_type(RD/WR/RDWR),
+ *                niu_instance}
+ * @initid:       Evaluated INITD_BASE + port_index
+ * @mid:          Evaluated MIDBASE + port_index
+ * @node:         hash map node
+ */
+struct camnoc_query_port_hash_map {
+	uint32_t             port_map_key;
+	char                 port_name[32];
+	uint32_t             initid;
+	uint32_t             mid_base;
+	struct hlist_node    node;
+};
+/**
  * struct cam_cpas : CPAS core data structure info
  *
  * @hw_info: CPAS hw register information
@@ -710,6 +739,8 @@ struct camnoc_xrt_query_info {
  * @cpas_query_dump: Debugfs flag to enable/disable HW Query dump
  * @cam_top_query: data structure to hold CPASTOP Query params
  * @camnoc_query: data structure to hold CAMNOC Query params
+ * @query_spin_lock: Synchronize multiple clients query initid from cpas
+ * @query_hash_map: Hash map for holding ports and initid info
  */
 struct cam_cpas {
 	struct cam_cpas_hw_info *hw_info;
@@ -756,6 +787,8 @@ struct cam_cpas {
 	bool cpas_query_dump;
 	struct camera_top_query_info   *cam_top_query;
 	struct camnoc_xrt_query_info   *camnoc_query[CAM_CAMNOC_HW_TYPE_MAX];
+	spinlock_t   query_spin_lock;
+	struct hlist_head query_hash_map[1 << CPAS_HASHTABLE_BITS];
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);
@@ -775,4 +808,6 @@ int cam_cpas_read_llcc_reg(void *hw_priv,
 	uint32_t scid, uint32_t *llcc_config,
 	uint32_t *llcc_status);
 
+struct camnoc_query_port_hash_map  *cam_cpas_util_query_get_portmap(struct cam_cpas *cpas_core,
+	uint32_t key);
 #endif /* _CAM_CPAS_HW_H_ */
