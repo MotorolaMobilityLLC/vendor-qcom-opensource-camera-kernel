@@ -341,6 +341,7 @@ struct cam_req_mgr_req_tbl {
  * of this slot
  * @internal_recovered    : indicate if internal recover is already done for request
  * @skip_set              : Simulate a frame skip on this slot
+ * @skip_early_apply      : Skip early apply for this request
  */
 struct cam_req_mgr_slot {
 	int32_t               idx;
@@ -358,6 +359,7 @@ struct cam_req_mgr_slot {
 	int32_t               mismatched_frame_mode;
 	bool                  internal_recovered;
 	bool                  skip_set;
+	bool                  skip_early_apply;
 };
 
 /**

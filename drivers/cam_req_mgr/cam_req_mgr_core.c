@@ -929,6 +929,7 @@ static void __cam_req_mgr_flush_req_slot(
 		slot->req_id = -1;
 		slot->bubble_times = 0;
 		slot->internal_recovered = false;
+		slot->skip_early_apply = false;
 		slot->skip_idx = 1;
 		slot->recover = 0;
 		slot->additional_timeout = 0;
@@ -1000,6 +1001,7 @@ static void __cam_req_mgr_reset_req_slot(struct cam_req_mgr_core_link *link,
 	slot->req_id = -1;
 	slot->bubble_times = 0;
 	slot->internal_recovered = false;
+	slot->skip_early_apply = false;
 	slot->skip_idx = 0;
 	slot->recover = 0;
 	slot->additional_timeout = 0;
@@ -3526,14 +3528,14 @@ end:
 /**
  * __cam_req_mgr_update_link_slot()
  *
- * @brief: This runs in worker thread context when adding request in CRM. Call this function
- *         to check whether (sync) link is ready to apply and then update the link slot
- *         status accordingly. This reduces the overhead of schdueling tasks for early apply.
- * @link:  link information
- * @tbl:   pd table
- * @idx:   idx of the pd slot in tbl
+ * @brief:  This runs in worker thread context when adding request in CRM. Call this function
+ *          to check whether (sync) link is ready to apply and then update the link slot
+ *          status accordingly. This reduces the overhead of schdueling tasks for early apply.
+ * @link:   link information
+ * @tbl:    pd table
+ * @idx:    idx of the pd slot in tbl
  *
- * @return:    0 on success.
+ * @return: 0 on success.
  */
 static int __cam_req_mgr_update_link_slot(
 	struct cam_req_mgr_core_link *link,
@@ -3562,7 +3564,15 @@ static int __cam_req_mgr_update_link_slot(
 	if (link_slot->status == CRM_SLOT_STATUS_NO_REQ) {
 		CAM_DBG(CAM_CRM, "Link slot is empty, idx: %d, link hdl: 0x%x",
 			max_pd_idx, link->link_hdl);
-		goto end;
+		return -EINVAL;
+	}
+
+	if (link_slot->skip_early_apply) {
+		CAM_DBG(CAM_CRM,
+			"Link slot has been marked as skipping early apply, idx: %d, link hdl: 0x%x",
+			max_pd_idx, link->link_hdl);
+		link_slot->status = CRM_SLOT_STATUS_REQ_PENDING;
+		return -EINVAL;
 	}
 
 	if ((link_slot->status == CRM_SLOT_STATUS_REQ_READY) ||
@@ -3570,7 +3580,7 @@ static int __cam_req_mgr_update_link_slot(
 		CAM_DBG(CAM_CRM,
 			"Link slot has been ready before add_req, idx: %d, req id: %lld, link hdl: 0x%x",
 			max_pd_idx, link_slot->req_id, link->link_hdl);
-		goto end;
+		return -EALREADY;
 	}
 
 	/* Traverse the link and check the readiness */
@@ -3579,11 +3589,10 @@ static int __cam_req_mgr_update_link_slot(
 		 * Early checking is disabled in sync mode, wait for normal EPOCH
 		 * trigger to check and apply
 		 */
-		rc = -EINVAL;
 		CAM_DBG(CAM_CRM,
 			"Early checking is disabled for sync mode, idx: %d, req id: %lld, link hdl: 0x%x",
 			link_slot->idx, link_slot->req_id, link->link_hdl);
-		goto end;
+		return -EINVAL;
 	} else {
 		if (link->in_msync_mode) {
 			link->in_msync_mode = false;
@@ -3609,7 +3618,7 @@ static int __cam_req_mgr_update_link_slot(
 				CAM_DBG(CAM_CRM,
 					"Delay needs to be injected, request: %lld, idx: %d, link hdl: 0x%x",
 					link_slot->req_id, link_slot->idx, link->link_hdl);
-				goto end;
+				return rc;
 			} else
 				CAM_DBG(CAM_CRM,
 					"No delay needs to be injected, set link slot status to WAIT, idx: %d, req id: %lld, link hdl: 0x%x",
@@ -3621,13 +3630,12 @@ static int __cam_req_mgr_update_link_slot(
 
 			/* Make sure it's in PENDING status */
 			link_slot->status = CRM_SLOT_STATUS_REQ_PENDING;
-			goto end;
+			return rc;
 		}
 	}
 
 	link_slot->status = CRM_SLOT_STATUS_REQ_WAIT;
-end:
-	return rc;
+	return 0;
 }
 
 /**
@@ -3642,7 +3650,7 @@ end:
  */
 int cam_req_mgr_process_add_req(void *priv, void *data)
 {
-	int                                  rc = 0, i = 0, pd;
+	int                                  rc = 0, i = 0, pd, max_pd_idx;
 	int                                  idx, next_idx = 0;
 	struct cam_req_mgr_add_request      *add_req = NULL;
 	struct cam_req_mgr_apply            *apply_data;
@@ -3837,6 +3845,18 @@ int cam_req_mgr_process_add_req(void *priv, void *data)
 				}
 			}
 		}
+	}
+
+	if (add_req->skip_early_apply) {
+		/* Mark early apply as skipped at the slot with max pipeline delay */
+		max_pd_idx = idx;
+		cam_common_inc_idx(&max_pd_idx, link->max_delay - tbl->pd,
+			link->req.in_q->num_slots);
+
+		link->req.in_q->slot[max_pd_idx].skip_early_apply = true;
+		CAM_DBG(CAM_CRM,
+			"Skip early apply, idx: %u, max pd idx: %d, req id: %lld, dev hdl: 0x%x, link hdl: 0x%x",
+			idx, max_pd_idx, add_req->req_id, add_req->dev_hdl, link->link_hdl);
 	}
 
 	if (slot->state != CRM_REQ_STATE_PENDING && slot->state != CRM_REQ_STATE_EMPTY)
@@ -4588,6 +4608,7 @@ static int cam_req_mgr_cb_add_req(struct cam_req_mgr_add_request *add_req)
 	dev_req->skip_at_sof = add_req->skip_at_sof;
 	dev_req->skip_at_eof = add_req->skip_at_eof;
 	dev_req->trigger_skip = add_req->trigger_skip;
+	dev_req->skip_early_apply = add_req->skip_early_apply;
 	if (dev_req->trigger_eof) {
 		atomic_inc(&link->eof_event_cnt);
 		CAM_DBG(CAM_REQ|CAM_CRM, "Req_id: %llu, eof_event_cnt: %d, link 0x%x",
