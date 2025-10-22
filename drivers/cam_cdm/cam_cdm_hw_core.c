@@ -177,17 +177,20 @@ static int cam_hw_cdm_enable_bl_done_irq(struct cam_hw_info *cdm_hw,
 	return rc;
 }
 
-int cam_hw_cdm_pause_core(struct cam_hw_info *cdm_hw, bool pause)
+static int cam_hw_cdm_pause_core(struct cam_hw_info *cdm_hw, bool pause)
 {
 	int rc = 0;
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
-	uint32_t val = 0x1, core_en_reg, cdm_status_reg;
+	uint32_t val, core_en_reg, cdm_status_reg;
 	bool pause_core_supported;
 
-	pause_core_supported = (core->offsets->reg_data->capabilities & CAM_CDM_CAP_PAUSE_CORE);
+	val = core->offsets->cmn_reg->core_enable_mask;
 
-	if (pause_core_supported && pause)
+	if (pause)
 		val |= core->offsets->cmn_reg->pause_core_enable_mask;
+
+	pause_core_supported = core->offsets->reg_data->capabilities &
+		CAM_CDM_CAP_PAUSE_CORE;
 
 	if (pause_core_supported) {
 		cam_cdm_read_hw_reg(cdm_hw,
@@ -198,10 +201,9 @@ int cam_hw_cdm_pause_core(struct cam_hw_info *cdm_hw, bool pause)
 		/* In both pause or resume, further action need not/cannot be taken */
 		if ((core_en_reg & core->offsets->cmn_reg->pause_core_enable_mask) &&
 			!(cdm_status_reg & core->offsets->cmn_reg->pause_core_done_mask)) {
-			if (!pause) {
+			if (!pause)
 				CAM_ERR(CAM_CDM, "Pause core not done yet, can't resume core");
-				return -EAGAIN;
-			}
+			return -EAGAIN;
 		}
 	}
 
@@ -1266,11 +1268,10 @@ static void cam_hw_cdm_reset_cleanup(
 	struct cam_hw_info *cdm_hw,
 	uint32_t            handle)
 {
-	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 	int i, j;
+	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 	struct cam_cdm_bl_cb_request_entry *node, *tnode;
-	bool flush_hw = false;
-	bool reset_err = false;
+	bool flush_hw = false, reset_err = false;
 	unsigned long flags;
 
 	if (test_bit(CAM_CDM_ERROR_HW_STATUS, &core->cdm_status) ||
@@ -1283,28 +1284,20 @@ static void cam_hw_cdm_reset_cleanup(
 	for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++) {
 		list_for_each_entry_safe(node, tnode,
 			&core->bl_fifo[i].bl_request_list, entry) {
-			if (node->request_type ==
-					CAM_HW_CDM_BL_CB_CLIENT) {
-				CAM_DBG(CAM_CDM,
-					"Notifying client %d for tag %d",
-					node->client_hdl, node->bl_tag);
-				if (flush_hw) {
-					enum cam_cdm_cb_status status;
-
-					status = reset_err ?
-						CAM_CDM_CB_STATUS_HW_ERROR :
-						CAM_CDM_CB_STATUS_HW_RESUBMIT;
-
+			if (node->request_type == CAM_HW_CDM_BL_CB_CLIENT) {
+				if (reset_err) {
 					cam_cdm_notify_clients(cdm_hw,
-						(node->client_hdl == handle) ?
-						CAM_CDM_CB_STATUS_HW_FLUSH :
-						status,
+						CAM_CDM_CB_STATUS_HW_ERROR,
 						(void *)node);
-				}
-				else
+				} else if (flush_hw && node->client_hdl == handle) {
+					cam_cdm_notify_clients(cdm_hw,
+						CAM_CDM_CB_STATUS_HW_FLUSH,
+						(void *)node);
+				} else if (!flush_hw && !reset_err) {
 					cam_cdm_notify_clients(cdm_hw,
 						CAM_CDM_CB_STATUS_HW_RESET_DONE,
 						(void *)node);
+				}
 			}
 			list_del_init(&node->entry);
 			CAM_MEM_FREE(node);
@@ -1320,6 +1313,10 @@ static void cam_hw_cdm_reset_cleanup(
 
 		spin_unlock_irqrestore(&core->bl_fifo[i].fast_complete_lock, flags);
 	}
+
+	/* Broadcast resubmit once if applicable */
+	if (flush_hw && !reset_err)
+		cam_cdm_notify_clients(cdm_hw, CAM_CDM_CB_STATUS_HW_RESUBMIT, (void *)&handle);
 }
 
 static int cam_hw_cdm_work(void *priv, void *data)

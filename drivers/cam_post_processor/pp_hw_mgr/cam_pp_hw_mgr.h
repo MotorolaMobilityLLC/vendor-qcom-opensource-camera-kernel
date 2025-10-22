@@ -38,6 +38,8 @@
 
 #define CAM_PP_HW_MGR_CTX_MAX_RES  3
 
+#define CAM_PP_HW_MGR_REQUEUE_REQ_TIMEOUT msecs_to_jiffies(100)
+
 /**
  * struct cam_pp_irq_bh_work_data
  *
@@ -174,6 +176,7 @@ struct cam_pp_hw_mgr_req_hangdump {
 /**
  * struct cam_pp_hw_mgr_request
  *
+ * @list:              List head for linking this req to different lists
  * @request_id:        Request Id
  * @list_entry_idx:    Index in the ctx req list
  * @submit_timestamp:  Submit timestamp to hw
@@ -195,6 +198,7 @@ struct cam_pp_hw_mgr_req_hangdump {
  * @packet:            Packet data structure for presil infra
  */
 struct cam_pp_hw_mgr_ctx_request {
+	struct list_head list;
 	uint64_t request_id;
 	uint8_t list_entry_idx;
 	ktime_t submit_timestamp;
@@ -233,10 +237,12 @@ struct cam_pp_ctx_acquire_data {
 /**
  * struct cam_pp_hw_ctx_data
  *
- * @ctx_id:                  ID associated with this stream/context
- * @ctx_state:               State of the context - acquired/inactive etc.
- * @current_req_cnt:         Current request count associated with this context,
- *                           includes pending & active
+ * @ctx_id:                  ID associated with this stream/ctx
+ * @ctx_state:               State of the ctx - acquired/inactive etc.
+ * @requeue_in_progress:     Requeue in progress
+ * @requeue_complete:        Completion variable to confirm requeue is done
+ * @active_req_list:         List of requests submitted to HW
+ * @last_flush_req:          Last flushed request in this stream
  * @stream_type:             RT/NRT/SRT etc.
  * @last_flush_req:          Last request that was flushed for this stream
  * @context_priv:            Private data associated with core context
@@ -266,9 +272,11 @@ struct cam_pp_ctx_acquire_data {
 struct cam_pp_hw_ctx_data {
 	int ctx_id;
 	int ctx_state;
-	uint32_t current_req_cnt;
-	uint32_t stream_type;
+	atomic_t requeue_in_progress;
+	struct completion requeue_complete;
+	struct list_head active_req_list;
 	uint32_t last_flush_req;
+	uint32_t stream_type;
 	void *context_priv;
 	void *hw_mgr_priv;
 	char ctx_id_string[128];

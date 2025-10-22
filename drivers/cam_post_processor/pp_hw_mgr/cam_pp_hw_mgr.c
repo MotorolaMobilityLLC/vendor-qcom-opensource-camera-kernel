@@ -89,26 +89,102 @@ static void __cam_pp_hw_mgr_cleanup_req(
 	clear_bit(idx, ctx_data->bitmap);
 }
 
+static int __cam_pp_hw_mgr_resubmit_requests(
+	void *priv, __maybe_unused void *data)
+{
+	int rc = 0;
+	struct cam_pp_hw_mgr_ctx_request *pp_req;
+	struct cam_pp_hw_ctx_data *ctx_data =
+		(struct cam_pp_hw_ctx_data *)priv;
+	struct cam_pp_hw_mgr *hw_mgr;
+
+	if (!ctx_data) {
+		CAM_ERR(CAM_PP, "Invalid ctx data");
+		return -EINVAL;
+	}
+
+	hw_mgr = ctx_data->hw_mgr_priv;
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
+	mutex_lock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
+	if (ctx_data->ctx_state != CAM_PP_CTX_STATE_ACQUIRED) {
+		mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
+		mutex_unlock(&hw_mgr->hw_mgr_mutex);
+		CAM_ERR(CAM_PP, "%s not in use", ctx_data->ctx_id_string);
+		return -EINVAL;
+	}
+
+	list_for_each_entry(pp_req, &ctx_data->active_req_list, list) {
+		rc = cam_cdm_submit_bls(ctx_data->cdm_handle, pp_req->cdm_cmd);
+		if (rc) {
+			CAM_ERR(CAM_PP, "Failed to requeue req: %llu on stream: %s",
+				pp_req->request_id, ctx_data->ctx_id_string);
+			break;
+		}
+	}
+
+	atomic_set(&ctx_data->requeue_in_progress, 0);
+	complete(&ctx_data->requeue_complete);
+	mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
+	return rc;
+}
+
+static int __cam_pp_hw_mgr_schedule_requests_locked(
+	struct cam_pp_hw_mgr *hw_mgr, struct cam_pp_hw_ctx_data *ctx)
+{
+	int rc;
+	struct cam_worker_wrapper_taskdata_args task;
+	struct cam_pp_request_work_data *task_data;
+
+	if (list_empty(&ctx->active_req_list))
+		return 0;
+
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
+	rc = cam_worker_wrapper_get(hw_mgr->request_worker, &task);
+	if (rc) {
+		CAM_ERR(CAM_PP, "Failed to get task for request worker on %s",
+			hw_mgr->device_cfg->name);
+		goto err;
+	}
+
+	reinit_completion(&ctx->requeue_complete);
+	task_data = (struct cam_pp_request_work_data *)
+		cam_worker_wrapper_get_task_payload(hw_mgr->request_worker, &task);
+	task_data->data = NULL;
+	task_data->req_id = 0;
+	task_data->type = CAM_PP_REQUEST_WORK_TYPE;
+	task.task_priority = WORKER_TASK_PRIORITY_1;
+	rc = cam_worker_wrapper_enqueue(hw_mgr->request_worker, &task,
+		hw_mgr, task_data, __cam_pp_hw_mgr_resubmit_requests);
+	if (rc) {
+		CAM_ERR(CAM_PP, "Failed at enqueuing request task on %s",
+			hw_mgr->device_cfg->name);
+		goto err;
+	}
+
+	atomic_set(&ctx->requeue_in_progress, 1);
+
+err:
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
+	return rc;
+}
 
 static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 	void *userdata, enum cam_cdm_cb_status status, void *cookie)
 {
 	struct cam_pp_hw_ctx_data *ctx;
 	struct cam_pp_hw_mgr *hw_mgr;
-	struct cam_pp_hw_mgr_ctx_request *pp_req;
-	struct cam_hw_done_event_data buf_data;
+	struct cam_pp_hw_mgr_ctx_request *pp_req = NULL;
 	uint32_t list_req_idx;
 
-	if (!userdata || !cookie) {
+	if (!userdata) {
 		CAM_ERR(CAM_PP,
-			"Invalid callback params userdata: %pK cookie: %pK",
-			userdata, cookie);
+			"Invalid callback params userdata: %pK", userdata);
 		return;
 	}
 
 	ctx = userdata;
 	hw_mgr = ctx->hw_mgr_priv;
-	list_req_idx = *(uint32_t *)cookie;
 	mutex_lock(&hw_mgr->ctx_mutex[ctx->ctx_id]);
 	if (ctx->ctx_state != CAM_PP_CTX_STATE_ACQUIRED) {
 		CAM_ERR(CAM_PP, "%s not in acquired state, current state: %d",
@@ -116,16 +192,20 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 		goto unlock;
 	}
 
-	if ((list_req_idx >= hw_mgr->device_cfg->max_requests_per_stream)
-		|| (!test_bit(list_req_idx, ctx->bitmap))) {
-		CAM_ERR(CAM_PP, "%s req with idx: %u not active ",
-			ctx->ctx_id_string, list_req_idx);
-		goto unlock;
+	if (cookie) {
+		list_req_idx = *(uint32_t *)cookie;
+		if ((list_req_idx >= hw_mgr->device_cfg->max_requests_per_stream)
+			|| (!test_bit(list_req_idx, ctx->bitmap))) {
+			CAM_ERR(CAM_PP, "%s req with idx: %u not active ",
+				ctx->ctx_id_string, list_req_idx);
+			goto unlock;
+		}
+		pp_req = ctx->req_list[list_req_idx];
 	}
 
-	pp_req = ctx->req_list[list_req_idx];
 	switch (status) {
 	case CAM_CDM_CB_STATUS_BL_SUCCESS: {
+		struct cam_hw_done_event_data buf_data = {0};
 		struct cam_pp_dev_clk_info *dev_clk_info =
 			&ctx->device_info->clk_info[0];
 
@@ -140,6 +220,7 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 		buf_data.evt_param = CAM_SYNC_COMMON_EVENT_SUCCESS;
 		buf_data.request_id = pp_req->request_id;
 		CAM_GET_BOOT_TIMESTAMP(buf_data.timestamp);
+		list_del_init(&pp_req->list);
 		ctx->ctxt_event_cb(ctx->context_priv, CAM_CTX_EVT_ID_SUCCESS, &buf_data);
 
 		CAM_DBG(CAM_PP, "%s signaling done for req: %llu",
@@ -147,14 +228,32 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 	}
 		break;
 	case CAM_CDM_CB_STATUS_HW_RESUBMIT: {
+		int rc;
+
+		rc = __cam_pp_hw_mgr_schedule_requests_locked(hw_mgr, ctx);
+
+		/* Flag error if resubmission fails */
+		if (unlikely(rc)) {
+			struct cam_pp_hw_error_evt_data err_evt = {0};
+
+			err_evt.err_type = 0x0;
+			err_evt.req_id = 0x0;
+			CAM_ERR(CAM_PP,
+				"%s resubmission failed, notifying for error",
+				ctx->ctx_id_string);
+			ctx->ctxt_event_cb(ctx->context_priv, CAM_CTX_EVT_ID_ERROR, &err_evt);
+		}
 
 	}
 		break;
-	case CAM_CDM_CB_STATUS_INVALID_BL_CMD:
-	case CAM_CDM_CB_STATUS_PAGEFAULT:
 	case CAM_CDM_CB_STATUS_HW_FLUSH:
 	case CAM_CDM_CB_STATUS_HW_ERROR:
+	case CAM_CDM_CB_STATUS_HW_RESET_DONE:
+		break;
+	case CAM_CDM_CB_STATUS_INVALID_BL_CMD:
+	case CAM_CDM_CB_STATUS_PAGEFAULT:
 	case CAM_CDM_CB_STATUS_UNKNOWN_ERROR: {
+		struct cam_pp_hw_error_evt_data err_evt = {0};
 
 		/* Do error handling */
 
@@ -162,10 +261,10 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 		ctx->device_info->dev_intf[0]->hw_intf->hw_ops.reset(
 			ctx->device_info->dev_intf[0]->hw_intf->hw_priv, NULL, 0x0);
 
-		buf_data.evt_param = 0x0;
-		buf_data.request_id = pp_req->request_id;
-		CAM_GET_BOOT_TIMESTAMP(buf_data.timestamp);
-		ctx->ctxt_event_cb(ctx->context_priv, CAM_CTX_EVT_ID_ERROR, &buf_data);
+		err_evt.err_type = 0x0;
+		err_evt.req_id = pp_req->request_id;
+		list_del_init(&pp_req->list);
+		ctx->ctxt_event_cb(ctx->context_priv, CAM_CTX_EVT_ID_ERROR, &err_evt);
 
 		CAM_DBG(CAM_PP, "%s signaling error [status: %u] for req: %llu",
 			ctx->ctx_id_string, status, pp_req->request_id);
@@ -1511,6 +1610,36 @@ static int __cam_pp_hw_mgr_config_hw(void *hw_priv,
 		return -EINVAL;
 	}
 
+	if (pp_req->request_id <= ctx_data->last_flush_req)
+		CAM_WARN(CAM_PP,
+			"Anomaly submitting flushed req %llu [last_flush %llu] in ctx %s",
+			pp_req->request_id, ctx_data->last_flush_req,
+			ctx_data->ctx_id_string);
+
+	/* If requeue is in progress, let's wait before queuing this frame */
+	if (atomic_read(&ctx_data->requeue_in_progress)) {
+		mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
+		mutex_unlock(&hw_mgr->hw_mgr_mutex);
+
+		/* Wait for completion outside the lock */
+		if (!cam_common_wait_for_completion_timeout(&ctx_data->requeue_complete,
+			CAM_PP_HW_MGR_REQUEUE_REQ_TIMEOUT)) {
+			CAM_ERR(CAM_PP, "Requeue is stuck in ctx: %s, rejecting applying req: %llu",
+			ctx_data->ctx_id_string, pp_req->request_id);
+			return -EAGAIN;
+		}
+	}
+
+	/* Reacquire locks and re-check state */
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
+	mutex_lock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
+	if (ctx_data->ctx_state != CAM_PP_CTX_STATE_ACQUIRED) {
+		CAM_ERR(CAM_PP, "%s not in use", ctx_data->ctx_id_string);
+		mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
+		mutex_unlock(&hw_mgr->hw_mgr_mutex);
+		return -EINVAL;
+	}
+
 	if (cam_presil_mode_enabled()) {
 		CAM_INFO(CAM_PP,
 			"Sending relevant buffers for request: %llu to presil on ctx: %s",
@@ -1525,12 +1654,6 @@ static int __cam_pp_hw_mgr_config_hw(void *hw_priv,
 			goto err;
 		}
 	}
-
-	if (pp_req->request_id <= ctx_data->last_flush_req)
-		CAM_WARN(CAM_PP,
-			"Anomaly submitting flushed req %llu [last_flush %llu] in ctx %s",
-			pp_req->request_id, ctx_data->last_flush_req,
-			ctx_data->ctx_id_string);
 
 	hw_update_entries = config_args->hw_update_entries;
 
@@ -1577,6 +1700,7 @@ static int __cam_pp_hw_mgr_config_hw(void *hw_priv,
 	CAM_DBG(CAM_REQ|CAM_PP, "Config queued for req_id %llu on stream: %s",
 		pp_req->request_id, ctx_data->ctx_id_string);
 
+	list_add_tail(&ctx_data->active_req_list, &pp_req->list);
 	mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
 	mutex_unlock(&hw_mgr->hw_mgr_mutex);
 
@@ -1831,6 +1955,7 @@ static int __cam_pp_hw_mgr_prepare_update(void *hw_mgr_priv,
 	CAM_DBG(CAM_PP, "Req: %llu prepared for stream: %s",
 		pp_req->request_id, ctx_data->ctx_id_string);
 
+	INIT_LIST_HEAD(&pp_req->list);
 	prepare_args->priv = pp_req;
 	if (cam_presil_mode_enabled())
 		pp_req->packet = packet;
@@ -1875,7 +2000,7 @@ static int __cam_pp_hw_mgr_release_ctx_locked(
 			ctx_data->ctx_id_string);
 
 	__cam_pp_hw_mgr_ctx_remove_bw(hw_mgr, ctx_data);
-	for (int i = 0; i < ctx_data->current_req_cnt; i++) {
+	for (int i = 0; i < hw_mgr->device_cfg->max_requests_per_stream; i++) {
 		if (!ctx_data->req_list[i])
 			continue;
 
@@ -2177,6 +2302,10 @@ static int __cam_pp_hw_mgr_acquire(void *hw_mgr_priv,
 	__cam_pp_get_supported_clk_rates(ctx_data);
 	__cam_pp_ctx_req_timer_start(ctx_data);
 	__cam_pp_device_timer_start(hw_mgr, ctx_data->device_info);
+
+	INIT_LIST_HEAD(&ctx_data->active_req_list);
+	init_completion(&ctx_data->requeue_complete);
+	atomic_set(&ctx_data->requeue_in_progress, 0);
 
 	ctx_data->device_info->active_ctx_dev_count++;
 	ctx_data->ctx_state = CAM_PP_CTX_STATE_ACQUIRED;

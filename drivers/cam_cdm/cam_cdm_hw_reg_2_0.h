@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_cdm.h"
@@ -227,6 +227,7 @@ static struct cam_cdm_common_regs cdm_hw_2_0_cmn_reg_offset = {
 	.perf_reg = NULL,
 	.icl_reg = &cdm_2_0_icl,
 	.spare = 0x1fc,
+	.core_enable_mask = 0x1,
 };
 
 static struct cam_cdm_common_reg_data cdm_hw_2_0_cmn_reg_data = {
