@@ -9,6 +9,7 @@
 #include <linux/types.h>
 #include <linux/completion.h>
 #include "cam_pp_hw_mgr_intf.h"
+#include "cam_pp_packet_builder.h"
 #include "cam_cpas_api.h"
 
 #define CAM_PP_HW_MGR_NAME_LMT        256
@@ -143,6 +144,77 @@ struct cam_pp_ctx_clk_info {
 	bool bw_included;
 };
 
+/*
+ * struct cam_pp_generic_blob_info
+ *
+ * @prepare: Payload for prepare command
+ * @pp_req:  Req placehold data struct associated with the blob
+ */
+struct cam_pp_generic_blob_info {
+	struct cam_hw_prepare_update_args *prepare;
+	struct cam_pp_hw_mgr_ctx_request *pp_req;
+};
+
+/*
+ * struct cam_pp_hw_mgr_req_hangdump
+ *
+ * @mem_handle: Mem handle
+ * @offset:     Cmd buffer offset
+ * @len:        length of the hangdump buffer
+ * @is_valid:   If set hangdump buf for this req has been
+ *              populated
+ */
+struct cam_pp_hw_mgr_req_hangdump {
+	int32_t mem_handle;
+	uint32_t offset;
+	size_t len;
+	bool is_valid;
+};
+
+/**
+ * struct cam_pp_hw_mgr_request
+ *
+ * @request_id:        Request Id
+ * @list_entry_idx:    Index in the ctx req list
+ * @submit_timestamp:  Submit timestamp to hw
+ * @batch_size:        Number of frames in the batch
+ * @num_passes:        Number of passes per frame
+ * @num_stripes:       Number of stripes per pass
+ * @setting_chk_mask:  Mask to check for different cmd buf
+ *                     settings (batch/frame/pass etc)
+ * @kmd_cmd_buf_info:  KMD cmd buffer info
+ * @cdm_cmd:           CDM cmd placeholder
+ * @hangdump_buf:      Hangdump buffer
+ * @rd_io_mask:        Represent which read clients have been provided a buffer
+ *                     using a bitmask
+ * @wr_io_mask:        Represent which read clients have been provided a buffer
+ *                     using a bitmask
+ * @wr_io_cfg:         Write IO config associated with this request
+ * @rd_io_cfg:         Read IO config associated with this request
+ * @cmd_buf_mem_hdl:   Mem handle corresponding to the post processor config meta
+ * @packet:            Packet data structure for presil infra
+ */
+struct cam_pp_hw_mgr_ctx_request {
+	uint64_t request_id;
+	uint8_t list_entry_idx;
+	ktime_t submit_timestamp;
+	uint8_t batch_size;
+	uint8_t num_passes;
+	uint8_t *num_stripes;
+	uint8_t setting_chk_mask[CAM_PP_MAX_BATCH_SIZE];
+	struct cam_kmd_buf_info kmd_cmd_buf_info;
+	struct cam_cdm_bl_request *cdm_cmd;
+	struct cam_pp_hw_mgr_req_hangdump hangdump_buf;
+	uint8_t rd_io_mask;
+	uint8_t wr_io_mask;
+	struct cam_pp_hw_io_config
+		wr_io_cfg[CAM_PP_HW_MGR_CTX_MAX_RES];
+	struct cam_pp_hw_io_config
+		rd_io_cfg[CAM_PP_HW_MGR_CTX_MAX_RES];
+	int32_t cmd_buf_mem_hdl;
+	void *packet;
+};
+
 /**
  * struct cam_pp_ctx_acquire_data
  *
@@ -161,30 +233,35 @@ struct cam_pp_ctx_acquire_data {
 /**
  * struct cam_pp_hw_ctx_data
  *
- * @ctx_id:                  ID associated with this stream/ctx
- * @ctx_state:               State of the ctx - acquired/inactive etc.
- * @current_req_cnt:         Current req count associated with this context,
+ * @ctx_id:                  ID associated with this stream/context
+ * @ctx_state:               State of the context - acquired/inactive etc.
+ * @current_req_cnt:         Current request count associated with this context,
  *                           includes pending & active
  * @stream_type:             RT/NRT/SRT etc.
  * @last_flush_req:          Last request that was flushed for this stream
- * @context_priv:            Priv data associated with core context
- * @hw_mgr_priv:             Priv data associated with the HW mgr
- * @ctx_id_string:           Stream/ctx name
+ * @context_priv:            Private data associated with core context
+ * @hw_mgr_priv:             Private data associated with the HW manager
+ * @ctx_id_string:           Stream/context name
  * @num_in_res:              Number of input resources
- * @in_res:                  Info on Input resources acquired for this stream
+ * @in_res:                  Info on input resources acquired for this stream
  * @num_out_res:             Number of output resources
- * @out_res:                 Info on Output resources acquired for this stream
- * @ctxt_event_cb:           Event cb for core context
+ * @out_res:                 Info on output resources acquired for this stream
+ * @ctxt_event_cb:           Event callback for core context
  * @device_info:             Device info associated with this context
- * @watch_dog:               WD ctx timer
- * @watch_dog_reset_counter: WD reset counter
- * @frame_timeout:           Frame timeout value computed based on the stream type
- * @bitmap:                  Bitmap to find free req slot
+ * @watch_dog:               Watchdog context timer
+ * @watch_dog_reset_counter: Watchdog reset counter
+ * @frame_timeout:           Frame timeout value computed based on stream type
+ * @bitmap:                  Bitmap to find free request slot
  * @bits:                    Size of bitmap
- * @cdm_handle:              Handle associated with the acquired cdm
- * @cdm_ops:                 CDM specific ops obtained post acquire
- * @ctx_clk_info:            Clock info for this stream/ctx
- * @acq_inputs:              Specific acquire params
+ * @cdm_handle:              Handle associated with the acquired CDM
+ * @cdm_ops:                 CDM-specific operations obtained post-acquire
+ * @ctx_clk_info:            Clock info for this stream/context
+ * @acq_inputs:              Specific acquire parameters
+ * @src_tbl:                 Unique buffer handle table for source buffers to
+ *                           accelerate patching process
+ * @dst_tbl:                 Unique buffer handle table for destination buffers to
+ *                           accelerate patching process
+ * @req_list:                Request list maintained for this stream/context
  */
 struct cam_pp_hw_ctx_data {
 	int ctx_id;
@@ -210,6 +287,9 @@ struct cam_pp_hw_ctx_data {
 	struct cam_cdm_utils_ops *cdm_ops;
 	struct cam_pp_ctx_clk_info ctx_clk_info;
 	struct cam_pp_ctx_acquire_data acq_inputs;
+	struct cam_patch_unique_buf_tbl *src_tbl;
+	struct cam_patch_unique_buf_tbl *dst_tbl;
+	struct cam_pp_hw_mgr_ctx_request **req_list;
 };
 
 /**
@@ -236,11 +316,9 @@ struct cam_pp_hw_device_info {
 /**
  * struct cam_pp_hw_mgr - PP HW manager data structure
  *
- * @name:                 HW Mgr name
- * @hw_mgr_type:          HW Mgr Type
+ * @device_cfg:           Device driver specific configuration related to this HW manager
  * @open_cnt:             Number of times the driver has been opened
  * @active_ctx_cnt:       Number of active streams currently
- * @max_contexts:         Maximum number of contexts supported
  * @dentry:               Debugfs entry
  * @hw_capability_mask:   HW cap mask
  * @device_info:          Device info for all devices handled by this HW mgr
@@ -261,14 +339,12 @@ struct cam_pp_hw_device_info {
  * @free_bh_payload_list: Free BH payload list
  */
 struct cam_pp_hw_mgr {
-	/* HW Manager Type */
-	char *name;
-	enum cam_pp_subdev_type hw_mgr_type;
+	/* HW Manager caps */
+	const struct cam_pp_subdev_cfg *device_cfg;
 
 	/* Counters */
 	int32_t open_cnt;
 	uint32_t active_ctx_cnt;
-	uint32_t max_contexts;
 
 	/* Debug related */
 	struct dentry *dentry;

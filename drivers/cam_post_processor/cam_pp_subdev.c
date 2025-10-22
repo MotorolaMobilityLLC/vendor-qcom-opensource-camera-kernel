@@ -200,8 +200,8 @@ static int __cam_pp_subdev_component_bind(struct device *dev,
 		goto unregister;
 	}
 
-	rc = cam_pp_hw_mgr_init(subdev->subdev_cfg->name, subdev->subdev_cfg->max_supported_streams,
-		subdev->subdev_type, pdev->dev.of_node, &hw_mgr_intf, &subdev->hw_mgr, &iommu_hdl);
+	rc = cam_pp_hw_mgr_init(subdev->subdev_cfg, pdev->dev.of_node,
+		&hw_mgr_intf, &subdev->hw_mgr, &iommu_hdl);
 	if (rc) {
 		CAM_ERR(CAM_PP, "Failed to initialize PP HW manager for %s with rc: %d",
 			subdev->subdev_cfg->name, rc);
@@ -297,6 +297,8 @@ static const struct cam_pp_subdev_cfg cpp_subdev_cfg = {
 	.name = "cam-custom-pp",
 	.max_supported_streams = 10,
 	.max_requests_per_stream = 10,
+	.max_passes_supported = 2,
+	.striping_en = false,
 	.type = CAM_CPP_SUBDEV_TYPE,
 };
 

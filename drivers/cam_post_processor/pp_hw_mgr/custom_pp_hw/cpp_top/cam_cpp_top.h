@@ -130,6 +130,7 @@ struct cam_cpp_top_reg_offset_cmn {
  *
  * @cdm_wait_for_idle_bit   : Bit mask to wait for CDM idle
  * @cdm_wait_for_wr_done    : Bit mask to wait for CDM write done
+ * @cdm_wait_for_rup_done   : Bit mask to wait for CDM rup done
  * @top_err_irq_mask        : Mask for top error IRQ
  * @top_rst_done_mask       : Mask for reset done IRQ
  * @top_cpp_irq_mask        : Mask for CIP IRQ
@@ -142,6 +143,7 @@ struct cam_cpp_top_reg_offset_cmn {
 struct cam_cpp_top_reg_values_cmn {
 	uint32_t cdm_wait_for_idle_bit;
 	uint32_t cdm_wait_for_wr_done;
+	uint32_t cdm_wait_for_rup_done;
 	uint32_t top_err_irq_mask;
 	uint32_t top_rst_done_mask;
 	uint32_t top_cpp_irq_mask;

@@ -15,21 +15,6 @@
 #include "cam_pp_context.h"
 
 /**
- * struct cam_pp_subdev_cfg - Camera PP subdevice driver config
- *
- * @name:                    PP subdev name
- * @max_supported_streams:   Maximum supported contexts
- * @max_requests_per_stream: Maximum requests per context
- * @subdev_type:             Determines the subdev type
- */
-struct cam_pp_subdev_cfg {
-	char *name;
-	int max_supported_streams;
-	int64_t max_requests_per_stream;
-	enum cam_pp_subdev_type type;
-};
-
-/**
  * struct cam_pp_subdev - Camera PP V4l2 subdevice node
  *
  * @sd:                    Common camera subdevice node

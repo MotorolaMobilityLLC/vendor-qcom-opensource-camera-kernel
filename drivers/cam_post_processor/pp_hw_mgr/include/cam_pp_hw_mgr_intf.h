@@ -19,9 +19,6 @@
 #define CAM_PP_HW_RELEASE_CMD     0x2
 #define CAM_PP_HW_CLK_DISABLE_CMD 0x3
 
-#define CAM_PP_HW_REQ_MAX_STRIPES   1
-#define CAM_PP_HW_REQ_MAX_PASSES    2
-
 enum cam_pp_subdev_type {
 	CAM_CPP_SUBDEV_TYPE = 1,
 };
@@ -56,6 +53,25 @@ enum cam_pp_hw_error_type {
 };
 
 /**
+ * struct cam_pp_subdev_cfg - Camera PP subdevice driver config
+ *
+ * @name:                    PP subdev name
+ * @max_supported_streams:   Maximum supported contexts
+ * @max_requests_per_stream: Maximum requests per context
+ * @max_passes_supported:    Maximum number of passes supported by this HW driver
+ * @subdev_type:             Determines the subdev type
+ * @striping_en:             Determines if striping is enabled for this HW driver
+ */
+struct cam_pp_subdev_cfg {
+	char *name;
+	uint32_t max_supported_streams;
+	int64_t max_requests_per_stream;
+	uint32_t max_passes_supported;
+	enum cam_pp_subdev_type type;
+	bool striping_en;
+};
+
+/**
  * struct cam_pp_hw_frame_done_evt_data
  * @buf_done_data: buf done payload
  * @frame_status: frame status (success/cancel/error)
@@ -81,14 +97,18 @@ struct cam_pp_hw_error_evt_data {
  *
  * @Brief:    PP hw intf pointer and pid list data
  *
- * @hw_intf:  PP hw intf pointer
- * @num_pid:  Number of pids for given hw
- * @pid:      hw pid values
+ * @hw_intf:          PP hw intf pointer
+ * @num_pid:          Number of pids for given hw
+ * @pid:              HW pid values
+ * @wait_for_idle:    wait for_idle select
+ * @wait_for_wr_done: wait for rup done select
  */
 struct cam_pp_hw_intf_data {
 	struct cam_hw_intf *hw_intf;
 	uint32_t            num_pid;
 	uint32_t           *pid;
+	uint32_t            wait_for_idle;
+	uint32_t            wait_for_rup_done;
 };
 
 /**
@@ -96,17 +116,18 @@ struct cam_pp_hw_intf_data {
  *
  * @version:       Device HW version
  * @num_out_ports: Number of output ports supported on this device
- * @out_port_mask: Out port definition set as a bit position
+ * @out_base:      Output port base definition
  * @num_in_ports:  Number of input ports supported on this device
- * @in_port_mask:  In port definition set as a bit position
+ * @in_base:       Input port base definition
  */
 struct cam_pp_hw_capability {
 	uint32_t version;
 	uint32_t num_out_ports;
-	uint64_t out_port_mask;
+	uint32_t out_base;
 	uint32_t num_in_ports;
-	uint64_t in_port_mask;
+	uint32_t in_base;
 };
+
 
 /**
  * TH handler prototype
@@ -186,19 +207,17 @@ int cam_cpp_hw_init(struct cam_pp_hw_intf_data **pp_hw_intf_data,
  * cam_pp_hw_mgr_init()
  *
  * @brief:              Initialize the PP hardware manager. This is the
- *                      etnry functinon for the PP HW manager.
+ *                      entry functinon for the PP HW manager.
  *
- * @dev_name:           Driver device name
- * @max_contexts:       Maximum number of streams supported by this hw_mgr
- * @dev_type:           The driver device type HW mgr is being initialized
+ * @dev_cfg:            Device specific config pertaining to this hw_mgr
  * @of_node:            Device node to determine HW instances
  * @hw_mgr_intf:        Hardware manager object returned (o/p)
  * @pp_hw_mgr:          PP HW mgr that is initialized for a given subdevice (o/p)
  * @iommu_hdl:          Iommu handle to be returned (o/p)
  */
-int cam_pp_hw_mgr_init(char *dev_name, uint32_t max_contexts,
-	enum cam_pp_subdev_type dev_type, struct device_node *of_node,
-	struct cam_hw_mgr_intf *hw_mgr_intf, void **pp_hw_mgr, int *iommu_hdl);
+int cam_pp_hw_mgr_init(const struct cam_pp_subdev_cfg *dev_cfg,
+	struct device_node *of_node, struct cam_hw_mgr_intf *hw_mgr_intf,
+	void **pp_hw_mgr, int *iommu_hdl);
 
 /**
  * cam_pp_hw_mgr_deinit()

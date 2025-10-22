@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/types.h>
@@ -89,7 +89,7 @@ struct cdm_dmi_cmd {
 	unsigned int addr;
 	unsigned int DMIAddr  : 24;
 	unsigned int DMISel   : 8;
-} __attribute__((__packed__));
+} __packed;
 
 /**
  * struct cdm_indirect_cmd - Definition for a CDM indirect buffer command.
@@ -1025,6 +1025,21 @@ static long cam_cdm_util_dump_perf_ctrl_cmd(uint32_t *cmd_buf_addr)
 	CAM_INFO(CAM_CDM, "PERF_CTRL");
 
 	return ret;
+}
+
+uint32_t *cam_cdm_util_write_dmi(uint32_t *cdm_dmi_cmd, uint32_t *pCmdBuffer)
+{
+	struct cdm_dmi_cmd *dmi_cmd;
+
+	if (!cdm_dmi_cmd || !pCmdBuffer) {
+		CAM_ERR(CAM_PP, "Invalid args dmi_cmd_buf: %pK pCmdBuffers: %pK",
+			cdm_dmi_cmd, pCmdBuffer);
+		return ERR_PTR(-EINVAL);
+	}
+
+	dmi_cmd = (struct cdm_dmi_cmd *)cdm_dmi_cmd;
+	return cam_cdm_write_dmi(pCmdBuffer, 0, dmi_cmd->DMIAddr,
+		dmi_cmd->DMISel, dmi_cmd->addr, dmi_cmd->length);
 }
 
 bool cam_cdm_util_validate_cmd_buf(

@@ -176,8 +176,9 @@ static struct cam_cpp_top_reg_offset_cmn cpp_v1190_top_common = {
 };
 
 static struct cam_cpp_top_reg_values_cmn cpp_v1190_top_reg_values = {
-	.cdm_wait_for_idle_bit   = BIT(0),
+	.cdm_wait_for_idle_bit   = BIT(2),
 	.cdm_wait_for_wr_done    = BIT(1),
+	.cdm_wait_for_rup_done   = BIT(0),
 	.top_err_irq_mask        = 0x20,
 	.top_rst_done_mask       = 0x8,
 	.top_cpp_irq_mask        = 0x4,

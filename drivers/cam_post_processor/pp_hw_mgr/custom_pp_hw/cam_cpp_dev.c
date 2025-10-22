@@ -129,6 +129,11 @@ static int cam_cpp_dev_component_bind(struct device *dev,
 	for (i = 0; i < cpp_soc_priv->num_pid; i++)
 		cam_cpp_hw_list[cpp_hw_intf->hw_idx].pid[i] = cpp_soc_priv->pid[i];
 
+	cam_cpp_hw_list[cpp_hw_intf->hw_idx].wait_for_idle =
+		hw_info->top_hw_info->common_values->cdm_wait_for_idle_bit;
+	cam_cpp_hw_list[cpp_hw_intf->hw_idx].wait_for_rup_done =
+		hw_info->top_hw_info->common_values->cdm_wait_for_rup_done;
+
 	CAM_DBG(CAM_PP,
 		"Custom post processor[%d] component bound successfully", cpp_hw_intf->hw_idx);
 	CAM_GET_TIMESTAMP(ts_end);
