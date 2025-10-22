@@ -40,6 +40,14 @@
 
 #define CAM_PP_HW_MGR_REQUEUE_REQ_TIMEOUT msecs_to_jiffies(100)
 
+enum cam_pp_hw_mgr_req_states {
+	CAM_PP_REQ_INVALID_STATE,
+	CAM_PP_REQ_PREPARED_STATE,
+	CAM_PP_REQ_APPLIED_STATE,
+	CAM_PP_REQ_REAPPLIED_STATE,
+	CAM_PP_REQ_SERVICED_STATE,
+};
+
 /**
  * struct cam_pp_irq_bh_work_data
  *
@@ -179,6 +187,7 @@ struct cam_pp_hw_mgr_req_hangdump {
  * @list:              List head for linking this req to different lists
  * @request_id:        Request Id
  * @list_entry_idx:    Index in the ctx req list
+ * @state:             Request state
  * @submit_timestamp:  Submit timestamp to hw
  * @batch_size:        Number of frames in the batch
  * @num_passes:        Number of passes per frame
@@ -201,7 +210,8 @@ struct cam_pp_hw_mgr_ctx_request {
 	struct list_head list;
 	uint64_t request_id;
 	uint8_t list_entry_idx;
-	ktime_t submit_timestamp;
+	enum cam_pp_hw_mgr_req_states state;
+	struct timespec64 submit_timestamp;
 	uint8_t batch_size;
 	uint8_t num_passes;
 	uint8_t *num_stripes;

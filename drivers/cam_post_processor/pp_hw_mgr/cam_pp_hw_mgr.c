@@ -78,10 +78,16 @@ static void __cam_pp_hw_mgr_cleanup_req(
 	struct cam_pp_hw_mgr_ctx_request *pp_req,
 	struct cam_pp_hw_ctx_data *ctx_data)
 {
-	int idx = pp_req->list_entry_idx;
+	int idx;
+
+	if (!pp_req)
+		return;
+
+	idx = pp_req->list_entry_idx;
 
 	/* Check if anything else needs cleaning up */
 	cam_mem_put_cpu_buf(pp_req->kmd_cmd_buf_info.handle);
+	pp_req->state = CAM_PP_REQ_INVALID_STATE;
 	CAM_MEM_FREE(pp_req->cdm_cmd);
 	__cam_pp_hw_mgr_free_pass_info(pp_req);
 	CAM_MEM_FREE(ctx_data->req_list[idx]);
@@ -120,6 +126,7 @@ static int __cam_pp_hw_mgr_resubmit_requests(
 				pp_req->request_id, ctx_data->ctx_id_string);
 			break;
 		}
+		pp_req->state = CAM_PP_REQ_REAPPLIED_STATE;
 	}
 
 	atomic_set(&ctx_data->requeue_in_progress, 0);
@@ -220,11 +227,12 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 		buf_data.evt_param = CAM_SYNC_COMMON_EVENT_SUCCESS;
 		buf_data.request_id = pp_req->request_id;
 		CAM_GET_BOOT_TIMESTAMP(buf_data.timestamp);
+		pp_req->state = CAM_PP_REQ_SERVICED_STATE;
 		list_del_init(&pp_req->list);
 		ctx->ctxt_event_cb(ctx->context_priv, CAM_CTX_EVT_ID_SUCCESS, &buf_data);
-
 		CAM_DBG(CAM_PP, "%s signaling done for req: %llu",
 			ctx->ctx_id_string, pp_req->request_id);
+		__cam_pp_hw_mgr_cleanup_req(pp_req, ctx);
 	}
 		break;
 	case CAM_CDM_CB_STATUS_HW_RESUBMIT: {
@@ -268,6 +276,7 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 
 		CAM_DBG(CAM_PP, "%s signaling error [status: %u] for req: %llu",
 			ctx->ctx_id_string, status, pp_req->request_id);
+		__cam_pp_hw_mgr_cleanup_req(pp_req, ctx);
 	}
 		break;
 	default:
@@ -276,9 +285,6 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 			status, ctx->ctx_id_string, pp_req->request_id);
 		break;
 	}
-
-	__cam_pp_hw_mgr_cleanup_req(pp_req, ctx);
-
 unlock:
 	mutex_unlock(&hw_mgr->ctx_mutex[ctx->ctx_id]);
 }
@@ -1699,6 +1705,8 @@ static int __cam_pp_hw_mgr_config_hw(void *hw_priv,
 
 	CAM_DBG(CAM_REQ|CAM_PP, "Config queued for req_id %llu on stream: %s",
 		pp_req->request_id, ctx_data->ctx_id_string);
+	CAM_GET_BOOT_TIMESTAMP(pp_req->submit_timestamp);
+	pp_req->state = CAM_PP_REQ_APPLIED_STATE;
 
 	list_add_tail(&ctx_data->active_req_list, &pp_req->list);
 	mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
@@ -1956,6 +1964,7 @@ static int __cam_pp_hw_mgr_prepare_update(void *hw_mgr_priv,
 		pp_req->request_id, ctx_data->ctx_id_string);
 
 	INIT_LIST_HEAD(&pp_req->list);
+	pp_req->state = CAM_PP_REQ_PREPARED_STATE;
 	prepare_args->priv = pp_req;
 	if (cam_presil_mode_enabled())
 		pp_req->packet = packet;
@@ -1976,6 +1985,125 @@ unlock:
 	return rc;
 }
 
+static int __cam_pp_hw_mgr_flush_req(
+	struct cam_pp_hw_ctx_data *ctx_data,
+	struct cam_hw_flush_args *flush_args)
+{
+	int rc = -EINVAL;
+	struct cam_pp_hw_mgr *hw_mgr = ctx_data->hw_mgr_priv;
+	int64_t request_id = *(int64_t *)flush_args->flush_req_pending[0];
+
+	for (int i = 0; i < hw_mgr->device_cfg->max_requests_per_stream; i++) {
+		if (!ctx_data->req_list[i])
+			continue;
+
+		if (ctx_data->req_list[i]->request_id != request_id)
+			continue;
+
+		if (ctx_data->req_list[i]->state > CAM_PP_REQ_PREPARED_STATE) {
+			CAM_ERR(CAM_PP, "%s req: %llu already applied cannot cancel",
+				ctx_data->ctx_id_string, request_id);
+			return -EPERM;
+		}
+
+		__cam_pp_hw_mgr_cleanup_req(ctx_data->req_list[i], ctx_data);
+		rc = 0;
+		CAM_DBG(CAM_PP, "%s req: %llu canceled successfully",
+			ctx_data->ctx_id_string, request_id);
+		break;
+	}
+
+	return rc;
+}
+
+static int __cam_pp_hw_mgr_flush_all_locked(
+	struct cam_pp_hw_ctx_data *ctx_data,
+	struct cam_hw_flush_args *flush_args)
+{
+	int rc;
+	struct cam_pp_hw_mgr *hw_mgr = ctx_data->hw_mgr_priv;
+	struct cam_pp_hw_device_info *device_info = ctx_data->device_info;
+
+	rc = cam_cdm_flush_hw(ctx_data->cdm_handle);
+	if (rc)
+		CAM_ERR(CAM_PP, "%s cdm flush failed with rc: %d",
+			ctx_data->ctx_id_string, rc);
+
+	rc = device_info->dev_intf[0]->hw_intf->hw_ops.reset(
+		device_info->dev_intf[0]->hw_intf->hw_priv, NULL, 0x0);
+	if (rc)
+		CAM_ERR(CAM_PP, "%s device reset failed with rc: %d",
+			ctx_data->ctx_id_string, rc);
+
+	for (int i = 0; i < hw_mgr->device_cfg->max_requests_per_stream; i++) {
+		if (!ctx_data->req_list[i])
+			continue;
+
+		__cam_pp_hw_mgr_cleanup_req(ctx_data->req_list[i], ctx_data);
+	}
+
+	return rc;
+}
+
+static void __cam_pp_hw_mgr_flush_dump(
+	const char *ctx_id_string,
+	struct cam_hw_flush_args *flush_args)
+{
+	for (int i = 0; i < flush_args->num_req_active; i++) {
+		CAM_DBG(CAM_PP, "Flushing active request %lld in ctx %s",
+			*(int64_t *)flush_args->flush_req_active[i],
+			ctx_id_string);
+	}
+
+	for (int i = 0; i < flush_args->num_req_pending; i++) {
+		CAM_DBG(CAM_PP, "Flushing pending request %lld in ctx %s",
+			*(int64_t *)flush_args->flush_req_pending[i],
+			ctx_id_string);
+	}
+}
+
+static int __cam_pp_hw_mgr_flush(void *hw_priv, void *hw_flush_args)
+{
+	int rc;
+	struct cam_hw_flush_args *flush_args = hw_flush_args;
+	struct cam_pp_hw_ctx_data *ctx_data;
+	struct cam_pp_hw_mgr *hw_mgr = hw_priv;
+
+	if ((!hw_priv) || (!hw_flush_args)) {
+		CAM_ERR(CAM_PP,
+			"Invalid input params hw_priv: %pK flush_args: %pK",
+			hw_priv, hw_flush_args);
+		return -EINVAL;
+	}
+
+	ctx_data = flush_args->ctxt_to_hw_map;
+	if (!ctx_data) {
+		CAM_ERR(CAM_PP, "Invalid ctx ptr: %pK", ctx_data);
+		return -EINVAL;
+	}
+
+	ctx_data->last_flush_req = flush_args->last_flush_req;
+	CAM_DBG(CAM_PP, "%s flush_type: %u last_flush: %llu",
+		ctx_data->ctx_id_string, flush_args->flush_type,
+		ctx_data->last_flush_req);
+
+	mutex_lock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
+	switch (flush_args->flush_type) {
+	case CAM_FLUSH_TYPE_ALL:
+		__cam_pp_hw_mgr_flush_dump(ctx_data->ctx_id_string, flush_args);
+		rc = __cam_pp_hw_mgr_flush_all_locked(ctx_data, flush_args);
+		break;
+	case CAM_FLUSH_TYPE_REQ:
+		rc = __cam_pp_hw_mgr_flush_req(ctx_data, flush_args);
+		break;
+	default:
+		CAM_ERR(CAM_PP, "Flush type: %u not supported", flush_args->flush_type);
+		rc = -EINVAL;
+		break;
+	}
+	mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
+	return rc;
+}
 
 static int __cam_pp_hw_mgr_release_ctx_locked(
 	struct cam_pp_hw_mgr *hw_mgr,
@@ -2776,6 +2904,7 @@ int cam_pp_hw_mgr_init(const struct cam_pp_subdev_cfg *dev_cfg,
 	hw_mgr_intf->hw_release = __cam_pp_hw_mgr_release;
 	hw_mgr_intf->hw_prepare_update = __cam_pp_hw_mgr_prepare_update;
 	hw_mgr_intf->hw_config = __cam_pp_hw_mgr_config_hw;
+	hw_mgr_intf->hw_flush = __cam_pp_hw_mgr_flush;
 
 	rc = cam_smmu_get_handle(dev_cfg->name, &hw_mgr->pp_iommu_hdl.non_secure);
 	if (rc) {
