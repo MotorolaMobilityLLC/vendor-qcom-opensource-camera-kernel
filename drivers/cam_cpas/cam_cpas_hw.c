@@ -2878,13 +2878,116 @@ static void cam_cpas_util_dump_header(struct cam_cpas *cpas_core)
 	}
 }
 
+static void cam_cpas_dump_camnoc_common_query(struct cam_cpas *cpas_core,
+	enum cam_camnoc_hw_type camnoc_type)
+{
+	int i;
+	struct camnoc_xrt_query_info *camnoc_query = cpas_core->camnoc_query[camnoc_type];
+	const struct CAMNOC_COMMON_QUERY *camnoc_lut = &camnoc_query->camnoc_lut;
+	uint32_t  niu_type, niu_index, index, niu_instance;
+	const char *camnoc_type_str[CAM_CAMNOC_HW_TYPE_MAX] = {"HW_COMBINED", "RT", "NRT", "PDX"};
+	const struct CAMNOC_COMMON_NIU *niu = NULL;
+	const char *name;
+	uint32_t qns_port = 0, num_msf_ports = 0;
+	char port_name[64], core_info[96];
+	struct cam_camnoc_xrt_reg_offset *reg_offset = NULL;
+	int32_t niu_max_index = 0;
+
+	if (!cpas_core->hw_info || !cpas_core->hw_info->camnoc_info[camnoc_type]) {
+		CAM_ERR(CAM_CPAS, "Invalid hw_info: %pK", cpas_core->hw_info);
+		return;
+	}
+
+	reg_offset = cpas_core->hw_info->camnoc_info[camnoc_type]->reg_offset;
+	niu_max_index = reg_offset->niu_index_range[0].end_index -
+		reg_offset->niu_index_range[0].start_index + 1;
+	CAM_INFO(CAM_CPAS, "=====================================================================");
+	CAM_INFO(CAM_CPAS, "================= Printing %s CAMNOC info ===========================",
+		camnoc_type_str[camnoc_type]);
+	CAM_INFO(CAM_CPAS, "=====================================================================");
+
+	CAM_INFO(CAM_CPAS, "Query data sizes : lut_depth: %zu, struct size: %zu",
+		camnoc_query->lut_depth, sizeof(struct CAMNOC_COMMON_QUERY));
+	CAM_INFO(CAM_CPAS, "niu_type=0x%x Valid NIUs :", camnoc_lut->niu_type);
+	CAM_INFO(CAM_CPAS, "UBWC Encoder mask: 0x%x ", camnoc_lut->ubwc_encoder_present);
+	CAM_INFO(CAM_CPAS, "UBWC Decoder mask: 0x%x ", camnoc_lut->ubwc_decoder_present);
+
+	niu_type = camnoc_lut->niu_type;
+
+	while (niu_type) {
+		/* Find the NIU index that is SET starting from LSB (0-indexed) */
+		niu_index = __ffs(niu_type);
+		name = (niu_index < ARRAY_SIZE(g_niu_type_names)) ?
+			g_niu_type_names[niu_index] : "UNKNOWN";
+
+		CAM_INFO(CAM_CPAS, "NIU[%02d] : %s_%s : enc=%d, dec=%d",
+			niu_index, camnoc_type_str[camnoc_type], name,
+			(camnoc_lut->ubwc_encoder_present & BIT(niu_index)) ? 1 : 0,
+			(camnoc_lut->ubwc_decoder_present & BIT(niu_index)) ? 1 : 0);
+		/* Clear current set bit (NIU Index) & move to the next index in niu_type */
+		niu_type &= ~BIT(niu_index);
+	}
+
+	niu_type = camnoc_lut->niu_type;
+	while (niu_type) {
+		/* Find the NIU index that is SET starting from LSB (0-indexed) */
+		niu_index = __ffs(niu_type);
+		niu = &camnoc_lut->niu[niu_index];
+		name = (niu_index < ARRAY_SIZE(g_niu_type_names)) ?
+			g_niu_type_names[niu_index] : "UNKNOWN";
+		CAM_INFO(CAM_CPAS, "=====================NIU[%02d] : %s Info =====================",
+			niu_index, name);
+		CAM_INFO(CAM_CPAS, "INITIDBASE=%d, MIDBASE=%d, OT=%d, BUS_WIDTH=%d",
+			niu->info_0.bits.INITIDBASE, niu->info_0.bits.MIDBASE, niu->info_0.bits.OT,
+			niu->info_0.bits.BUS_WIDTH);
+		CAM_INFO(CAM_CPAS, "BUFFER=%d, NUM_MSF_PORTS=%d",
+			niu->info_1.bits.BUFFER, niu->info_1.bits.NUM_MSF_PORTS);
+		CAM_INFO(CAM_CPAS, "QNS Ports Mask(0x%x) :", niu->niu_to_mnoc.bits.TO_MNOC);
+		qns_port = niu->niu_to_mnoc.bits.TO_MNOC;
+		while (qns_port) {
+			index = __ffs(qns_port);
+			CAM_INFO(CAM_CPAS, "   QNS_Port: %d", index);
+			qns_port &= ~(1U << index);
+		}
+		num_msf_ports = niu->info_1.bits.NUM_MSF_PORTS;
+		/* For ICP Ports connected to RDWR NIU, num_MSF_port is zero, hence use non zero
+		 * port mapping condition for iterating the loop and printing the port info for
+		 * ICP nodes.
+		 */
+		niu_instance = (niu_index % niu_max_index);
+		for (i = 0; ((i < num_msf_ports) || niu->port[i].u32All) &&
+			i < MAX_NUM_CAMNOC_COMMON_NIU_PORT;
+			i++) {
+			snprintf(port_name, 64, "%s%d_%s%d_MSF%d",
+				g_camnoc_niu_port_type_names[niu->port[i].bits.TYPE],
+				niu_instance,
+				g_camera_top_core_type_names[niu->port[i].bits.CORE_TYPE],
+				niu->port[i].bits.CORE_INSTANCE,
+				niu->port[i].bits.MSF_ID);
+			snprintf(core_info, 96,
+				"TYPE=%s, MSF_ID=%d, CORE_INSTANCE=%d, CORE_TYPE=%d",
+				g_camnoc_niu_port_type_names[niu->port[i].bits.TYPE],
+				niu->port[i].bits.MSF_ID,
+				niu->port[i].bits.CORE_INSTANCE,
+				niu->port[i].bits.CORE_TYPE);
+			CAM_INFO(CAM_CPAS,
+				"Port[%d][%s] : %s%d : %s, ======> Derived PID=%d",
+				i, port_name,
+				g_camera_top_core_type_names[niu->port[i].bits.CORE_TYPE],
+				niu->port[i].bits.CORE_INSTANCE,
+				core_info,
+				niu->info_0.bits.INITIDBASE + i);
+		}
+		/* Clear current set bit (NIU Index) & move to the next index in niu_type */
+		niu_type &= ~BIT(niu_index);
+	}
+}
+
 static void cam_cpas_util_dump_hw_query(struct cam_hw_info *cpas_hw)
 {
 	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
 	struct camera_top_query_info  *cam_top_query =
 		cpas_core->cam_top_query;
-	uint32_t *lut = NULL;
-	int32_t size, index;
 
 	if (cam_top_query) {
 		CAM_DBG(CAM_CPAS, "******************TITAN TOP QUERY******************");
@@ -2937,20 +3040,11 @@ static void cam_cpas_util_dump_hw_query(struct cam_hw_info *cpas_hw)
 			cam_top_query->cam_top_lut.features.bits.CAMNOC_SPLIT);
 	}
 
-	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]) {
-		size = sizeof(struct camnoc_xrt_query_info) / 4;
-		CAM_DBG(CAM_CPAS, "******************TITAN CAMNOC RT QUERY******************");
-		lut = (uint32_t *)(cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]);
-		for (index = 0; index < size; index++)
-			CAM_DBG(CAM_CPAS, "lut[%d]: 0x%x", index, *(lut + index));
-	}
+	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_RT])
+		cam_cpas_dump_camnoc_common_query(cpas_core, CAM_CAMNOC_HW_RT);
 
-	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]) {
-		CAM_DBG(CAM_CPAS, "******************TITAN CAMNOC NRT QUERY******************");
-		lut = (uint32_t *)(cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]);
-		for (index = 0; index < size; index++)
-			CAM_DBG(CAM_CPAS, "lut[%d]: 0x%x", index, *(lut + index));
-	}
+	if (cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT])
+		cam_cpas_dump_camnoc_common_query(cpas_core, CAM_CAMNOC_HW_NRT);
 }
 
 static int cam_cpas_hw_start(void *hw_priv, void *start_args,
@@ -5466,6 +5560,9 @@ static void cam_cpas_util_read_camnoc_xrt_query(struct camnoc_xrt_query_info *ca
 	/* Compute size of each NIU entries in 4-byte size */
 	num_entries = sizeof(struct CAMNOC_COMMON_NIU) / 4;
 
+	/* Calculate max niu_index per NIU Type */
+	max_niu_index = reg_offset->max_niu_num;
+
 	/* Here niu_type holds the indicies of each niu type RD/WR/RDWR
 	 * Its gauranted that we always have continuous NIU's enabled which
 	 * means niu_type: 0x7001 or 0x700F03F, there will not be any case
@@ -5475,10 +5572,6 @@ static void cam_cpas_util_read_camnoc_xrt_query(struct camnoc_xrt_query_info *ca
 	while (niu_type && (i < 3)) {
 		/* Find the NIU index that is SET starting from LSB (0-indexed) */
 		niu_index = __ffs(niu_type);
-
-		/* Calculate max niu_index per NIU Type */
-		max_niu_index = reg_offset->niu_index_range[i].end_index -
-			reg_offset->niu_index_range[i].start_index + 1 + niu_index;
 
 		/* Compute LUT Addr offset in LUT Table */
 		lut_addr_offset = (offsetof(struct CAMNOC_COMMON_QUERY, niu) / 4) +

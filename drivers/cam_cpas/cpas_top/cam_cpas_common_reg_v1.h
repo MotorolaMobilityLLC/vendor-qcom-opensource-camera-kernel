@@ -110,6 +110,7 @@ static struct cam_camnoc_xrt_reg_offset cam_cpas_reg_v1_offset = {
 	},
 	.niu_base         = CAM_CPAS_REG_V1_WR_NIU_BASE,
 	.niu_size         = CAM_CPAS_REG_V1_NIU_SIZE,
+	.max_niu_num      = CAM_CPAS_REG_V1_CAMNOC_MAX_NIU_NUM,
 	.max_wr_niu       = CAM_CPAS_REG_V1_MAX_POSSIBLE_WR_NIU,
 	.max_rd_niu       = CAM_CPAS_REG_V1_MAX_POSSIBLE_RD_NIU,
 	.max_rdwr_niu     = CAM_CPAS_REG_V1_MAX_POSSIBLE_RDWR_NIU,
