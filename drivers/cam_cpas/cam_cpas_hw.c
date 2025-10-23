@@ -6139,6 +6139,9 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 			CAM_ERR(CAM_CPAS, "failed in get_hw_info, rc=%d", rc);
 			goto disable_soc_res;
 		}
+		if (cpas_core->hw_info)
+			CAM_DBG(CAM_CPAS, "hw_info_version %d",
+				cpas_core->hw_info->hw_info_version);
 	} else {
 		CAM_ERR(CAM_CPAS, "Invalid get_hw_info");
 		goto disable_soc_res;
