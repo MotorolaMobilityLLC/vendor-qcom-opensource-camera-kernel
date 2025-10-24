@@ -380,6 +380,7 @@ struct cam_vfe_bus_ver3_hw_info {
 	uint64_t bus_wr_base;
 	struct   cam_vfe_bus_ver3_query_dmi_reg_info *query_reg;
 	void     *query_info;
+	void     *msf_info_array;
 	bool     support_dyn_offset;
 };
 
@@ -490,6 +491,20 @@ int cam_vfe_bus_ver3_deinit(struct cam_vfe_bus     **vfe_bus);
  * @Return:                  Void
  */
 void cam_vfe_bus_ver3_debug_handler(void *priv, void *data);
+
+/*
+ * cam_vfe_bus_ver3_query_msf_info()
+ *
+ * @Brief:                   query msf port info for TFE bus
+ *
+ * @soc_info:                Soc info
+ * @vfe_hw_info:             VFE hw info
+ *
+ * @Return:                  0: Success
+ *                           Non-zero: Failure
+ */
+int cam_vfe_bus_ver3_query_msf_info(struct cam_hw_soc_info *soc_info,
+	void *bus_hw_info);
 
 /*
  * cam_vfe_bus_ver3_read_hw_query()

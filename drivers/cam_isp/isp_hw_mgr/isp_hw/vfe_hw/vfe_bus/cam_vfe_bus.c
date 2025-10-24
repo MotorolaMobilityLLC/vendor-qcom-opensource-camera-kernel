@@ -19,7 +19,6 @@ int cam_vfe_bus_read_hw_query(struct cam_hw_soc_info *soc_info,
 	struct cam_vfe_hw_info *hw_info = (struct cam_vfe_hw_info *)vfe_hw_info;
 
 	if (!hw_info) {
-
 		CAM_ERR(CAM_ISP, "Invalid params");
 		return -EINVAL;
 	}
@@ -29,6 +28,29 @@ int cam_vfe_bus_read_hw_query(struct cam_hw_soc_info *soc_info,
 		rc = cam_vfe_bus_ver3_read_hw_query(soc_info, hw_info->bus_hw_info);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "Update bus query failed rc %d", rc);
+			return rc;
+		}
+	}
+
+	return 0;
+}
+
+int cam_vfe_bus_query_msf_info(struct cam_hw_soc_info *soc_info,
+	 void *vfe_hw_info)
+{
+	int rc = 0;
+	struct cam_vfe_hw_info *hw_info = (struct cam_vfe_hw_info *)vfe_hw_info;
+
+	if (!hw_info) {
+		CAM_ERR(CAM_ISP, "Invalid params");
+		return -EINVAL;
+	}
+
+	/*Update the params in hw info from HW Query*/
+	if (hw_info->bus_version == CAM_VFE_BUS_VER_3_0) {
+		rc = cam_vfe_bus_ver3_query_msf_info(soc_info, hw_info->bus_hw_info);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "msf port query info failed rc %d", rc);
 			return rc;
 		}
 	}

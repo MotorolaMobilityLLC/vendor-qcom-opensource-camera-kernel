@@ -4372,6 +4372,45 @@ static int cam_cpas_dump_state_monitor_array_info(
 	return rc;
 }
 
+/**
+ * cam_cpas_get_port_info()
+ *
+ * @brief     : populate initid and midbase for given msf port.
+ *
+ * @cpas_hw   : hardware information
+ * @bus_info  : bus input information
+ * @msf_info  : msf port information
+ */
+static int cam_cpas_get_port_info(struct cam_hw_info *cpas_hw,
+	struct cam_cpas_bus_port_info *bus_info, struct cam_cpas_msf_port_info *msf_info)
+{
+	struct cam_cpas *cpas_core = (struct cam_cpas *)cpas_hw->core_info;
+	struct camnoc_query_port_hash_map *port_map = NULL;
+	union CAMNOC_COMMON_PORT port_key = {0};
+
+	port_key.bits.TYPE = bus_info->bus_input.type;
+	port_key.bits.MSF_ID = bus_info->bus_input.msf_id;
+	port_key.bits.CORE_INSTANCE = bus_info->bus_input.core_instance;
+	port_key.bits.CORE_TYPE = bus_info->bus_input.core_type;
+	port_map = cam_cpas_util_query_get_portmap(cpas_core, port_key.u32All);
+	if (!port_map) {
+		CAM_ERR(CAM_CPAS,
+			"msf port mapping not found for core_type: %d, core_instance: %d, op_type: %d, msf port: %d",
+			bus_info->bus_input.core_type,
+			bus_info->bus_input.core_instance, bus_info->bus_input.type,
+			bus_info->bus_input.msf_id);
+		return -EINVAL;
+	}
+
+	msf_info->init_id = port_map->initid;
+	msf_info->mid_base = port_map->mid_base;
+
+	CAM_DBG(CAM_CPAS, "initid: %d, mid_base: %d for bus input %s",
+		port_map->initid, port_map->mid_base, port_map->port_name);
+
+	return 0;
+}
+
 static int cam_cpas_log_event(struct cam_hw_info *cpas_hw,
 	const char *identifier_string, int32_t identifier_value)
 {
@@ -5260,6 +5299,18 @@ static int cam_cpas_hw_process_cmd(void *hw_priv,
 
 		info = (struct cam_req_mgr_dump_info *)cmd_args;
 		rc = cam_cpas_dump_state_monitor_array_info(hw_priv, info);
+		break;
+	}
+	case CAM_CPAS_HW_CMD_GET_PORT_INFO: {
+		struct cam_cpas_hw_get_port_info *info;
+
+		if (sizeof(struct cam_cpas_hw_get_port_info) != arg_size) {
+			CAM_ERR(CAM_CPAS, "cmd_type %d, size mismatch %d", cmd_type, arg_size);
+			break;
+		}
+
+		info = (struct cam_cpas_hw_get_port_info *)cmd_args;
+		rc = cam_cpas_get_port_info(hw_priv, info->bus_info, info->msf_info);
 		break;
 	}
 	default:

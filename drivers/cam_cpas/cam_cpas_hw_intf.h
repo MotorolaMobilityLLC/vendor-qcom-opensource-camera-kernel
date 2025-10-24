@@ -79,6 +79,7 @@ enum cam_cpas_hw_cmd_process {
 	CAM_CPAS_HW_CMD_ENABLE_DISABLE_DOMAIN_ID_CLK,
 	CAM_CPAS_HW_CMD_TPG_MUX_SEL,
 	CAM_CPAS_HW_CMD_DUMP_STATE_MONITOR_INFO,
+	CAM_CPAS_HW_CMD_GET_PORT_INFO,
 	CAM_CPAS_HW_CMD_INVALID,
 };
 
@@ -195,6 +196,18 @@ struct cam_cpas_hw_addr_trans_data {
 struct cam_cpas_hw_cmd_notify_event {
 	const char *identifier_string;
 	int32_t identifier_value;
+};
+
+/**
+ * struct cam_cpas_hw_get_port_info : CPAS cmd struct to get msf port info
+ *
+ * @bus_info: bus input used for populating msf port info
+ * @msf_info: msf port info populated from cpas
+ *
+ */
+struct cam_cpas_hw_get_port_info {
+	struct cam_cpas_bus_port_info *bus_info;
+	struct cam_cpas_msf_port_info *msf_info;
 };
 
 /**
