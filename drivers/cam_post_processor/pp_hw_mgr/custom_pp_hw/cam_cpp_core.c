@@ -24,7 +24,7 @@ static int __cam_cpp_hw_vote_update(
 	struct cam_cpp_soc_private *soc_priv =
 		soc_info->soc_private;
 
-	if (likely(cpas_vote->ahb_vote_valid))  {
+	if (cpas_vote->ahb_vote_valid)  {
 		rc = cam_cpas_update_ahb_vote(soc_priv->cpas_handle,
 			&cpas_vote->ahb_vote);
 		if (rc)
