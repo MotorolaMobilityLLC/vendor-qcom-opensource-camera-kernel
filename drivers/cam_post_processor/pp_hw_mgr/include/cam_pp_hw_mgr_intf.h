@@ -50,6 +50,10 @@ enum cam_pp_hw_cmd_type {
 
 enum cam_pp_hw_error_type {
 	CAM_PP_ERR_TYPE_NONE,
+	CAM_PP_ERR_TYPE_CDM_ERROR,
+	CAM_PP_ERR_TYPE_HW_VIOLATION,
+	CAM_PP_ERR_TYPE_HW_CFG_ERROR,
+	CAM_PP_ERR_TYPE_HW_STARVATION,
 };
 
 /**
@@ -142,6 +146,7 @@ typedef int (*cam_pp_irq_hw_mgr_th)(void *priv, void *data);
  * @rd_status:  Status register value for the read module
  * @wr_status:  Status register value for the write module
  * @cpp_status: Status register value for the CPP module
+ * @err_code:   Error code to indicate the type of error
  * @is_err:     Error flag indicating if an error occurred
  */
 struct cam_pp_irq_th_data {
@@ -150,6 +155,7 @@ struct cam_pp_irq_th_data {
 	uint32_t rd_status;
 	uint32_t wr_status;
 	uint32_t cpp_status;
+	uint32_t err_code;
 	uint8_t is_err;
 };
 

@@ -260,9 +260,19 @@ static int __cam_pp_release_dev_in_ready(struct cam_context *ctx,
 	return rc;
 }
 
-static int32_t __cam_pp_context_get_error_code(uint32_t err_type)
+static inline int32_t __cam_pp_context_get_error_code(int32_t err_type)
 {
-	return 0;
+	switch (err_type) {
+	case CAM_PP_ERR_TYPE_HW_VIOLATION:
+		return CAM_REQ_MGR_PP_ERR_VIOLATION;
+	case CAM_PP_ERR_TYPE_HW_CFG_ERROR:
+		return CAM_REQ_MGR_PP_HW_CFG_ERR;
+	case CAM_PP_ERR_TYPE_CDM_ERROR:
+		return CAM_REQ_MGR_PP_CDM_HW_ERR;
+	default:
+		CAM_WARN(CAM_PP, "Unknown err type: %d, no equivalent code", err_type);
+		return 0;
+	}
 }
 
 static int __cam_pp_notify_v4l2_err_evt(struct cam_context *ctx,

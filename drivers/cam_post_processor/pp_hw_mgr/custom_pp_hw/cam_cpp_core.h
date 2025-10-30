@@ -23,9 +23,11 @@
  * @brief: CPP Static HW config and caps
  *
  * @top_hw_info: CPP top HW info
+ * @mod_hw_info: CPP mod HW info
  */
 struct cam_cpp_hw_info {
 	struct cam_cpp_top_hw_info *top_hw_info;
+	struct cam_cpp_mod_hw_info *mod_hw_info;
 };
 
 /*

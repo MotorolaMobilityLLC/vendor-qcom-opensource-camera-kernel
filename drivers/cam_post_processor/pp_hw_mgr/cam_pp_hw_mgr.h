@@ -25,6 +25,7 @@
 #define CAM_PP_CTX_STATE_ACQUIRED  0x2
 #define CAM_PP_CTX_STATE_RELEASE   0x3
 
+/* Stream request estimated timeouts in ms */
 #define CAM_PP_REQ_RT_TIMEOUT      200
 #define CAM_PP_REQ_SRT_TIMEOUT     300
 #define CAM_PP_REQ_NRT_TIMEOUT     400
@@ -275,6 +276,8 @@ struct cam_pp_ctx_acquire_data {
  * @requeue_complete:        Completion variable to confirm requeue is done
  * @active_req_list:         List of requests submitted to HW
  * @last_flush_req:          Last flushed request in this stream
+ * @last_applied_req:        Last applied request in this stream
+ * @last_req_received_time:  Time of the last received request
  * @stream_type:             RT/NRT/SRT etc.
  * @last_flush_req:          Last request that was flushed for this stream
  * @context_priv:            Private data associated with core context
@@ -307,7 +310,9 @@ struct cam_pp_hw_ctx_data {
 	atomic_t requeue_in_progress;
 	struct completion requeue_complete;
 	struct list_head active_req_list;
-	uint32_t last_flush_req;
+	uint64_t last_flush_req;
+	uint64_t last_applied_req;
+	ktime_t last_req_received_time;
 	uint32_t stream_type;
 	void *context_priv;
 	void *hw_mgr_priv;

@@ -535,6 +535,8 @@ static int __cam_pp_hw_prepare_pass_config(
 	int rc = -EINVAL;
 	const char *caller_id_loc = prep_params->caller_id;
 	uint32_t idle_mask = prep_params->dev_intf->wait_for_idle;
+	uint32_t clear_mask = prep_params->dev_intf->wait_for_idle |
+		prep_params->dev_intf->wait_for_rup_done;
 
 	for (int j = 0; j < prep_params->num_passes; j++) {
 		CAM_DBG(CAM_PP, "%s frame: %u current_pass: %d arb: %s",
@@ -571,6 +573,15 @@ static int __cam_pp_hw_prepare_pass_config(
 					caller_id_loc, frame_idx, j);
 				return rc;
 			}
+		}
+
+		rc = __cam_pp_hw_clear_cdm_comp_events(clear_mask, 0x0,
+			kmd_buf_remain_size, kmd_buf_ptr, prep_params->cdm_ops);
+		if (rc) {
+			CAM_ERR(CAM_PP,
+				"%s Failed to clear cdm comp events on frame: %u for pass: %u",
+				caller_id_loc, frame_idx, j);
+			return rc;
 		}
 
 		/* Add config for pass j */
