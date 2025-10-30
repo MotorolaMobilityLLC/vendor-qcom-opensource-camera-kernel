@@ -4926,6 +4926,14 @@ static int cam_req_mgr_cb_notify_trigger(
 		goto end;
 	}
 
+	if (link->state < CAM_CRM_LINK_STATE_READY) {
+		spin_unlock_bh(&link->req.reset_link_spin_lock);
+		CAM_ERR_RATE_LIMIT(CAM_CRM, "Trigger received in link_state %d link_hdl %x",
+			link->state, trigger_data->link_hdl);
+		rc = -EINVAL;
+		goto end;
+	}
+
 	/* Reduce worker overhead when early apply happens but slot is not ready */
 	if (trigger_data->early_apply_trigger && !g_crm_core_dev->disable_early_apply) {
 		link->is_early_applied = false;
