@@ -79,8 +79,9 @@
  */
 #define CAM_COMMON_GENERIC_BLOB_BASE          0x80
 #define CAM_COMMON_BUS_WR_CFG_BLOB            (CAM_COMMON_GENERIC_BLOB_BASE + 0x1)
+#define CAM_COMMON_BUS_RD_CFG_BLOB            (CAM_COMMON_GENERIC_BLOB_BASE + 0x2)
 
-/* Definitions for CAM_COMMON_BUS_WR_CFG_BLOB  START */
+/* Definitions for CAM_COMMON_BUS_WR_CFG_BLOB  & CAM_COMMON_BUS_RD_CFG_BLOB START */
 
 #define CAM_COMMON_BUS_MAX_STRIPES  64
 
@@ -98,10 +99,12 @@
 /* Definitions for CFG TYPE  START*/
 #define CAM_COMMON_INVALID_CFG_TYPE            0
 
-/* Stream configuration, used with struct cam_common_wr_stream_cfg */
+/* Stream configuration, used with struct cam_common_wr_stream_cfg  &
+ * cam_common_rd_stream_cfg
+ */
 #define CAM_COMMON_STREAM_CFG_TYPE             1
 
-/* UBWC configurations, used with struct cam_common_wr_ubwc_cfg */
+/* UBWC configurations, used with struct cam_common_wr_ubwc_cfg & cam_common_rd_ubwc_cfg */
 #define CAM_COMMON_UBWC_CFG_TYPE               2
 
 /* HFR configuration, used with struct cam_common_wr_hfr_cfg */
@@ -135,6 +138,14 @@
 #define CAM_COMMON_WR_RCS_EN                   BIT(7)
 #define CAM_COMMON_WR_BW_LIMIT_EN              BIT(8)
 
+/* Read Port Features
+ * Indicate different features information for a client based on use-case.
+ * Used in structure cam_common_rd_planar_stream_cfg.feature_en_mask
+ */
+#define CAM_COMMON_RD_FS_LINE_SYNC_EN          BIT(0)
+#define CAM_COMMON_RD_FS_SYNC_EN               BIT(1)
+#define CAM_COMMON_RD_FS_MODE_EN               BIT(2)
+
 /* Mask definitions for Multi Context cases.
  * To be programmed in the structure cam_common_bus_wr_port_config.hw_ctxt_mask
  *
@@ -143,7 +154,7 @@
 #define CAM_COMMON_MULTI_CTXT1_MASK            BIT(1)
 #define CAM_COMMON_MULTI_CTXT2_MASK            BIT(2)
 
-/* Definitions for CAM_COMMON_BUS_WR_CFG_BLOB  END */
+/* Definitions for CAM_COMMON_BUS_WR_CFG_BLOB  / CAM_COMMON_BUS_RD_CFG_BLOB END */
 
 /**
  * enum flush_type_t - Identifies the various flush types
@@ -1289,6 +1300,34 @@ struct cam_synx_test_params {
 } __attribute__((__packed__));
 
 /**
+ * struct cam_common_rd_stripe_cache_hint_cfg - Stripe based cache information
+ *
+ * Place holder for Per port stripe configuration
+ *
+ * @version:              Struct version
+ * @cache_index:          Cache index
+ * @cache_min_foot_print: Cache min foot print
+ * @left_end:             Stripe Left end pixel
+ * @left_en:              Enable for left stripe
+ * @right_start:          Stripe Right start pixel
+ * @right_en:             Enable for right stripe
+ * @reserved:             64 bit alignment padding
+ * @spare_params:         Spare params for future use
+ */
+
+struct cam_common_rd_stripe_cache_hint_cfg {
+	__u32                           version;
+	__u32                           cache_index;
+	__u32                           cache_min_foot_print;
+	__u32                           right_start;
+	__u32                           right_en;
+	__u32                           left_end;
+	__u32                           left_en;
+	__u32                           reserved;
+	struct cam_spare_params         spare_params;
+};
+
+/**
  * struct cam_common_striping_port_info - Per port striping configuration
  *
  * Place holder for Per port stripe configuration
@@ -1301,18 +1340,20 @@ struct cam_synx_test_params {
  * @width:              Width of stripe
  * @height:             Height of stripe
  * @reserved:           64 bit alignment padding
+ * @stripe_cache_cfg:   Stripe configuration for using cache
  * @spare_params:       Spare params for future use
  */
 struct cam_common_striping_port_info {
-	__u32                        version;
-	__u32                        offset;
-	__u32                        x_init;
-	__u32                        y_init;
-	__u32                        stripe_location;
-	__u32                        width;
-	__u32                        height;
-	__u32                        reserved;
-	struct cam_spare_params      spare_params;
+	__u32                                      version;
+	__u32                                      offset;
+	__u32                                      x_init;
+	__u32                                      y_init;
+	__u32                                      stripe_location;
+	__u32                                      width;
+	__u32                                      height;
+	__u32                                      reserved;
+	struct cam_common_rd_stripe_cache_hint_cfg stripe_cache_cfg;
+	struct cam_spare_params                    spare_params;
 } __attribute__((__packed__));
 
 /**
@@ -1603,4 +1644,157 @@ struct cam_common_bus_wr_blob_config {
 	__u32                                num_ports;
 	struct cam_common_bus_wr_port_cfg    port_cfg[];
 };
+
+/**
+ * struct cam_common_rd_planar_ubwc_cfg - Per plane Read port UBWC configuration
+ *
+ * Place holder for Read ports UBWC configuration
+ *
+ * @version:                     Struct version
+ * @ubwc_ver:                    UBWC version
+ * @ubwc_en:                     UBWC enable flag
+ * @compress_en:                 Compression Enable Flag
+ * @ubwc_format:                 UBWC Format of the data. It
+ *                                 is different from the packer_format
+ *                                 which is programmed to the HW.
+ *                                 Should have its value derived based
+ *                                 on the macro CAM_FORMAT_BASE.
+ * @meta_stride:                 Stride
+ * @meta_latency_buf_size:       Latency buffer size in bytes. Value to be programmed in
+ *                                 multiples of latency buffer granularity. It can be
+ *                                 64*n(n=1,2,3...)bytes. This granularity can vary
+ * @spare_params:                Spare params for future use
+ */
+struct cam_common_rd_planar_ubwc_cfg {
+	__u32                    version;
+	__u32                    ubwc_ver;
+	__u32                    ubwc_en;
+	__u32                    compress_en;
+	__u32                    ubwc_format;
+	__u32                    meta_stride;
+	__u32                    meta_latency_buf_size;
+	struct cam_spare_params  spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_rd_ubwc_cfg - Read port UBWC Configurations
+ *
+ * Place holder for UBWC Read ports
+ *
+ * @num_valid_planes:     Number of valid planes
+ * @reserved:             64 bit alignment padding
+ * @ubwc_cfg:             Per plane UBWC configuration
+ */
+struct cam_common_rd_ubwc_cfg {
+	__u32                                  num_valid_planes;
+	__u32                                  reserved;
+	struct cam_common_rd_planar_ubwc_cfg   ubwc_cfg[CAM_PACKET_MAX_PLANES];
+};
+
+/**
+ * struct cam_common_rd_planar_stream_cfg - Per Plane Read port Stream Configurations
+ *
+ * Place holder for read ports per plane
+ *
+ * @version:              Struct version
+ * @client_enable:        enable the client
+ * @width:                Width of image plane to be programmed in bytes.
+ * @height:               Height of image plane to be programmed in lines.
+ *                        For N lines, program as N.
+ * @stride:               Stride of the stream. Programmed in bytes.
+ * @format:               Format for the port
+ * @unpacker_cfg:         Unpacket format
+ * @latency_buf_size:     Latency buffer size in bytes. Value to be programmed in
+ *                           multiples of latency buffer granularity. It can be
+ *                           64*n(n=1,2,3...)bytes. This granularity can vary
+ * @pix_pattern:          Pix Pattern
+ * @buf_bytes_offset:     Offset to move the starting address by N bytes.
+ *                        Programmed in range of 0 to  N-1.
+ * @h_init:               Horizontal start coordinate in pixels.
+ * @y_init:               verical start coordinate in pixels.
+ * @alignment:            Alignment shift
+ * @reserved:             64 bit alignment padding
+ * @feature_en_mask:      Any features enabled for this port. It comes as a hint
+ *                        for the kernel driver from the user spcace based on
+ *                        Use-Case requirements. Its a bit mask variable with
+ *                        below features. Can be enhanced to support new features.
+ *                             CAM_COMMON_RD_FS_LINE_SYNC_EN
+ *                             CAM_COMMON_RD_FS_SYNC_EN
+ *                             CAM_COMMON_RD_FS_MODE_EN
+ * @spare_params:         Spare params for future use
+ */
+struct cam_common_rd_planar_stream_cfg {
+	__u32                    version;
+	__u32                    client_enable;
+	__u32                    width;
+	__u32                    height;
+	__u32                    stride;
+	__u32                    format;
+	__u32                    unpacker_cfg;
+	__u32                    latency_buf_size;
+	__u32                    pix_pattern;
+	__u32                    buf_bytes_offset;
+	__u32                    h_init;
+	__u32                    y_init;
+	__u32                    alignment;
+	__u32                    reserved;
+	__u64                    feature_en_mask;
+	struct cam_spare_params  spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_rd_stream_cfg - Read port Stream Configurations
+ *
+ * Place holder for Read ports
+ *
+ * @num_valid_planes:     Number of valid planes
+ * @reserved:             64 bit alignment padding
+ * @stream_cfg:           Per plane stream configuration
+ */
+struct cam_common_rd_stream_cfg {
+	__u32                                  num_valid_planes;
+	__u32                                  reserved;
+	struct cam_common_rd_planar_stream_cfg stream_cfg[CAM_PACKET_MAX_PLANES];
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_bus_rd_port_config - Rd port Bus Configurations
+ *
+ * Place holder for read ports
+ *
+ * @version:              Struct version
+ * @res_id:               Resource ID
+ * @pass_index:           Pass index in case of Multi pass cases. Pass N is specified as N - 1
+ * @hw_ctxt_mask:         Support multi context read ports
+ * @num_valid_cfg:        Number of valid configurations
+ * @reserved:             64 bit alignment padding
+ * @cfg:                  Configurations for this Read port
+ * @spare_params:         Spare params for future use
+ */
+struct cam_common_bus_rd_port_config {
+	__u32                               version;
+	__u32                               res_id;
+	__u32                               pass_index;
+	__u32                               hw_ctxt_mask;
+	__u32                               num_valid_cfg;
+	__u32                               reserved;
+	struct cam_common_buf_cfg           cfg[10];
+	struct cam_spare_params             spare_params;
+} __attribute__((__packed__));
+
+/**
+ * struct cam_common_bus_rd_blob_config - RD Bus Configurations
+ *
+ * Place holder for ports which is common for all the drivers.
+ * Contains the data for the blob: CAM_COMMON_BUS_RD_CFG_BLOB
+ *
+ * @version:   Struct version
+ * @num_ports: Num ports to be configured
+ * @port_cfg:  Each Port configuration
+ */
+struct cam_common_bus_rd_blob_config {
+	__u32                                version;
+	__u32                                num_ports;
+	struct cam_common_bus_rd_port_config port_cfg[];
+} __attribute__((__packed__));
 #endif /* __UAPI_CAM_DEFS_H__ */
