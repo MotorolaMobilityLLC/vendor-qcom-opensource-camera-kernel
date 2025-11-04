@@ -185,4 +185,7 @@ config_setting(
     name = "art",
     flag_values = {":project_name": "art"},
 )
-
+config_setting(
+    name = "chora",
+    flag_values = {":project_name": "chora"},
+)
