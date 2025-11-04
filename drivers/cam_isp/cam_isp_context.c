@@ -4060,6 +4060,17 @@ static int __cam_isp_ctx_epoch_in_applied(struct cam_isp_context *ctx_isp,
 		CAM_DBG(CAM_ISP, "Notify trigger succeed before normal EPOCH, link hdl: 0x%x",
 			ctx->link_hdl);
 		ctx_isp->flags.early_apply_triggered = false;
+
+		/*
+		 * If early apply succeeds, requests should be still in the active list
+		 * during EPOCH of the current frame
+		 */
+		if (!list_empty(&ctx->active_req_list)) {
+			req = list_first_entry(&ctx->active_req_list,
+				struct cam_ctx_request, list);
+			__cam_isp_ctx_update_event_record(ctx_isp, CAM_ISP_CTX_EVENT_EPOCH,
+				req, NULL);
+		}
 		return 0;
 	}
 
