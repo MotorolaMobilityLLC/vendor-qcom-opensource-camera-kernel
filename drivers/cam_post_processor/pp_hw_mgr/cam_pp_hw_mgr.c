@@ -452,7 +452,6 @@ static int __cam_pp_hw_mgr_irq_cb(void *priv, void *data)
 		CAM_ERR(CAM_PP, "No task data for bh handling on %s",
 			hw_mgr->device_cfg->name);
 		spin_unlock_irqrestore(&hw_mgr->hw_mgr_lock, flags);
-		cam_worker_wrapper_put(hw_mgr->irq_bh_worker, &task);
 		rc = -EAGAIN;
 		return rc;
 	}

@@ -37,6 +37,7 @@ project_configs = select({
      ],
     ":art": [
         "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
+	"CONFIG_SPECTRA_PP=y",
      ],
     ":chora": [
         "CONFIG_SPECTRA_CRE=y",

@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
- * Copyright (c) 2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef CAMERA_MAIN_H
@@ -86,6 +85,11 @@ extern struct platform_driver cam_custom_hw_sub_mod_driver;
 extern struct platform_driver cam_custom_csid_driver;
 extern struct platform_driver custom_driver;
 #endif
+#ifdef CONFIG_SPECTRA_PP
+extern struct platform_driver cam_cpp_driver;
+extern struct platform_driver cam_pp_subdev_driver;
+#endif
+
 
 /*
  * Drivers to be bound by component framework in this order with
@@ -161,6 +165,10 @@ static struct platform_driver *const cam_component_platform_drivers[] = {
 	&cam_custom_hw_sub_mod_driver,
 	&cam_custom_csid_driver,
 	&custom_driver,
+#endif
+#ifdef CONFIG_SPECTRA_PP
+	&cam_cpp_driver,
+	&cam_pp_subdev_driver,
 #endif
 };
 

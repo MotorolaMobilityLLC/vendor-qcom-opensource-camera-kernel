@@ -120,6 +120,14 @@ driver_includes = [
     "drivers/cam_vmrm",
     "drivers/cam_vmrm/qrtr",
     "drivers/cam_dcvs",
+    "drivers/cam_post_processor",
+    "drivers/cam_post_processor/pp_hw_mgr",
+    "drivers/cam_post_processor/pp_hw_mgr/include",
+    "drivers/cam_post_processor/pp_hw_mgr/utils",
+    "drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw",
+    "drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_module",
+    "drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_module/include",
+    "drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_top",
 ]
 
 ddk_headers(

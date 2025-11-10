@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #include <linux/module.h>
 #include <linux/build_bug.h>
@@ -62,6 +62,9 @@
 #include "cam_tfe_dev.h"
 #include "cam_tfe_csid.h"
 #include "cam_csid_ppi100.h"
+
+#include "cam_pp_subdev.h"
+#include "cam_cpp_dev.h"
 #include "camera_main.h"
 
 #ifndef CAMERA_COMPILE_BY
@@ -191,6 +194,14 @@ static const struct camera_submodule_component camera_presil[] = {
 #endif
 };
 
+static const struct camera_submodule_component camera_pp[] = {
+#ifdef CONFIG_SPECTRA_PP
+	{&cam_pp_subdev_init_module, &cam_pp_subdev_exit_module},
+	{&cam_cpp_dev_init_module, &cam_cpp_dev_exit_module},
+#endif
+};
+
+
 static const struct camera_submodule submodule_table[] = {
 	{
 		.name = "Camera BASE",
@@ -251,6 +262,11 @@ static const struct camera_submodule submodule_table[] = {
 		.name = "Camera Presil",
 		.num_component = ARRAY_SIZE(camera_presil),
 		.component = camera_presil,
+	},
+	{
+		.name = "Camera Post Processor",
+		.num_component = ARRAY_SIZE(camera_pp),
+		.component = camera_pp,
 	}
 };
 
