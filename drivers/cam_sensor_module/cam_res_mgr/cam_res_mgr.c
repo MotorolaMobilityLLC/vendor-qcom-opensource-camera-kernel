@@ -675,10 +675,11 @@ int cam_res_mgr_gpio_set_value(unsigned int gpio, int value)
 	/*
 	 * Set the value directly for non-shared gpio, for shared
 	 * gpio need add ref count support.
-	 **/
+	 */
 	if (!found) {
 		CAM_ERR(CAM_RES, "gpio: %u not found", gpio);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto end;
 	} else if (!cam_res->shared_gpio_enabled) {
 		gpio_set_value_cansleep(gpio, value);
 		CAM_DBG(CAM_RES, "Set GPIO(%d) : %d", gpio, value);
@@ -700,6 +701,7 @@ int cam_res_mgr_gpio_set_value(unsigned int gpio, int value)
 		}
 	}
 
+end:
 	mutex_unlock(&cam_res->gpio_res_lock);
 	return rc;
 }
