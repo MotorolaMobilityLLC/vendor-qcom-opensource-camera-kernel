@@ -163,19 +163,6 @@ int cam_worker_wrapper_get(
 	void *taskdata);
 
 /**
- * cam_worker_wrapper_put()
- *
- * @brief:              Release task and key taskdata based on worker wrapper
- *                      ctx, update task info in taskdata and return.
- * @worker_ctx_priv:    Wrapper worker ctx
- * @taskdata:           Taskdata w.r.t. specific worker task.
- * @return:             Void
- */
-void cam_worker_wrapper_put(
-	void *worker_ctx_priv,
-	void *taskdata);
-
-/**
  * cam_worker_wrapper_enqueue()
  *
  * @brief:                 Enqueue task within payload and process task

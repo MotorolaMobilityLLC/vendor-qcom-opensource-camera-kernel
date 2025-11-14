@@ -299,7 +299,7 @@ static inline int cam_kthread_property_update(struct cam_kthread_data *kthread_d
 		sched_attr.sched_priority, sched_attr.sched_nice,
 		__cam_kthread_sched_policy_to_name(sched_attr.sched_policy));
 
-	rc = sched_setattr(kthread_data->kthread_worker->task, &sched_attr);
+	rc = sched_setattr_nocheck(kthread_data->kthread_worker->task, &sched_attr);
 	if (rc) {
 		CAM_ERR(CAM_WORKER,
 			"Failed to update kthread property, priority: %d, policy: %s, nice: %d, return: %d",
@@ -318,7 +318,7 @@ static inline int cam_kthread_property_update(struct cam_kthread_data *kthread_d
 			temp >>= 1;
 			i++;
 		}
-		kthread_bind_mask(kthread_data->kthread_worker->task, &cpu_affinity);
+		set_cpus_allowed_ptr(kthread_data->kthread_worker->task, &cpu_affinity);
 	}
 
 	return rc;
