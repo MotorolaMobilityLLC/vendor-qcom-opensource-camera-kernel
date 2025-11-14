@@ -226,7 +226,7 @@ void cam_cdm_notify_clients(struct cam_hw_info *cdm_hw,
 	core = (struct cam_cdm *)cdm_hw->core_info;
 
 	switch (status) {
-	case CAM_CDM_CB_STATUS_BL_SUCCESS:
+	case CAM_CDM_CB_STATUS_BL_SUCCESS: {
 		node = (struct cam_cdm_bl_cb_request_entry *)data;
 
 		client_idx = CAM_CDM_GET_CLIENT_IDX(node->client_hdl);
@@ -252,12 +252,66 @@ void cam_cdm_notify_clients(struct cam_hw_info *cdm_hw,
 		}
 		mutex_unlock(&client->lock);
 		cam_cdm_put_client_refcount(client);
+	}
 		break;
-	case CAM_CDM_CB_STATUS_HW_RESET_DONE:
 	case CAM_CDM_CB_STATUS_HW_FLUSH:
-	case CAM_CDM_CB_STATUS_HW_RESUBMIT:
-	case CAM_CDM_CB_STATUS_INVALID_BL_CMD:
+		fallthrough;
 	case CAM_CDM_CB_STATUS_HW_ERROR:
+		fallthrough;
+	case CAM_CDM_CB_STATUS_HW_RESET_DONE: {
+		node = (struct cam_cdm_bl_cb_request_entry *)data;
+
+		client_idx = CAM_CDM_GET_CLIENT_IDX(node->client_hdl);
+		client = core->clients[client_idx];
+		if ((!client) || (client->handle != node->client_hdl)) {
+			CAM_ERR(CAM_CDM, "Invalid client %pK hdl=%x", client,
+				node->client_hdl);
+			return;
+		}
+		cam_cdm_get_client_refcount(client);
+		mutex_lock(&client->lock);
+		if (client->data.cam_cdm_callback) {
+			client->data.cam_cdm_callback(
+				client->handle,
+				client->data.userdata,
+				status,
+				(void *)(&node->cookie));
+		} else {
+			CAM_ERR(CAM_CDM,
+				"No cb registered for client: name %s, hdl=%x",
+				client->data.identifier, client->handle);
+		}
+		mutex_unlock(&client->lock);
+		cam_cdm_put_client_refcount(client);
+		break;
+	}
+	case CAM_CDM_CB_STATUS_HW_RESUBMIT: {
+		uint32_t client_handle = 0;
+
+		if (data)
+			client_handle = *(uint32_t *)data;
+
+		for (int i = 0; i < CAM_PER_CDM_MAX_REGISTERED_CLIENTS; i++) {
+			client = core->clients[i];
+			if (!client || (client->handle == client_handle))
+				continue;
+
+			CAM_DBG(CAM_CDM,
+				"Notifying client: name %s hdl=0x%x for re-submit on CDM=%s",
+				i, client->data.identifier, client->handle,
+				cdm_hw->soc_info.dev_name);
+			cam_cdm_get_client_refcount(client);
+			mutex_lock(&client->lock);
+			if (client->data.cam_cdm_callback) {
+				client->data.cam_cdm_callback(client->handle,
+					client->data.userdata, status, NULL);
+			}
+			mutex_unlock(&client->lock);
+			cam_cdm_put_client_refcount(client);
+		}
+	}
+		break;
+	case CAM_CDM_CB_STATUS_INVALID_BL_CMD:
 		node = (struct cam_cdm_bl_cb_request_entry *)data;
 
 		client_idx = CAM_CDM_GET_CLIENT_IDX(node->client_hdl);

@@ -106,6 +106,21 @@ void cam_vfe_bus_debug_handler(
 	void *priv, int bus_version, void *data);
 
 /*
+ * cam_vfe_bus_query_msf_info()
+ *
+ * @Brief:                   Query msf port info for VFE bus
+ *
+ * @soc_info:                SOC Info pointer
+ * @vfe_hw_info:             Pointer to VFE hw info
+ *
+ * @Return:                  0: Success
+ *                           Non-zero: Failure
+ *
+ */
+int cam_vfe_bus_query_msf_info(struct cam_hw_soc_info *soc_info,
+	 void *vfe_hw_info);
+
+/*
  * cam_vfe_bus_read_hw_query()
  *
  * @Brief:                   Read HW query for VFE bus

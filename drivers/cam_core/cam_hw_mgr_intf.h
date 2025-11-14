@@ -104,6 +104,8 @@ typedef int (*cam_ctx_message_cb_func)(void *context,
  * @flags:                 Flags for the config entry(eg. DMI)
  * @addr:                  Address of hardware update entry
  * @single_apply_only:     If set entry is configured to cdm only once
+ * @set_arb:               If set, arbitration is added post this cdm bl
+ *                         by the cdm driver
  *
  */
 struct cam_hw_update_entry {
@@ -113,6 +115,7 @@ struct cam_hw_update_entry {
 	uint32_t           flags;
 	uintptr_t          addr;
 	bool               single_apply_only;
+	bool               set_arb;
 };
 
 /**
@@ -692,6 +695,18 @@ struct cam_acquire_dev_cmd_unified {
 	__u64        resource_hdl;
 };
 
+
+/**
+ * struct cam_query_caps_blob_cmd - Blob query caps cmd
+ *
+ * @blob_size:   Size of query blob
+ * @query_blob:  Query blob
+ */
+struct cam_query_caps_blob_cmd {
+	uint32_t blob_size;
+	void    *query_blob;
+};
+
 /**
  * cam_hw_mgr_intf - HW manager interface
  *
@@ -700,6 +715,8 @@ struct cam_acquire_dev_cmd_unified {
  *                               args = cam_query_cap_cmd
  * @hw_get_caps_v2:            Function pointer for get hw caps v2
  *                               args = cam_query_cap_cmd_v2
+ * @hw_caps_blob_query:        Function pointer for get query hw caps (blob fmt)
+ *                               args = cam_query_caps_blob_cmd
  * @hw_acquire:                Function poniter for acquire hw resources
  *                               args = cam_hw_acquire_args
  * @hw_release:                Function pointer for release hw device resource
@@ -733,6 +750,7 @@ struct cam_hw_mgr_intf {
 
 	int (*hw_get_caps)(void *hw_priv, void *hw_caps_args);
 	int (*hw_get_caps_v2)(void *hw_priv, void *hw_caps_args);
+	int (*hw_caps_blob_query)(void *hw_priv, void *query_blob_cmd);
 	int (*hw_acquire)(void *hw_priv, void *hw_acquire_args);
 	int (*hw_release)(void *hw_priv, void *hw_release_args);
 	int (*hw_start)(void *hw_priv, void *hw_start_args);

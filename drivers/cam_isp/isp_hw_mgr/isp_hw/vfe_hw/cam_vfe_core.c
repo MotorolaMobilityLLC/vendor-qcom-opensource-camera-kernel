@@ -9,7 +9,6 @@
 #include <linux/list.h>
 #include <linux/timer.h>
 #include <linux/ratelimit.h>
-#include "cam_tasklet_util.h"
 #include "cam_isp_hw_mgr_intf.h"
 #include "cam_vfe_soc.h"
 #include "cam_vfe_core.h"
@@ -272,7 +271,7 @@ int cam_vfe_reset(void *hw_priv, void *reset_core_args, uint32_t arg_size)
 		top_reset_irq_reg_mask,
 		vfe_hw,
 		cam_vfe_reset_irq_top_half,
-		NULL, NULL, NULL, CAM_IRQ_EVT_GROUP_0);
+		NULL, NULL, CAM_IRQ_EVT_GROUP_0);
 
 	if (irq_info->reset_irq_handle < 1) {
 		CAM_ERR(CAM_ISP, "subscribe irq controller failed");
@@ -410,7 +409,7 @@ int cam_vfe_start(void *hw_priv, void *start_args, uint32_t arg_size)
 
 	core_info = (struct cam_vfe_hw_core_info *)vfe_hw->core_info;
 	isp_res = (struct cam_isp_resource_node  *)start_args;
-	core_info->tasklet_info = isp_res->tasklet_info;
+	core_info->worker_ctx = isp_res->worker_ctx;
 
 	mutex_lock(&vfe_hw->hw_mutex);
 	if (isp_res->res_type == CAM_ISP_RESOURCE_VFE_IN) {
@@ -674,11 +673,18 @@ int cam_vfe_core_read_hw_query(struct cam_hw_soc_info *soc_info,
 		CAM_ERR(CAM_ISP, "Read  top query failed rc %d", rc);
 
 	rc = cam_vfe_bus_read_hw_query(soc_info, (void *)hw_info);
-	if (rc)
+	if (rc) {
 		CAM_ERR(CAM_ISP, "Read bus query failed rc %d", rc);
+		CAM_WARN(CAM_ISP, "Skipping query msf port info from query");
+	} else {
+		rc = cam_vfe_bus_query_msf_info(soc_info, (void *)hw_info);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "query msf port info failed rc %d", rc);
+			return rc;
+		}
+	}
 
 	cam_vfe_disable_soc_resources(soc_info);
-
 	return rc;
 }
 

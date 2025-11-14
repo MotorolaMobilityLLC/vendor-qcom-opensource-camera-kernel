@@ -922,6 +922,25 @@ void inline cam_common_dec_idx(int32_t *val, int32_t step, int32_t max_val)
 		*val = max_val + (*val);
 }
 
+int32_t  cam_common_update_lut(struct cam_common_query_data *data,
+	uint32_t *ptr)
+{
+	uint32_t idx, lut_addr, lut_value;
+
+	if (!data || !ptr || !data->lut || data->size == 0) {
+		CAM_ERR(CAM_UTIL, "Invalid params: data=%pK, ptr=%pK",
+			data, ptr);
+		return -EINVAL;
+	}
+
+	for (idx = 0; idx < data->size; idx++) {
+		lut_addr = data->lut[idx].addr;
+		lut_value = data->lut[idx].value;
+		ptr[lut_addr] = lut_value;
+	}
+	return 0;
+}
+
 void cam_common_read_lut_util(struct cam_common_lut_info *lut, void __iomem *base,
 	uint32_t *buff, uint32_t num_entries)
 {

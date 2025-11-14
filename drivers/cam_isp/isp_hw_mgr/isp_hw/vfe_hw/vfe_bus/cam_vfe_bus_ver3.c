@@ -16,7 +16,6 @@
 #include "cam_ife_hw_mgr.h"
 #include "cam_vfe_hw_intf.h"
 #include "cam_irq_controller.h"
-#include "cam_tasklet_util.h"
 #include "cam_vfe_bus_ver3.h"
 #include "cam_vfe_core.h"
 #include "cam_vfe_soc.h"
@@ -222,7 +221,7 @@ struct cam_vfe_bus_ver3_priv {
 	int                                    bus_irq_handle;
 	int                                    rup_irq_handle;
 	int                                    error_irq_handle;
-	void                                  *tasklet_info;
+	void                                  *worker_ctx;
 	uint32_t                               max_out_res;
 	uint32_t                               num_cons_err;
 	struct cam_vfe_constraint_error_info  *constraint_error_list;
@@ -846,6 +845,29 @@ static void cam_vfe_bus_ver3_get_constraint_errors(
 	}
 }
 
+static enum cam_isp_hw_vfe_in_mux
+	cam_vfe_bus_ver3_get_rup_comp_res_id(uint32_t  res_id)
+{
+	switch (res_id) {
+	case CAM_ISP_IFE_OUT_RES_RDI_0:
+		return CAM_ISP_HW_VFE_IN_RDI0;
+	case CAM_ISP_IFE_OUT_RES_RDI_1:
+		return CAM_ISP_HW_VFE_IN_RDI1;
+	case CAM_ISP_IFE_OUT_RES_RDI_2:
+		return CAM_ISP_HW_VFE_IN_RDI2;
+	case CAM_ISP_IFE_OUT_RES_RDI_3:
+		return CAM_ISP_HW_VFE_IN_RDI3;
+	case CAM_ISP_IFE_OUT_RES_RDI_4:
+		return CAM_ISP_HW_VFE_IN_RDI4;
+	case CAM_ISP_IFE_OUT_RES_2PD:
+		return CAM_ISP_HW_VFE_IN_PDLIB;
+	case CAM_ISP_IFE_OUT_RES_LCR:
+		return CAM_ISP_HW_VFE_IN_LCR;
+	default:
+		return CAM_ISP_HW_VFE_IN_CAMIF;
+	}
+}
+
 static int cam_vfe_bus_ver3_handle_rup_bottom_half(void *handler_priv,
 	void *evt_payload_priv)
 {
@@ -854,7 +876,7 @@ static int cam_vfe_bus_ver3_handle_rup_bottom_half(void *handler_priv,
 	struct cam_isp_resource_node         *vfe_out = NULL;
 	struct cam_vfe_bus_ver3_vfe_out_data *rsrc_data = NULL;
 	struct cam_isp_hw_event_info          evt_info;
-	uint32_t                              irq_status;
+	uint32_t                              irq_status, i;
 
 	if (!handler_priv || !evt_payload_priv) {
 		CAM_ERR(CAM_ISP, "Invalid params");
@@ -876,90 +898,16 @@ static int cam_vfe_bus_ver3_handle_rup_bottom_half(void *handler_priv,
 	evt_info.hw_idx = rsrc_data->common_data->core_index;
 	evt_info.res_type = CAM_ISP_RESOURCE_VFE_IN;
 
-	if (!rsrc_data->common_data->is_lite) {
-		if (irq_status & 0x1) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received CAMIF RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_CAMIF;
-			rsrc_data->common_data->event_cb(
-				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
-				(void *)&evt_info);
-		}
+	for (i = 0; i < CAM_VFE_BUS_VER3_SRC_GRP_MAX; i++) {
+		if (irq_status & BIT(i)) {
+			evt_info.res_id = cam_vfe_bus_ver3_get_rup_comp_res_id(vfe_out->res_id);
+			CAM_DBG(CAM_ISP, "VFE:%u Received RUP_grp:%d",
+				evt_info.hw_idx, evt_info.res_id);
 
-		if (irq_status & 0x2) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received PDLIB RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_PDLIB;
 			rsrc_data->common_data->event_cb(
 				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
 				(void *)&evt_info);
-		}
-
-		if (irq_status & 0x4)
-			CAM_DBG(CAM_ISP, "VFE:%u Received LCR RUP",
-				evt_info.hw_idx);
-
-		if (irq_status & 0x8) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received RDI0 RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_RDI0;
-			rsrc_data->common_data->event_cb(
-				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
-				(void *)&evt_info);
-		}
-
-		if (irq_status & 0x10) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received RDI1 RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_RDI1;
-			rsrc_data->common_data->event_cb(
-				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
-				(void *)&evt_info);
-		}
-
-		if (irq_status & 0x20) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received RDI2 RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_RDI2;
-			rsrc_data->common_data->event_cb(
-				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
-				(void *)&evt_info);
-		}
-	} else {
-		if (irq_status & 0x1) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received RDI0 RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_RDI0;
-			rsrc_data->common_data->event_cb(
-				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
-				(void *)&evt_info);
-		}
-
-		if (irq_status & 0x2) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received RDI1 RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_RDI1;
-			rsrc_data->common_data->event_cb(
-				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
-				(void *)&evt_info);
-		}
-
-		if (irq_status & 0x4) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received RDI2 RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_RDI2;
-			rsrc_data->common_data->event_cb(
-				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
-				(void *)&evt_info);
-		}
-
-		if (irq_status & 0x8) {
-			CAM_DBG(CAM_ISP, "VFE:%u Received RDI3 RUP",
-				evt_info.hw_idx);
-			evt_info.res_id = CAM_ISP_HW_VFE_IN_RDI3;
-			rsrc_data->common_data->event_cb(
-				rsrc_data->priv, CAM_ISP_HW_EVENT_REG_UPDATE,
-				(void *)&evt_info);
+			break;
 		}
 	}
 
@@ -1322,7 +1270,7 @@ static int cam_vfe_bus_ver3_config_port(
 static int cam_vfe_bus_ver3_acquire_wm(
 	struct cam_vfe_bus_ver3_priv           *ver3_bus_priv,
 	struct cam_vfe_hw_vfe_out_acquire_args *out_acq_args,
-	void                                   *tasklet,
+	void                                   *worker_ctx,
 	enum cam_vfe_bus_ver3_vfe_out_type      vfe_out_res_id,
 	enum cam_vfe_bus_plane_type             plane,
 	struct cam_isp_resource_node           *wm_res,
@@ -1401,7 +1349,7 @@ static int cam_vfe_bus_ver3_acquire_wm(
 	}
 
 	wm_res->res_state = CAM_ISP_RESOURCE_STATE_RESERVED;
-	wm_res->tasklet_info = tasklet;
+	wm_res->worker_ctx = worker_ctx;
 
 	CAM_DBG(CAM_ISP,
 		"VFE:%u WM:%d %s processed width:%d height:%d stride:%d format:0x%X ubwc_cap:%s %s",
@@ -1444,7 +1392,7 @@ static int cam_vfe_bus_ver3_release_wm(void   *bus_priv,
 		memset(rsrc_data->mc_data, 0, sizeof(struct cam_vfe_bus_ver3_wm_mc_data) *
 			CAM_ISP_MULTI_CTXT_MAX);
 
-	wm_res->tasklet_info = NULL;
+	wm_res->worker_ctx = NULL;
 	wm_res->res_state = CAM_ISP_RESOURCE_STATE_AVAILABLE;
 
 	rc = cam_vmrm_soc_release_resources(CAM_HW_ID_IFE0 + rsrc_data->common_data->core_index);
@@ -1738,8 +1686,8 @@ static int cam_vfe_bus_ver3_deinit_wm_resource(
 }
 
 static int cam_vfe_bus_ver3_acquire_comp_grp(
-	struct cam_vfe_bus_ver3_priv         *ver3_bus_priv,
-	void                                *tasklet,
+	struct cam_vfe_bus_ver3_priv        *ver3_bus_priv,
+	void                                *worker_ctx,
 	uint32_t                             is_dual,
 	uint32_t                             is_master,
 	struct cam_isp_resource_node        *comp_grp,
@@ -1750,7 +1698,7 @@ static int cam_vfe_bus_ver3_acquire_comp_grp(
 
 	if (comp_grp->res_state == CAM_ISP_RESOURCE_STATE_AVAILABLE) {
 		rsrc_data->intra_client_mask = 0x1;
-		comp_grp->tasklet_info = tasklet;
+		comp_grp->worker_ctx = worker_ctx;
 		comp_grp->res_state = CAM_ISP_RESOURCE_STATE_RESERVED;
 
 		rsrc_data->is_master = is_master;
@@ -1817,7 +1765,7 @@ static int cam_vfe_bus_ver3_release_comp_grp(
 		in_rsrc_data->addr_sync_mode = 0;
 		in_rsrc_data->composite_mask = 0;
 
-		in_comp_grp->tasklet_info = NULL;
+		in_comp_grp->worker_ctx = NULL;
 		in_comp_grp->res_state = CAM_ISP_RESOURCE_STATE_AVAILABLE;
 
 	}
@@ -2225,10 +2173,10 @@ static int cam_vfe_bus_ver3_acquire_vfe_out(void *bus_priv, void *acquire_args,
 	}
 	mutex_unlock(&rsrc_data->common_data->bus_mutex);
 
-	ver3_bus_priv->tasklet_info = acq_args->tasklet;
+	ver3_bus_priv->worker_ctx = acq_args->worker_ctx;
 	rsrc_node->is_rdi_primary_res = false;
 	rsrc_node->res_id = out_acquire_args->out_port_info->res_type;
-	rsrc_node->tasklet_info = acq_args->tasklet;
+	rsrc_node->worker_ctx = acq_args->worker_ctx;
 	rsrc_node->cdm_ops = out_acquire_args->cdm_ops;
 	rsrc_data->common_data->cdm_util_ops = out_acquire_args->cdm_ops;
 	rsrc_data->format = out_acquire_args->out_port_info->format;
@@ -2265,7 +2213,7 @@ static int cam_vfe_bus_ver3_acquire_vfe_out(void *bus_priv, void *acquire_args,
 	for (i = 0; i < rsrc_data->num_wm; i++) {
 		rc = cam_vfe_bus_ver3_acquire_wm(ver3_bus_priv,
 			out_acquire_args,
-			acq_args->tasklet,
+			acq_args->worker_ctx,
 			vfe_out_res_id,
 			i,
 			rsrc_data->wm_res[i],
@@ -2282,7 +2230,7 @@ static int cam_vfe_bus_ver3_acquire_vfe_out(void *bus_priv, void *acquire_args,
 
 	/* Acquire composite group using COMP GRP ID */
 	rc = cam_vfe_bus_ver3_acquire_comp_grp(ver3_bus_priv,
-		acq_args->tasklet,
+		acq_args->worker_ctx,
 		out_acquire_args->is_dual,
 		out_acquire_args->is_master,
 		rsrc_data->comp_grp,
@@ -2378,7 +2326,7 @@ static int cam_vfe_bus_ver3_release_vfe_out(void *bus_priv, void *release_args,
 			rsrc_data->comp_grp);
 
 
-	vfe_out->tasklet_info = NULL;
+	vfe_out->worker_ctx = NULL;
 	vfe_out->cdm_ops = NULL;
 	rsrc_data->dst_hw_ctxt_id_mask = 0;
 
@@ -2479,8 +2427,7 @@ static int cam_vfe_bus_ver3_start_vfe_out(
 			vfe_out,
 			cam_vfe_bus_ver3_handle_mc_comp_done_top_half,
 			vfe_out->bottom_half_handler,
-			vfe_out->tasklet_info,
-			&tasklet_bh_api,
+			vfe_out->worker_ctx,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->mc_comp_irq_handle < 1) {
@@ -2497,8 +2444,7 @@ static int cam_vfe_bus_ver3_start_vfe_out(
 			vfe_out,
 			vfe_out->top_half_handler,
 			vfe_out->bottom_half_handler,
-			vfe_out->tasklet_info,
-			&tasklet_bh_api,
+			vfe_out->worker_ctx,
 			CAM_IRQ_EVT_GROUP_0);
 		if (vfe_out->irq_handle < 1) {
 			CAM_ERR(CAM_ISP, "Subscribe IRQ failed for VFE out_res %d, VFE:%u",
@@ -2525,8 +2471,7 @@ static int cam_vfe_bus_ver3_start_vfe_out(
 			vfe_out,
 			vfe_out->top_half_handler,
 			vfe_out->bottom_half_handler,
-			rsrc_data->bus_priv->tasklet_info,
-			&tasklet_bh_api,
+			rsrc_data->bus_priv->worker_ctx,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->early_done_irq_handle < 1) {
@@ -2561,8 +2506,7 @@ static int cam_vfe_bus_ver3_start_vfe_out(
 				vfe_out,
 				cam_vfe_bus_ver3_handle_rup_top_half,
 				cam_vfe_bus_ver3_handle_rup_bottom_half,
-				vfe_out->tasklet_info,
-				&tasklet_bh_api,
+				vfe_out->worker_ctx,
 				CAM_IRQ_EVT_GROUP_1);
 
 		if (common_data->rup_irq_handle[source_group] < 1) {
@@ -3693,7 +3637,6 @@ static int cam_vfe_bus_ver3_subscribe_init_irq(
 		cam_vfe_bus_ver3_handle_bus_irq,
 		NULL,
 		NULL,
-		NULL,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (bus_priv->bus_irq_handle < 1) {
@@ -3708,7 +3651,7 @@ static int cam_vfe_bus_ver3_subscribe_init_irq(
 		bus_priv->common_data.bus_irq_controller,
 		top_irq_reg_mask);
 
-	if (bus_priv->tasklet_info != NULL) {
+	if (bus_priv->worker_ctx != NULL) {
 		bus_priv->error_irq_handle = cam_irq_controller_subscribe_irq(
 			bus_priv->common_data.bus_irq_controller,
 			CAM_IRQ_PRIORITY_0,
@@ -3716,8 +3659,7 @@ static int cam_vfe_bus_ver3_subscribe_init_irq(
 			bus_priv,
 			cam_vfe_bus_ver3_handle_err_irq_top_half,
 			cam_vfe_bus_ver3_handle_err_irq_bottom_half,
-			bus_priv->tasklet_info,
-			&tasklet_bh_api,
+			bus_priv->worker_ctx,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (bus_priv->error_irq_handle < 1) {
@@ -3735,7 +3677,6 @@ static int cam_vfe_bus_ver3_subscribe_init_irq(
 			top_irq_reg_mask,
 			bus_priv,
 			cam_vfe_bus_ver3_handle_rup_irq,
-			NULL,
 			NULL,
 			NULL,
 			CAM_IRQ_EVT_GROUP_0);
@@ -5824,8 +5765,166 @@ static void cam_vfe_ver3_get_comp_id_util(struct cam_vfe_bus_ver3_hw_info *hw_in
 		wm_id, valid_comp_grp_id_mask);
 }
 
-static int cam_vfe_ver3_populate_wm_info(struct cam_vfe_bus_ver3_hw_info *hw_info,
-	uint64_t valid_wm_mask, uint32_t start_idx)
+static int cam_vfe_ver3_populate_pid_info(struct cam_vfe_bus_ver3_hw_info *hw_info,
+	uint8_t msf_port, uint32_t client_idx, uint8_t inst, uint32_t num_msf_ports)
+{
+	struct cam_cpas_msf_port_info   *msf_port_info = NULL;
+
+	msf_port_info = (struct cam_cpas_msf_port_info *)hw_info->msf_info_array;
+	CAM_DBG(CAM_ISP, "Client: %u, Core_instance: %u, msf_port: %u", client_idx, inst, msf_port);
+
+	hw_info->bus_client_reg[client_idx].pid_mask |=
+		BIT(msf_port_info[(inst * num_msf_ports) + msf_port].init_id);
+
+	return 0;
+}
+
+static int cam_vfe_ver3_populate_mid_info(struct cam_vfe_bus_ver3_hw_info *hw_info,
+	uint8_t msf_port, uint32_t client_idx, uint8_t inst,
+	uint32_t num_msf_ports, bool is_mc_based)
+{
+	struct cam_wr_bus_hw_query_info_v1       *query_info = NULL;
+	struct cam_cpas_msf_port_info            *msf_port_info = NULL;
+	uint32_t                                 sid;
+	uint32_t                                 sid_0;
+	uint32_t                                 sid_1;
+	uint32_t                                 mid_idx = 0;
+
+	query_info = (struct cam_wr_bus_hw_query_info_v1 *)hw_info->query_info;
+	msf_port_info = (struct cam_cpas_msf_port_info *)hw_info->msf_info_array;
+
+	sid_0 = query_info->client[client_idx].client_sid_0_used;
+	sid_1 = query_info->client[client_idx].client_sid_1_used;
+
+	if (!(is_mc_based)) {
+		hw_info->bus_client_reg[client_idx].mid[mid_idx] =
+				(msf_port_info[inst * num_msf_ports + msf_port].mid_base) + sid_0;
+
+		if (sid_0 != sid_1) {
+			hw_info->bus_client_reg[client_idx].mid[mid_idx] |=
+				(msf_port_info[(inst * num_msf_ports) + msf_port].mid_base +
+				sid_1) << 16;
+		}
+	} else {
+		for_each_set_bit(sid, (unsigned long *)&sid_0, sizeof(sid_0) * 8) {
+			hw_info->bus_client_reg[client_idx].mid[mid_idx] =
+				msf_port_info[inst * num_msf_ports + msf_port].mid_base + sid;
+			mid_idx++;
+		}
+
+		if (sid_0 != sid_1) {
+			mid_idx = 0;
+			for_each_set_bit(sid, (unsigned long *)&sid_1, sizeof(sid_1) * 8) {
+				hw_info->bus_client_reg[client_idx].mid[mid_idx] |=
+					(msf_port_info[(inst * num_msf_ports) + msf_port].mid_base +
+					sid) << 16;
+				mid_idx++;
+			}
+		}
+	}
+
+	return 0;
+}
+
+/* API to get MSF port for a given client */
+static int cam_vfe_ver3_get_msf_port_for_client(struct cam_vfe_bus_ver3_hw_info *hw_info,
+	uint32_t client_num, uint8_t *msf_port, uint32_t num_msf_ports)
+{
+	struct cam_wr_bus_hw_query_info_v1 *query_info;
+	uint64_t client_mask;
+	int i;
+
+	if ((client_num < 0) || (client_num > CAM_VFE_BUS_VER3_MAX_CLIENTS)) {
+		CAM_ERR(CAM_ISP, "Invalid Client Number %d", client_num);
+		return -EINVAL;
+	}
+
+	query_info = (struct cam_wr_bus_hw_query_info_v1 *)hw_info->query_info;
+
+	for (i = 0; i < num_msf_ports; i++) {
+		client_mask = (uint64_t)query_info->msf_info[i].msf_port_client_present_0 |
+				((uint64_t)query_info->msf_info[i].msf_port_client_present_1 << 32);
+
+		if (client_mask && (client_mask & BIT_ULL(client_num))) {
+			*msf_port = i;
+			return 0;
+		}
+	}
+
+	CAM_ERR(CAM_ISP, "Client Number %d not found in any of the i%d msf_ports.",
+		client_num, num_msf_ports);
+	return -EINVAL;
+}
+
+static int cam_vfe_ver3_client_pid_mid_info(struct cam_hw_soc_info *soc_info,
+	struct cam_vfe_bus_ver3_hw_info *hw_info, uint32_t client_idx,
+	bool is_mc_based)
+{
+	struct cam_vfe_soc_private         *soc_private = NULL;
+	struct cam_wr_bus_hw_query_info_v1 *query_info;
+	uint32_t                           total_ife, total_ife_lite;
+	uint32_t                           num_msf_ports;
+	uint8_t                            msf_port;
+	uint8_t                            inst = 0;
+	int                                rc = 0;
+
+	soc_private = soc_info->soc_private;
+	if (!soc_private) {
+		CAM_ERR(CAM_ISP, "Invalid soc_private");
+		return -ENODEV;
+	}
+
+	query_info = (struct cam_wr_bus_hw_query_info_v1 *)hw_info->query_info;
+	num_msf_ports = query_info->num_msf_ports;
+
+	cam_vfe_get_num_ifes(&total_ife);
+	cam_vfe_get_num_ife_lites(&total_ife_lite);
+
+	if (soc_private->is_ife_lite) {
+		inst = soc_info->index - total_ife;
+		if (inst < 0 || inst > total_ife_lite) {
+			CAM_ERR(CAM_ISP,
+				"Invalid instance %d for IFE_LITE, total ife %d, total ife_lite %d",
+				inst, total_ife, total_ife_lite);
+			return -EINVAL;
+		}
+	} else {
+		inst = soc_info->index;
+		if (inst < 0 || inst > total_ife) {
+			CAM_ERR(CAM_ISP,
+				"Invalid instance %d for TFE, total ife %d, total ife_lite %d",
+				inst, total_ife, total_ife_lite);
+			return -EINVAL;
+		}
+	}
+
+	rc = cam_vfe_ver3_get_msf_port_for_client(hw_info, client_idx, &msf_port, num_msf_ports);
+	if (rc) {
+		CAM_ERR(CAM_ISP, "msf_port not found for client %u", client_idx);
+		return rc;
+	}
+
+	rc = cam_vfe_ver3_populate_pid_info(hw_info, msf_port, client_idx, inst, num_msf_ports);
+	if (rc) {
+		CAM_ERR(CAM_ISP, "pid population failed for client %u",
+			client_idx);
+		return rc;
+	}
+
+	rc = cam_vfe_ver3_populate_mid_info(hw_info, msf_port, client_idx, inst,
+		num_msf_ports, is_mc_based);
+	if (rc) {
+		CAM_ERR(CAM_ISP, "mid population failed for client %u",
+			client_idx);
+		return rc;
+	}
+
+	return rc;
+}
+
+static int cam_vfe_ver3_populate_wm_info(struct cam_hw_soc_info *soc_info,
+	struct cam_vfe_bus_ver3_hw_info *hw_info, uint64_t valid_wm_mask,
+	uint32_t start_idx)
 {
 	struct cam_vfe_bus_ver3_reg_offset_bus_client *c_reg;
 	uint32_t i = 0;
@@ -5833,13 +5932,14 @@ static int cam_vfe_ver3_populate_wm_info(struct cam_vfe_bus_ver3_hw_info *hw_inf
 	uint32_t client_idx = 0;
 	uint32_t max_valid_client_idx = 0;
 	struct cam_bus_wr_client *client;
+	int rc = 0;
 
 	max_valid_client_idx = fls(valid_wm_mask) + start_idx;
 
 	if (max_valid_client_idx > CAM_VFE_BUS_VER3_MAX_CLIENTS) {
 		CAM_ERR(CAM_ISP,
 			"Clients not supported, start_idx:%d, valid_wm_mask:%llx max_valid_client_idx:%u",
-			start_idx, valid_wm_mask, max_valid_client_idx);
+				start_idx, valid_wm_mask, max_valid_client_idx);
 		return -EINVAL;
 	}
 
@@ -5861,15 +5961,24 @@ static int cam_vfe_ver3_populate_wm_info(struct cam_vfe_bus_ver3_hw_info *hw_inf
 			c_reg->mc_based = (bool)client->info.bits.client_cfg_num_context;
 			c_reg->supported_pack_formats = client->linear_format.dword;
 			cam_vfe_ver3_get_comp_id_util(hw_info, client_idx);
+
+			rc = cam_vfe_ver3_client_pid_mid_info(soc_info, hw_info, client_idx,
+				c_reg->mc_based);
+			if (rc) {
+				CAM_ERR(CAM_ISP, "pid mid population failed for client %u",
+					client_idx);
+				return rc;
+			}
 		}
 		i++;
 		valid_wm_mask >>= 1;
 	}
 
-	return 0;
+	return rc;
 }
 
-static int cam_vfe_ver3_update_hw_info_from_query(struct cam_vfe_bus_ver3_hw_info *hw_info)
+static int cam_vfe_ver3_update_hw_info_from_query(struct cam_hw_soc_info *soc_info,
+	struct cam_vfe_bus_ver3_hw_info *hw_info)
 {
 	uint64_t client_present_0 = 0;
 	uint64_t client_present_1 = 0;
@@ -5883,7 +5992,7 @@ static int cam_vfe_ver3_update_hw_info_from_query(struct cam_vfe_bus_ver3_hw_inf
 	 * Read clients info for 0-31 WMs
 	 */
 	if (client_present_0) {
-		rc = cam_vfe_ver3_populate_wm_info(hw_info, client_present_0, 0);
+		rc = cam_vfe_ver3_populate_wm_info(soc_info, hw_info, client_present_0, 0);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "Populate client_present_0:%llx failed", client_present_0);
 			return rc;
@@ -5893,7 +6002,7 @@ static int cam_vfe_ver3_update_hw_info_from_query(struct cam_vfe_bus_ver3_hw_inf
 	 * Read clients info for 32-63 WMs
 	 */
 	if (client_present_1) {
-		rc = cam_vfe_ver3_populate_wm_info(hw_info, client_present_1, 32);
+		rc = cam_vfe_ver3_populate_wm_info(soc_info, hw_info, client_present_1, 32);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "Populate client_present_1:%llx failed", client_present_1);
 			return rc;
@@ -5905,6 +6014,62 @@ static int cam_vfe_ver3_update_hw_info_from_query(struct cam_vfe_bus_ver3_hw_inf
 	hw_info->valid_wm_mask = (client_present_0) | (client_present_1 << 32);
 
 	return 0;
+}
+
+int cam_vfe_bus_ver3_query_msf_info(struct cam_hw_soc_info *soc_info,
+	void *bus_hw_info)
+{
+	struct cam_vfe_bus_ver3_hw_info            *hw_info = NULL;
+	struct cam_wr_bus_hw_query_info_v1         *query_ptr = NULL;
+	struct cam_vfe_soc_private                 *soc_private = NULL;
+	struct cam_cpas_msf_port_info              *msf_info_array = NULL;
+	int                                        rc = 0;
+	uint32_t                                   core_type, num_instances;
+	uint32_t                                   niu_type, num_msf_ports;
+
+	hw_info = (struct cam_vfe_bus_ver3_hw_info  *)bus_hw_info;
+	query_ptr = (struct cam_wr_bus_hw_query_info_v1 *)hw_info->query_info;
+	soc_private = soc_info->soc_private;
+
+	if (soc_private->is_ife_lite)
+		core_type = CORE_TYPE_IFE_LITE;
+	else
+		core_type = CORE_TYPE_TFE;
+
+	rc = cam_cpas_query_num_instances(core_type, &num_instances);
+	if (rc) {
+		CAM_ERR(CAM_CPAS, "No number of instances found via query for Core type %d",
+			core_type);
+		return rc;
+	}
+
+	niu_type = WR;
+	num_msf_ports = query_ptr->num_msf_ports;
+
+	msf_info_array = CAM_MEM_ZALLOC(num_instances * num_msf_ports * sizeof(*msf_info_array),
+		GFP_KERNEL);
+
+	if (!msf_info_array) {
+		CAM_ERR(CAM_ISP,
+		"Memory allocation failed for core_type %u, num_inst %u, num_msf_ports %u, rc %d",
+		core_type, num_instances, num_msf_ports, rc);
+		return -ENOMEM;
+	}
+
+	rc = cam_cpas_query_all_port_info(core_type, niu_type, num_msf_ports,
+				num_instances, msf_info_array);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+		"Read LUT failed for core_type %u, num_inst %u, num_msf_ports %u, rc %d",
+		core_type, num_instances, num_msf_ports, rc);
+		goto free_mem;
+	}
+
+	return 0;
+
+free_mem:
+	CAM_MEM_FREE(msf_info_array);
+	return rc;
 }
 
 int cam_vfe_bus_ver3_read_hw_query(struct cam_hw_soc_info *soc_info,
@@ -5978,7 +6143,7 @@ int cam_vfe_bus_ver3_init(
 	}
 
 	if (ver3_hw_info->query_info) {
-		rc = cam_vfe_ver3_update_hw_info_from_query(ver3_hw_info);
+		rc = cam_vfe_ver3_update_hw_info_from_query(soc_info, ver3_hw_info);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "Populate hw entry from query failed");
 			CAM_MEM_FREE(ver3_hw_info->query_info);

@@ -375,7 +375,8 @@ int32_t cam_actuator_establish_link(
 
 static int cam_actuator_update_req_mgr(
 	struct cam_actuator_ctrl_t *a_ctrl,
-	struct cam_packet *csl_packet)
+	struct cam_packet *csl_packet,
+	bool skip_early_apply)
 {
 	int rc = 0;
 	struct cam_req_mgr_add_request add_req;
@@ -384,6 +385,12 @@ static int cam_actuator_update_req_mgr(
 	add_req.link_hdl = a_ctrl->bridge_intf.link_hdl;
 	add_req.req_id = csl_packet->header.request_id;
 	add_req.dev_hdl = a_ctrl->bridge_intf.device_hdl;
+	add_req.skip_early_apply = skip_early_apply;
+	if (skip_early_apply)
+		CAM_DBG(CAM_ACTUATOR,
+			"Disable early apply, req id: %lld, dev hdl: 0x%x, actuator name: %s, link hdl: 0x%x",
+			add_req.req_id, add_req.dev_hdl,
+			a_ctrl->device_name, add_req.link_hdl);
 
 	if (a_ctrl->bridge_intf.crm_cb &&
 		a_ctrl->bridge_intf.crm_cb->add_req) {
@@ -495,26 +502,23 @@ end:
 	return rc;
 }
 
-void cam_actuator_process_workq(struct work_struct *w)
-{
-	cam_req_mgr_process_workq(w);
-}
-
 static int cam_actuator_schedule_park_lens_task(
 	struct cam_actuator_ctrl_t *a_ctrl)
 {
 	int32_t rc = 0;
-	struct crm_workq_task *task;
+	struct cam_worker_wrapper_taskdata_args task;
 
-	task = cam_req_mgr_workq_get_task(a_ctrl->workq);
-	if (!task) {
+	rc = cam_worker_wrapper_get(a_ctrl->worker_ctx, &task);
+	if (rc) {
 		CAM_ERR(CAM_ACTUATOR, "No empty task available");
 		return -ENOMEM;
 	}
 
-	task->process_cb = &cam_actuator_park_lens_cb;
-	rc = cam_req_mgr_workq_enqueue_task(task,
-		(void *)a_ctrl, CRM_TASK_PRIORITY_0);
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(a_ctrl->worker_ctx, &task,
+		(void *)a_ctrl, NULL, &cam_actuator_park_lens_cb);
+	if (rc)
+		CAM_ERR(CAM_ACTUATOR, "enqueue work process to worker failed.");
 
 	return rc;
 }
@@ -765,7 +769,7 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 				"Auto move lens parsing failed: %d", rc);
 			goto end;
 		}
-		rc = cam_actuator_update_req_mgr(a_ctrl, csl_packet);
+		rc = cam_actuator_update_req_mgr(a_ctrl, csl_packet, false);
 		if (rc) {
 			CAM_ERR(CAM_ACTUATOR,
 				"Failed in adding request to request manager");
@@ -802,7 +806,7 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 			goto end;
 		}
 
-		rc = cam_actuator_update_req_mgr(a_ctrl, csl_packet);
+		rc = cam_actuator_update_req_mgr(a_ctrl, csl_packet, true);
 		if (rc) {
 			CAM_ERR(CAM_ACTUATOR,
 				"Failed in adding request to request manager");
@@ -817,7 +821,7 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 			rc = -EINVAL;
 			goto end;
 		}
-		rc = cam_actuator_update_req_mgr(a_ctrl, csl_packet);
+		rc = cam_actuator_update_req_mgr(a_ctrl, csl_packet, false);
 		if (rc) {
 			CAM_ERR(CAM_ACTUATOR,
 				"Failed in adding request to request manager");

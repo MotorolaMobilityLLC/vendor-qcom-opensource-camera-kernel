@@ -4372,6 +4372,45 @@ static int cam_cpas_dump_state_monitor_array_info(
 	return rc;
 }
 
+/**
+ * cam_cpas_get_port_info()
+ *
+ * @brief     : populate initid and midbase for given msf port.
+ *
+ * @cpas_hw   : hardware information
+ * @bus_info  : bus input information
+ * @msf_info  : msf port information
+ */
+static int cam_cpas_get_port_info(struct cam_hw_info *cpas_hw,
+	struct cam_cpas_bus_port_info *bus_info, struct cam_cpas_msf_port_info *msf_info)
+{
+	struct cam_cpas *cpas_core = (struct cam_cpas *)cpas_hw->core_info;
+	struct camnoc_query_port_hash_map *port_map = NULL;
+	union CAMNOC_COMMON_PORT port_key = {0};
+
+	port_key.bits.TYPE = bus_info->bus_input.type;
+	port_key.bits.MSF_ID = bus_info->bus_input.msf_id;
+	port_key.bits.CORE_INSTANCE = bus_info->bus_input.core_instance;
+	port_key.bits.CORE_TYPE = bus_info->bus_input.core_type;
+	port_map = cam_cpas_util_query_get_portmap(cpas_core, port_key.u32All);
+	if (!port_map) {
+		CAM_ERR(CAM_CPAS,
+			"msf port mapping not found for core_type: %d, core_instance: %d, op_type: %d, msf port: %d",
+			bus_info->bus_input.core_type,
+			bus_info->bus_input.core_instance, bus_info->bus_input.type,
+			bus_info->bus_input.msf_id);
+		return -EINVAL;
+	}
+
+	msf_info->init_id = port_map->initid;
+	msf_info->mid_base = port_map->mid_base;
+
+	CAM_DBG(CAM_CPAS, "initid: %d, mid_base: %d for bus input %s",
+		port_map->initid, port_map->mid_base, port_map->port_name);
+
+	return 0;
+}
+
 static int cam_cpas_log_event(struct cam_hw_info *cpas_hw,
 	const char *identifier_string, int32_t identifier_value)
 {
@@ -5262,6 +5301,18 @@ static int cam_cpas_hw_process_cmd(void *hw_priv,
 		rc = cam_cpas_dump_state_monitor_array_info(hw_priv, info);
 		break;
 	}
+	case CAM_CPAS_HW_CMD_GET_PORT_INFO: {
+		struct cam_cpas_hw_get_port_info *info;
+
+		if (sizeof(struct cam_cpas_hw_get_port_info) != arg_size) {
+			CAM_ERR(CAM_CPAS, "cmd_type %d, size mismatch %d", cmd_type, arg_size);
+			break;
+		}
+
+		info = (struct cam_cpas_hw_get_port_info *)cmd_args;
+		rc = cam_cpas_get_port_info(hw_priv, info->bus_info, info->msf_info);
+		break;
+	}
 	default:
 		CAM_ERR(CAM_CPAS, "CPAS HW command not valid =%d", cmd_type);
 		break;
@@ -5738,6 +5789,44 @@ static int cam_cpas_util_read_hw_query(struct cam_hw_info *cpas_hw)
 	return 0;
 }
 
+static void cam_cpas_util_override_query_info(struct cam_cpas *cpas_core)
+{
+	struct cam_common_query_data *src_query_lut = NULL;
+	uint32_t *dst_query_lut = NULL;
+
+	/* Override CPASTOP Query Params */
+	if (cpas_core->hw_info->hw_query_supported.bits.cam_top &&
+		cpas_core->hw_info->query_override_lut.hw_query_override_flag.bits.cam_top &&
+		cpas_core->hw_info->query_override_lut.cpastop.lut &&
+		cpas_core->hw_info->query_override_lut.cpastop.size) {
+		src_query_lut = &cpas_core->hw_info->query_override_lut.cpastop;
+		dst_query_lut = (uint32_t *)cpas_core->cam_top_query;
+		cam_common_update_lut(src_query_lut, dst_query_lut);
+	}
+
+	/* Override CAMNOC_RT Query Params */
+	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_rt &&
+		cpas_core->hw_info->query_override_lut.hw_query_override_flag.bits.camnoc_rt &&
+		cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_RT].lut &&
+		cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_RT].size &&
+		cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]) {
+		src_query_lut = &cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_RT];
+		dst_query_lut = (uint32_t *)&cpas_core->camnoc_query[CAM_CAMNOC_HW_RT]->camnoc_lut;
+		cam_common_update_lut(src_query_lut, dst_query_lut);
+	}
+
+	/* Override CAMNOC_NRT Query Params */
+	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_nrt &&
+		cpas_core->hw_info->query_override_lut.hw_query_override_flag.bits.camnoc_nrt &&
+		cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_NRT].lut &&
+		cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_NRT].size &&
+		cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]) {
+		src_query_lut = &cpas_core->hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_NRT];
+		dst_query_lut = (uint32_t *)&cpas_core->camnoc_query[CAM_CAMNOC_HW_NRT]->camnoc_lut;
+		cam_common_update_lut(src_query_lut, dst_query_lut);
+	}
+}
+
 static void cam_cpas_util_update_camnoc_query_info(struct cam_cpas *cpas_core)
 {
 	struct cam_camnoc_info  *camnoc_info = NULL;
@@ -5760,6 +5849,124 @@ static void cam_cpas_util_update_camnoc_query_info(struct cam_cpas *cpas_core)
 		camnoc_info->ubwc_enc_mask = camnoc_query->camnoc_lut.ubwc_encoder_present;
 		camnoc_info->ubwc_dec_mask = camnoc_query->camnoc_lut.ubwc_decoder_present;
 	}
+}
+
+struct camnoc_query_port_hash_map *cam_cpas_util_query_get_portmap(struct cam_cpas *cpas_core,
+	uint32_t key)
+{
+	struct camnoc_query_port_hash_map  *found_port_map = NULL;
+
+	spin_lock(&cpas_core->query_spin_lock);
+	/* Iterate over all possible entries over hash bucket */
+	hash_for_each_possible(cpas_core->query_hash_map, found_port_map, node, key) {
+		if (found_port_map->port_map_key == key)
+			goto found;
+	}
+found:
+	spin_unlock(&cpas_core->query_spin_lock);
+	return found_port_map;
+}
+
+static void cam_cpas_util_remove_query_hashmap(struct cam_cpas *cpas_core)
+{
+	struct camnoc_query_port_hash_map  *found_port_map = NULL;
+	struct hlist_node *tmp_node = NULL;
+	int bucket;
+
+	hash_for_each_safe(cpas_core->query_hash_map, bucket, tmp_node, found_port_map, node) {
+		hash_del(&found_port_map->node);
+		CAM_MEM_FREE(found_port_map);
+	}
+}
+
+static int cam_cpas_util_create_hash_entry(struct cam_cpas *cpas_core,
+	enum cam_camnoc_hw_type camnoc_type)
+{
+	uint32_t  niu_type, niu_index, initid_base, mid_base, port_index;
+	struct camnoc_query_port_hash_map  *port_map = NULL;
+	struct CAMNOC_COMMON_QUERY *camnoc_lut = NULL;
+	struct CAMNOC_COMMON_NIU   *niu = NULL;
+
+	if (!cpas_core->camnoc_query[camnoc_type]) {
+		CAM_ERR(CAM_CPAS, "Invalid memory for camnoc_query[%s]",
+			(camnoc_type == CAM_CAMNOC_HW_RT) ?
+			"CAM_CAMNOC_HW_RT" : "CAM_CAMNOC_HW_NRT");
+		return -EINVAL;
+	}
+
+	if (fls(MAX_NUM_CAMNOC_COMMON_NIU * MAX_NUM_CAMNOC_COMMON_NIU_PORT) >
+		CPAS_HASHTABLE_BITS) {
+		CAM_ERR(CAM_CPAS,
+			"CPAS_HASHTABLE_BITS:%d can't create hash for max_niu:%d port_index:%d",
+			CPAS_HASHTABLE_BITS, MAX_NUM_CAMNOC_COMMON_NIU,
+			MAX_NUM_CAMNOC_COMMON_NIU_PORT);
+		return -EINVAL;
+	}
+
+	camnoc_lut = &cpas_core->camnoc_query[camnoc_type]->camnoc_lut;
+	niu_type = camnoc_lut->niu_type;
+	while (niu_type) {
+		/* Find the NIU index that is SET starting from LSB (0-indexed) */
+		niu_index = __ffs(niu_type);
+		niu = &camnoc_lut->niu[niu_index];
+		initid_base = niu->info_0.bits.INITIDBASE;
+		mid_base = niu->info_0.bits.MIDBASE;
+		port_index = 0;
+		while (niu->port[port_index].u32All) {
+			/* Iterate all valid port mappings: Format:
+			 * {<8-bit core_type>,<8-bit core_instance>,<4-bit MSF PORT ID>,
+			 * <2-bit RD/WR/RD-WR>}
+			 */
+			port_map = CAM_MEM_ZALLOC(sizeof(struct camnoc_query_port_hash_map),
+				GFP_KERNEL);
+			if (!port_map) {
+				CAM_ERR(CAM_CPAS,
+					"memory alloc failed for port_map with port_index: %d",
+					port_index);
+				return -ENOMEM;
+			}
+			port_map->port_map_key = niu->port[port_index].u32All;
+			snprintf(port_map->port_name, 32, "%s_%d_MSFID_%d_%s_%d",
+				g_camera_top_core_type_names[niu->port[port_index].bits.CORE_TYPE],
+				niu->port[port_index].bits.CORE_INSTANCE,
+				niu->port[port_index].bits.MSF_ID,
+				g_camnoc_niu_port_type_names[niu->port[port_index].bits.TYPE],
+				(niu_index % CAM_CPAS_NIU_INDEX_WR0));
+			port_map->initid = initid_base + port_index;
+			port_map->mid_base = mid_base;
+			hash_add(cpas_core->query_hash_map, &port_map->node,
+				port_map->port_map_key);
+			/* Move to next port mapping index */
+			CAM_DBG(CAM_CPAS, "Added Hash Entry: Key: 0x%x name: %s initid: %d",
+				port_map->port_map_key, port_map->port_name, port_map->initid);
+			port_index++;
+		}
+	}
+	return 0;
+}
+
+static int cam_cpas_util_prepare_hash_map(struct cam_cpas *cpas_core)
+{
+	int rc = 0;
+
+	if (cpas_core->hw_info &&
+		cpas_core->hw_info->hw_query_supported.bits.camnoc_rt) {
+		rc = cam_cpas_util_create_hash_entry(cpas_core, CAM_CAMNOC_HW_RT);
+		if (rc < 0) {
+			CAM_ERR(CAM_CPAS, "Creating HASH Entry failed for RT: rc: %d", rc);
+			return rc;
+		}
+	}
+
+	if (cpas_core->hw_info &&
+		cpas_core->hw_info->hw_query_supported.bits.camnoc_nrt) {
+		rc = cam_cpas_util_create_hash_entry(cpas_core, CAM_CAMNOC_HW_NRT);
+		if (rc < 0) {
+			CAM_ERR(CAM_CPAS, "Creating HASH Entry failed for NRT: rc: %d", rc);
+			return rc;
+		}
+	}
+	return 0;
 }
 
 static void cam_cpas_util_populate_sbm_irq(struct cam_cpas *cpas_core)
@@ -5790,6 +5997,7 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	struct cam_cpas_private_soc *soc_private;
 	struct cam_cpas_internal_ops *internal_ops;
 	const struct of_device_id *match_dev = NULL;
+	struct cam_worker_wrapper_init_args worker_init_args = {0};
 
 	cpas_hw_intf = CAM_MEM_ZALLOC(sizeof(struct cam_hw_intf), GFP_KERNEL);
 	if (!cpas_hw_intf)
@@ -5844,9 +6052,16 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_hw_intf->hw_ops.write = NULL;
 	cpas_hw_intf->hw_ops.process_cmd = cam_cpas_hw_process_cmd;
 
-	cpas_core->work_queue = alloc_workqueue(CAM_CPAS_WORKQUEUE_NAME,
-		WQ_UNBOUND | WQ_MEM_RECLAIM, CAM_CPAS_INFLIGHT_WORKS);
-	if (!cpas_core->work_queue) {
+	worker_init_args.name = CAM_CPAS_WORKER_NAME;
+	worker_init_args.num_tasks = 100;
+	worker_init_args.max_active = CAM_CPAS_INFLIGHT_WORKS;
+	worker_init_args.in_irq = WORKER_USAGE_IRQ;
+	worker_init_args.flag = CAM_WORKER_FLAG_MEM_RECLAIM | CAM_WORKER_FLAG_UNBOUND;
+	worker_init_args.priv_data = NULL;
+	worker_init_args.index = 0;
+	worker_init_args.worker_ctx_priv = &cpas_core->worker_ctx;
+	rc = cam_worker_wrapper_init(&worker_init_args, WORKER_CLASS_NRT);
+	if (!cpas_core->worker_ctx) {
 		rc = -ENOMEM;
 		goto release_mem;
 	}
@@ -5861,6 +6076,15 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_core->hw_info = (struct cam_cpas_hw_info *)match_dev->data;
 	if (cpas_core->hw_info) {
 		cpas_core->dt_match_based_hw_info = true;
+		if (cpas_core->hw_info->override_cb) {
+			CAM_DBG(CAM_CPAS, "calling cpas hw info override");
+			rc = cpas_core->hw_info->override_cb((void *)match_dev->data);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "Override Callback failed, hw_info: %pK rc: %d",
+					match_dev->data, rc);
+				goto release_workq;
+			}
+		}
 		CAM_DBG(CAM_CPAS, "hw_info_version %d", cpas_core->hw_info->hw_info_version);
 	} else {
 		/* not an error, hw_info information is populated based on hw version map array */
@@ -5890,6 +6114,8 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_core->num_clients = soc_private->num_clients;
 	atomic_set(&cpas_core->soc_access_count, 0);
 	init_waitqueue_head(&cpas_core->soc_access_count_wq);
+	spin_lock_init(&cpas_core->query_spin_lock);
+	hash_init(cpas_core->query_hash_map);
 
 	if (internal_ops->setup_regbase) {
 		rc = internal_ops->setup_regbase(&cpas_hw->soc_info,
@@ -5932,15 +6158,6 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 		}
 	}
 
-	if (cpas_core->hw_info && cpas_core->hw_info->override_cb) {
-		CAM_DBG(CAM_CPAS, "calling cpas hw info override");
-		rc = cpas_core->hw_info->override_cb((void *)cpas_core->hw_info);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "Failed to override");
-			goto disable_soc_res;
-		}
-	}
-
 	if (cpas_core->hw_info && cpas_core->hw_info->hw_query_supported.u32All) {
 		rc = cam_cpas_util_allocate_hw_query(cpas_core);
 		if (rc) {
@@ -5954,10 +6171,18 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 				CAM_ERR(CAM_CPAS, "Read hw_query Failed(non-fatal): %d", rc);
 		}
 
+		cam_cpas_util_override_query_info(cpas_core);
+
 		cam_cpas_util_update_camnoc_query_info(cpas_core);
 	}
 
 	cam_cpas_util_populate_sbm_irq(cpas_core);
+
+	rc = cam_cpas_util_prepare_hash_map(cpas_core);
+	if (rc < 0) {
+		CAM_ERR(CAM_CPAS, "unable to prepare hash_map: %d", rc);
+		goto disable_soc_res;
+	}
 
 	if (internal_ops->get_hw_info) {
 		rc = internal_ops->get_hw_info(cpas_hw, &cpas_core->hw_caps);
@@ -5965,6 +6190,9 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 			CAM_ERR(CAM_CPAS, "failed in get_hw_info, rc=%d", rc);
 			goto disable_soc_res;
 		}
+		if (cpas_core->hw_info)
+			CAM_DBG(CAM_CPAS, "hw_info_version %d",
+				cpas_core->hw_info->hw_info_version);
 	} else {
 		CAM_ERR(CAM_CPAS, "Invalid get_hw_info");
 		goto disable_soc_res;
@@ -6029,11 +6257,12 @@ deinit_platform_res:
 sysfs_fail:
 	cam_cpas_soc_deinit_resources(&cpas_hw->soc_info);
 release_workq:
-	flush_workqueue(cpas_core->work_queue);
-	destroy_workqueue(cpas_core->work_queue);
+	cam_worker_wrapper_flush(cpas_core->worker_ctx);
+	cam_worker_wrapper_deinit(cpas_core->worker_ctx);
 release_mem:
 	mutex_destroy(&cpas_hw->hw_mutex);
 	cam_cpas_cleanup_hw_query_mem(cpas_core);
+	cam_cpas_util_remove_query_hashmap(cpas_core);
 	CAM_MEM_FREE(cpas_core);
 	CAM_MEM_FREE(cpas_hw);
 	CAM_MEM_FREE(cpas_hw_intf);
@@ -6067,9 +6296,10 @@ int cam_cpas_hw_remove(struct cam_hw_intf *cpas_hw_intf)
 	cam_cpas_util_client_cleanup(cpas_hw);
 	cam_cpas_soc_deinit_resources(&cpas_hw->soc_info);
 	cpas_core->dentry = NULL;
-	flush_workqueue(cpas_core->work_queue);
-	destroy_workqueue(cpas_core->work_queue);
+	cam_worker_wrapper_flush(cpas_core->worker_ctx);
+	cam_worker_wrapper_deinit(cpas_core->worker_ctx);
 	mutex_destroy(&cpas_hw->hw_mutex);
+	cam_cpas_util_remove_query_hashmap(cpas_core);
 	cam_cpas_cleanup_hw_query_mem(cpas_core);
 	CAM_MEM_FREE(cpas_core);
 	CAM_MEM_FREE(cpas_hw);

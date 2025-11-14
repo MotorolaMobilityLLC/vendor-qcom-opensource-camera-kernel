@@ -33,6 +33,7 @@
 
 #include "cpastop_v1080_100.h"
 #include "cam_cpas_common_reg_v1.h"
+#include "cpastop_v1190_100.h"
 
 #ifdef CONFIG_SPECTRA_SECURE_MINK_API
 #include <linux/IClientEnv.h>
@@ -1314,6 +1315,120 @@ int cam_cpas_dump_state_monitor_info(struct cam_req_mgr_dump_info *info)
 }
 EXPORT_SYMBOL(cam_cpas_dump_state_monitor_info);
 
+int cam_cpas_query_num_instances(uint32_t core_type, uint32_t *num_inst)
+{
+	int rc = 0;
+	struct cam_hw_info *cpas_hw = NULL;
+	struct cam_cpas *cpas_core;
+	struct CAMERA_TOP_QUERY *cam_top_lut;
+
+	if (!CAM_CPAS_INTF_INITIALIZED()) {
+		CAM_ERR(CAM_CPAS, "cpas intf not initialized");
+		return -ENODEV;
+	}
+
+	cpas_hw = (struct cam_hw_info *) g_cpas_intf->hw_intf->hw_priv;
+	cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+	cam_top_lut = &cpas_core->cam_top_query->cam_top_lut;
+
+	switch (core_type) {
+	case CORE_TYPE_TFE:
+		*num_inst = cam_top_lut->core_num_1.bits.TFE_NUM;
+		break;
+	case CORE_TYPE_ICP:
+		*num_inst = cam_top_lut->core_num_2.bits.ICP_NUM;
+		break;
+	case CORE_TYPE_IFE_LITE:
+		*num_inst = cam_top_lut->core_num_2.bits.IFE_LITE_NUM;
+		break;
+	case CORE_TYPE_IPE:
+		*num_inst = cam_top_lut->core_num_2.bits.IPE_NUM;
+		break;
+	case CORE_TYPE_OFE:
+		*num_inst = cam_top_lut->core_num_2.bits.OFE_NUM;
+		break;
+	case CORE_TYPE_SQPF:
+		*num_inst = cam_top_lut->core_num_4.bits.SQPF_NUM;
+		break;
+	case CORE_TYPE_JPEG_ENC:
+		*num_inst = cam_top_lut->core_num_3.bits.JPEG_NUM_ENCODER;
+		break;
+	case CORE_TYPE_JPEG_DMA:
+		*num_inst = cam_top_lut->core_num_3.bits.JPEG_NUM_DMA;
+		break;
+	case CORE_TYPE_CRE:
+		*num_inst = cam_top_lut->core_num_4.bits.CRE_NUM;
+		break;
+	case CORE_TYPE_CSID:
+		*num_inst = cam_top_lut->core_num_2.bits.CSID_NUM;
+		break;
+	case CORE_TYPE_TPG:
+		*num_inst = cam_top_lut->core_num_3.bits.TPG_NUM;
+		break;
+	case CORE_TYPE_CCI:
+		*num_inst = cam_top_lut->core_num_3.bits.CCI_NUM;
+		break;
+	case CORE_TYPE_CDM:
+		*num_inst = cam_top_lut->core_num_3.bits.CDM_NUM;
+		break;
+	case CORE_TYPE_PHY:
+		*num_inst = cam_top_lut->core_num_1.bits.PHY_NUM;
+		break;
+	default:
+		CAM_ERR(CAM_CPAS, "Num instances not supported via query");
+		return -EINVAL;
+	}
+
+	CAM_DBG(CAM_CPAS, "got %d instances for core type %d", *num_inst, core_type);
+	return rc;
+}
+EXPORT_SYMBOL(cam_cpas_query_num_instances);
+
+int cam_cpas_query_all_port_info(uint32_t core_type, uint32_t niu_type,
+	uint32_t num_msf_ports, uint32_t num_instances,
+	struct cam_cpas_msf_port_info *msf_port_info)
+{
+	int rc = 0;
+	struct cam_cpas_hw_get_port_info info;
+	struct cam_cpas_bus_port_info bus_info = {0};
+	uint32_t inst, msf;
+
+	if (!CAM_CPAS_INTF_INITIALIZED()) {
+		CAM_ERR(CAM_CPAS, "cpas intf not initialized");
+		return -ENODEV;
+	}
+
+	if (!msf_port_info) {
+		CAM_ERR(CAM_CPAS, "Invalid port info");
+		return -EINVAL;
+	}
+
+	for (inst = 0; inst < num_instances; inst++) {
+		for (msf = 0; msf < num_msf_ports; msf++) {
+			bus_info.bus_input.type = niu_type;
+			bus_info.bus_input.msf_id = msf;
+			bus_info.bus_input.core_instance = inst;
+			bus_info.bus_input.core_type = core_type;
+			info.msf_info = &msf_port_info[(inst * num_msf_ports) + msf];
+			info.bus_info = &bus_info;
+			if (g_cpas_intf->hw_intf->hw_ops.process_cmd) {
+				rc = g_cpas_intf->hw_intf->hw_ops.process_cmd(
+					g_cpas_intf->hw_intf->hw_priv,
+					CAM_CPAS_HW_CMD_GET_PORT_INFO, &info,
+					sizeof(struct cam_cpas_hw_get_port_info));
+				if (rc)
+					CAM_ERR(CAM_CPAS, "Failed in process_cmd, rc=%d", rc);
+			} else {
+				CAM_ERR(CAM_CPAS, "Invalid process_cmd ops");
+				rc = -EINVAL;
+			}
+		}
+	}
+
+	return rc;
+}
+EXPORT_SYMBOL(cam_cpas_query_all_port_info);
+
 #ifdef ITRUSTEDCAMERADRIVER_OP_DYNAMICCONFIGUREFDPORT
 static int cam_cpas_handle_fd_port_config(uint32_t is_secure)
 {
@@ -2212,7 +2327,7 @@ static const struct of_device_id cam_cpas_dt_match[] = {
 	},
 	{
 		.compatible = "qcom,cam-cpas1190",
-		.data = &cam_cpas_common_hw_info,
+		.data = &cam1190_cpas100_hw_info,
 	},
 	{}
 };

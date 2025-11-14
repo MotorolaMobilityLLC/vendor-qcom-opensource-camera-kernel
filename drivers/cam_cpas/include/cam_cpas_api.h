@@ -666,6 +666,46 @@ struct cam_cpas_cp_mapping_config_info {
 };
 
 /**
+ * cam_cpas_bus_port_info: contains bus msf port details
+ *
+ * @bus_input: unique WM input info from bus
+ * @type: Provides info regarding type of operation.
+ *    TYPE indicates RD/WR/RD-WR.
+ * @msf_id: Provides info regarding msf_id. indicates unique
+ *    4-bit msf port if
+ * @core_instance: Provides info regarding core_instance
+ *    indicates for example 0/1/2 instances in case of TFE
+ * @core_type: Provides info regarding core_type indicates
+ *     TFE/IFE-Lite/CDM etc
+ * @unused0: unused
+ *
+ */
+struct cam_cpas_bus_port_info {
+	union {
+		struct {
+			uint32_t type           : 2;  /* 1:0 */
+			uint32_t msf_id         : 4;  /* 5:2 */
+			uint32_t core_instance  : 8;  /* 13:6 */
+			uint32_t core_type      : 8;  /* 21:14 */
+			uint32_t unused0        : 10; /* 31:22 */
+		};
+		uint32_t value;
+	} bus_input;
+};
+
+/**
+ * struct cam_cpas_msf_port_info: contains initid pid and mid info per msf port
+ *
+ * @initid:	Init id per msf port and core instance
+ * @midbase:	mid base per  msf port and core instance
+ *
+ */
+struct cam_cpas_msf_port_info {
+	uint32_t        init_id;
+	uint32_t        mid_base;
+};
+
+/**
  * cam_cpas_prepare_subpart_info()
  *
  * @brief: API to update the number of ifes, ife_lites, sfes and custom
@@ -1193,10 +1233,40 @@ int cam_cpas_config_cp_mapping_ctrl(
  * @return 0 on success.
  *
  */
+
 int cam_cpas_read_llcc_status(
 	uint32_t scid,
 	uint32_t *llcc_config,
 	uint32_t *llcc_status);
 
+/**
+ * cam_cpas_query_port info()
+ *
+ * @brief: API to query msf port info from bus
+ *
+ * @core_type		:  bus core type (TFE/OFE/IFE_Lite) etc
+ * @num_inst		:  pointer to  number of instances populated for
+ *                         given core_type from top query in CPAS
+ *
+ */
+int cam_cpas_query_num_instances(uint32_t core_type, uint32_t *num_inst);
+
+/**
+ * cam_cpas_query_all_port_info()
+ *
+ * @brief: API to query msf port info from bus
+ *
+ * @core_type		:  bus core type (TFE/OFE/IFE_Lite) etc
+ * @niu_type		:  niu type (RD/WR/RD_WR)
+ * @num_msf_ports	:  bus total number of msf ports
+ * @num_instances	:  total core instances for given bus core type
+ * @msf_port_info	:  msf port info returned from CPAS
+ *
+ * @return 0 on success
+ *
+ */
+int cam_cpas_query_all_port_info(uint32_t core_type, uint32_t niu_type,
+	uint32_t num_msf_ports, uint32_t num_instances,
+	struct cam_cpas_msf_port_info *msf_port_info);
 
 #endif /* _CAM_CPAS_API_H_ */

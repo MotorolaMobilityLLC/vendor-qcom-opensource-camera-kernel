@@ -27,11 +27,11 @@
 #include "cam_cdm_hw_reg_2_2.h"
 #include "camera_main.h"
 #include "cam_trace.h"
-#include "cam_req_mgr_workq.h"
 #include "cam_common_util.h"
 #include "cam_vmrm_interface.h"
 #include "cam_mem_mgr_api.h"
 #include "cam_req_mgr_dev.h"
+#include "cam_worker_wrapper_api.h"
 
 #define CAM_CDM_BL_FIFO_WAIT_TIMEOUT         2000
 #define CAM_CDM_DBG_GEN_IRQ_USR_DATA         0xff
@@ -41,7 +41,7 @@
 #define CAM_CDM_FIFO_LEN_REG_TAG_SHIFT       24
 #define CAM_CDM_FIFO_LEN_REG_ARB_SHIFT       20
 
-static void cam_hw_cdm_work(struct work_struct *work);
+static int cam_hw_cdm_work(void *priv, void *data);
 
 /* DT match table entry for all CDM variants*/
 static const struct of_device_id msm_cam_hw_cdm_dt_match[] = {
@@ -86,6 +86,10 @@ static const struct of_device_id msm_cam_hw_cdm_dt_match[] = {
 		.data = &cam_cdm_2_1_reg_offset,
 	},
 	{
+		.compatible  = CAM_HW_CDM_PP_NAME_2_2,
+		.data = &cam_cdm_2_2_reg_offset,
+	},
+	{
 		.compatible  = CAM_HW_CDM_RT_NAME_2_2,
 		.data = &cam_cdm_2_2_reg_offset,
 	},
@@ -127,6 +131,9 @@ static enum cam_cdm_id cam_hw_cdm_get_id_by_name(char *name)
 	if (strnstr(name, CAM_HW_CDM_RT_NAME_2_2,
 			strlen(CAM_HW_CDM_RT_NAME_2_2)))
 		return CAM_CDM_RT;
+	if (strnstr(name, CAM_HW_CDM_PP_NAME_2_2,
+			strlen(CAM_HW_CDM_PP_NAME_2_2)))
+		return CAM_CDM_PP;
 	return CAM_CDM_MAX;
 }
 
@@ -170,17 +177,20 @@ static int cam_hw_cdm_enable_bl_done_irq(struct cam_hw_info *cdm_hw,
 	return rc;
 }
 
-int cam_hw_cdm_pause_core(struct cam_hw_info *cdm_hw, bool pause)
+static int cam_hw_cdm_pause_core(struct cam_hw_info *cdm_hw, bool pause)
 {
 	int rc = 0;
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
-	uint32_t val = 0x1, core_en_reg, cdm_status_reg;
+	uint32_t val, core_en_reg, cdm_status_reg;
 	bool pause_core_supported;
 
-	pause_core_supported = (core->offsets->reg_data->capabilities & CAM_CDM_CAP_PAUSE_CORE);
+	val = core->offsets->cmn_reg->core_enable_mask;
 
-	if (pause_core_supported && pause)
+	if (pause)
 		val |= core->offsets->cmn_reg->pause_core_enable_mask;
+
+	pause_core_supported = core->offsets->reg_data->capabilities &
+		CAM_CDM_CAP_PAUSE_CORE;
 
 	if (pause_core_supported) {
 		cam_cdm_read_hw_reg(cdm_hw,
@@ -191,10 +201,9 @@ int cam_hw_cdm_pause_core(struct cam_hw_info *cdm_hw, bool pause)
 		/* In both pause or resume, further action need not/cannot be taken */
 		if ((core_en_reg & core->offsets->cmn_reg->pause_core_enable_mask) &&
 			!(cdm_status_reg & core->offsets->cmn_reg->pause_core_done_mask)) {
-			if (!pause) {
+			if (!pause)
 				CAM_ERR(CAM_CDM, "Pause core not done yet, can't resume core");
-				return -EAGAIN;
-			}
+			return -EAGAIN;
 		}
 	}
 
@@ -1259,11 +1268,10 @@ static void cam_hw_cdm_reset_cleanup(
 	struct cam_hw_info *cdm_hw,
 	uint32_t            handle)
 {
-	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 	int i, j;
+	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 	struct cam_cdm_bl_cb_request_entry *node, *tnode;
-	bool flush_hw = false;
-	bool reset_err = false;
+	bool flush_hw = false, reset_err = false;
 	unsigned long flags;
 
 	if (test_bit(CAM_CDM_ERROR_HW_STATUS, &core->cdm_status) ||
@@ -1276,28 +1284,20 @@ static void cam_hw_cdm_reset_cleanup(
 	for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++) {
 		list_for_each_entry_safe(node, tnode,
 			&core->bl_fifo[i].bl_request_list, entry) {
-			if (node->request_type ==
-					CAM_HW_CDM_BL_CB_CLIENT) {
-				CAM_DBG(CAM_CDM,
-					"Notifying client %d for tag %d",
-					node->client_hdl, node->bl_tag);
-				if (flush_hw) {
-					enum cam_cdm_cb_status status;
-
-					status = reset_err ?
-						CAM_CDM_CB_STATUS_HW_ERROR :
-						CAM_CDM_CB_STATUS_HW_RESUBMIT;
-
+			if (node->request_type == CAM_HW_CDM_BL_CB_CLIENT) {
+				if (reset_err) {
 					cam_cdm_notify_clients(cdm_hw,
-						(node->client_hdl == handle) ?
-						CAM_CDM_CB_STATUS_HW_FLUSH :
-						status,
+						CAM_CDM_CB_STATUS_HW_ERROR,
 						(void *)node);
-				}
-				else
+				} else if (flush_hw && node->client_hdl == handle) {
+					cam_cdm_notify_clients(cdm_hw,
+						CAM_CDM_CB_STATUS_HW_FLUSH,
+						(void *)node);
+				} else if (!flush_hw && !reset_err) {
 					cam_cdm_notify_clients(cdm_hw,
 						CAM_CDM_CB_STATUS_HW_RESET_DONE,
 						(void *)node);
+				}
 			}
 			list_del_init(&node->entry);
 			CAM_MEM_FREE(node);
@@ -1313,9 +1313,13 @@ static void cam_hw_cdm_reset_cleanup(
 
 		spin_unlock_irqrestore(&core->bl_fifo[i].fast_complete_lock, flags);
 	}
+
+	/* Broadcast resubmit once if applicable */
+	if (flush_hw && !reset_err)
+		cam_cdm_notify_clients(cdm_hw, CAM_CDM_CB_STATUS_HW_RESUBMIT, (void *)&handle);
 }
 
-static void cam_hw_cdm_work(struct work_struct *work)
+static int cam_hw_cdm_work(void *priv, void *data)
 {
 	struct cam_cdm_work_payload *payload;
 	struct cam_hw_info *cdm_hw;
@@ -1324,10 +1328,10 @@ static void cam_hw_cdm_work(struct work_struct *work)
 	struct cam_cdm_bl_cb_request_entry *tnode = NULL;
 	struct cam_cdm_bl_cb_request_entry *node = NULL;
 
-	payload = container_of(work, struct cam_cdm_work_payload, work);
+	payload = (struct cam_cdm_work_payload *)priv;
 	if (!payload) {
 		CAM_ERR(CAM_CDM, "NULL payload");
-		return;
+		return -EINVAL;
 	}
 
 	cdm_hw = payload->hw;
@@ -1337,15 +1341,13 @@ static void cam_hw_cdm_work(struct work_struct *work)
 		(!core->bl_fifo[fifo_idx].bl_depth)) {
 		CAM_ERR(CAM_CDM, "Invalid fifo idx %d",
 			fifo_idx);
-		CAM_MEM_FREE(payload);
-		payload = NULL;
-		return;
+		goto end;
 	}
 
 	cam_common_util_thread_switch_delay_detect(
-		"cam_cdm_workq", "schedule", cam_hw_cdm_work,
-		payload->workq_scheduled_ts,
-		CAM_WORKQ_SCHEDULE_TIME_THRESHOLD);
+		"cam_cdm_worker", "schedule", cam_hw_cdm_work,
+		payload->worker_scheduled_ts,
+		CAM_WORKER_SCHEDULE_TIME_THRESHOLD);
 
 	CAM_DBG(CAM_CDM, "IRQ status=0x%x", payload->irq_status);
 	if (payload->irq_status &
@@ -1357,9 +1359,7 @@ static void cam_hw_cdm_work(struct work_struct *work)
 			CAM_INFO(CAM_CDM, "%s%u Debug genirq received",
 				cdm_hw->soc_info.label_name,
 				cdm_hw->soc_info.index);
-			CAM_MEM_FREE(payload);
-			payload = NULL;
-			return;
+			goto end;
 		}
 
 		mutex_lock(&cdm_hw->hw_mutex);
@@ -1373,9 +1373,7 @@ static void cam_hw_cdm_work(struct work_struct *work)
 				fifo_idx, payload->irq_data, core->arbitration);
 			mutex_unlock(&core->bl_fifo[fifo_idx].fifo_lock);
 			mutex_unlock(&cdm_hw->hw_mutex);
-			CAM_MEM_FREE(payload);
-			payload = NULL;
-			return;
+			goto end;
 		}
 
 		if (core->bl_fifo[fifo_idx].last_bl_tag_done != payload->irq_data) {
@@ -1472,9 +1470,9 @@ static void cam_hw_cdm_work(struct work_struct *work)
 				&core->cdm_status);
 	}
 
+end:
 	CAM_MEM_FREE(payload);
-	payload = NULL;
-
+	return 0;
 }
 
 static void cam_hw_cdm_iommu_fault_handler(struct cam_smmu_pf_info *pf_info)
@@ -1554,9 +1552,9 @@ irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 	uint32_t user_data = 0, inline_irq_data = 0;
 	uint32_t irq_status[CAM_CDM_BL_FIFO_MAX] = {0};
 	uint32_t irq_context_summary = 0xF;
-	bool work_status;
-	int i;
+	int i, rc = 0;
 	struct completion *fast_complete;
+	struct cam_worker_wrapper_taskdata_args task;
 
 	CAM_DBG(CAM_CDM, "Got irq hw_version 0x%x from %s%u",
 		cdm_core->hw_version, soc_info->label_name,
@@ -1666,21 +1664,22 @@ irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 		payload[i]->irq_status = irq_status[i];
 		payload[i]->hw = cdm_hw;
 		payload[i]->irq_data = inline_irq_data;
-		payload[i]->workq_scheduled_ts = ktime_get_boottime();
+		payload[i]->worker_scheduled_ts = ktime_get_boottime();
 
-		INIT_WORK((struct work_struct *)&payload[i]->work,
-			cam_hw_cdm_work);
-
-		work_status = queue_work(
-			cdm_core->bl_fifo[i].work_queue,
-			&payload[i]->work);
-
-		if (work_status == false) {
+		rc = cam_worker_wrapper_get(cdm_core->bl_fifo[i].worker_ctx, &task);
+		if (rc) {
 			CAM_ERR(CAM_CDM,
 				"Failed to queue work for FIFO: %d irq=0x%x",
 				i, payload[i]->irq_status);
 			CAM_MEM_FREE(payload[i]);
 			payload[i] = NULL;
+		} else {
+			task.task_priority = WORKER_TASK_PRIORITY_0;
+			rc = cam_worker_wrapper_enqueue(cdm_core->bl_fifo[i].worker_ctx, &task,
+				payload[i], NULL, cam_hw_cdm_work);
+			if (rc)
+				CAM_ERR(CAM_CDM,
+					"Failed to enqueue task for cdm object");
 		}
 	}
 	if (rst_done_cnt == cdm_core->offsets->reg_data->num_bl_fifo_irq) {
@@ -1918,7 +1917,7 @@ int cam_hw_cdm_hang_detect(
 	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
 		if (atomic_read(&cdm_core->bl_fifo[i].work_record)) {
 			CAM_WARN(CAM_CDM,
-				"fifo: %d Workqueue got delayed for %s%u, work_record :%u",
+				"fifo: %d Worker got delayed for %s%u, work_record :%u",
 				i, soc_info->label_name, soc_info->index,
 				atomic_read(&cdm_core->bl_fifo[i].work_record));
 			rc = 0;
@@ -2317,6 +2316,7 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 	void *irq_data[CAM_SOC_MAX_IRQ_LINES_PER_DEV] = {0};
 	struct timespec64 ts_start, ts_end;
 	long microsec = 0;
+	struct cam_worker_wrapper_init_args worker_init_args = {0};
 
 	CAM_GET_TIMESTAMP(ts_start);
 	cdm_hw_intf = CAM_MEM_ZALLOC(sizeof(struct cam_hw_intf), GFP_KERNEL);
@@ -2420,13 +2420,21 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 
 		len = strscpy(work_q_name, cdm_hw->soc_info.label_name,
 				sizeof(work_q_name));
-		snprintf(work_q_name + len, sizeof(work_q_name) - len, "%d_%d", cdm_hw->soc_info.index, i);
-		cdm_core->bl_fifo[i].work_queue = alloc_workqueue(work_q_name,
-				WQ_UNBOUND | WQ_MEM_RECLAIM | WQ_SYSFS,
-				CAM_CDM_INFLIGHT_WORKS);
-		if (!cdm_core->bl_fifo[i].work_queue) {
+		snprintf(work_q_name + len, sizeof(work_q_name) - len, "%d_%d",
+			cdm_hw->soc_info.index, i);
+		worker_init_args.name = work_q_name;
+		worker_init_args.num_tasks = CAM_CDM_WORKER_NUM_TASK;
+		worker_init_args.max_active = CAM_CDM_INFLIGHT_WORKS;
+		worker_init_args.in_irq = WORKER_USAGE_IRQ;
+		worker_init_args.flag = CAM_WORKER_FLAG_UNBOUND | CAM_WORKER_FLAG_MEM_RECLAIM |
+			CAM_WORKER_FLAG_SYSFS;
+		worker_init_args.priv_data = NULL;
+		worker_init_args.index = 0;
+		worker_init_args.worker_ctx_priv = &cdm_core->bl_fifo[i].worker_ctx;
+		rc = cam_worker_wrapper_init(&worker_init_args, WORKER_CLASS_NRT);
+		if (rc) {
 			CAM_ERR(CAM_CDM,
-				"Workqueue allocation failed for FIFO %d, cdm %s",
+				"Worker allocation failed for FIFO %d, cdm %s",
 				i, cdm_core->name);
 			goto failed_workq_create;
 		}
@@ -2561,8 +2569,8 @@ release_platform_resource:
 		CAM_ERR(CAM_CDM, "Release platform resource failed");
 failed_workq_create:
 	for (j = 0; j < i; j++) {
-		flush_workqueue(cdm_core->bl_fifo[j].work_queue);
-		destroy_workqueue(cdm_core->bl_fifo[j].work_queue);
+		cam_worker_wrapper_flush(cdm_core->bl_fifo[j].worker_ctx);
+		cam_worker_wrapper_deinit(cdm_core->bl_fifo[j].worker_ctx);
 	}
 destroy_non_secure_hdl:
 	cam_smmu_set_client_page_fault_handler(cdm_core->iommu_hdl.non_secure,
@@ -2648,8 +2656,8 @@ static void cam_hw_cdm_component_unbind(struct device *dev,
 		CAM_ERR(CAM_CDM, "Release platform resource failed");
 
 	for (i = 0; i < CAM_CDM_BL_FIFO_MAX; i++) {
-		flush_workqueue(cdm_core->bl_fifo[i].work_queue);
-		destroy_workqueue(cdm_core->bl_fifo[i].work_queue);
+		cam_worker_wrapper_flush(cdm_core->bl_fifo[i].worker_ctx);
+		cam_worker_wrapper_deinit(cdm_core->bl_fifo[i].worker_ctx);
 	}
 
 	cam_smmu_unset_client_page_fault_handler(

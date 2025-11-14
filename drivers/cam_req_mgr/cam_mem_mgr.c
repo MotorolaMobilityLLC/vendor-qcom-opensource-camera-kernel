@@ -2094,6 +2094,7 @@ static int cam_mem_util_map_hw_va(uint32_t flags,
 	struct kref *ref_count;
 	struct cam_mem_buf_hw_hdl_info *hdl_info = NULL;
 	bool is_shared = false;
+	enum cam_smmu_region_id region_tmp;
 
 	if (dir < 0) {
 		CAM_ERR(CAM_MEM, "fail to map DMA direction, dir=%d", dir);
@@ -2111,6 +2112,9 @@ static int cam_mem_util_map_hw_va(uint32_t flags,
 		if (cam_mem_mgr_is_iova_info_updated_locked(hw_vaddr_info_arr, mmu_hdls[i]))
 			continue;
 
+		/* reassign requested smmu region */
+		region_tmp = region;
+
 		/* If 36-bit enabled, check for ICP cmd buffers and map them within the shared region */
 		if (cam_smmu_is_expanded_memory()) {
 			rc = cam_smmu_supports_shared_region(mmu_hdls[i], &is_shared);
@@ -2123,7 +2127,7 @@ static int cam_mem_util_map_hw_va(uint32_t flags,
 
 			if (is_shared && ((flags & CAM_MEM_FLAG_CMD_BUF_TYPE) ||
 				(flags & CAM_MEM_FLAG_HW_AND_CDM_OR_SHARED)))
-				region = CAM_SMMU_REGION_SHARED;
+				region_tmp = CAM_SMMU_REGION_SHARED;
 		}
 
 		if (flags & CAM_MEM_FLAG_PROTECTED_MODE)
@@ -2131,7 +2135,7 @@ static int cam_mem_util_map_hw_va(uint32_t flags,
 				&ref_count);
 		else
 			rc = cam_smmu_map_user_iova(mmu_hdls[i], fd, dmabuf, dis_delayed_unmap, dir,
-				&hw_vaddr, len, region, is_internal, &ref_count);
+				&hw_vaddr, len, region_tmp, is_internal, &ref_count);
 		if (rc) {
 			CAM_ERR(CAM_MEM,
 					"Failed %s map to smmu, i=%d, fd=%d, dir=%d, mmu_hdl=%d, rc=%d",

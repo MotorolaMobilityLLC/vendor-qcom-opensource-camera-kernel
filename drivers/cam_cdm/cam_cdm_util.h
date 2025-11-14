@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_CDM_UTIL_H_
@@ -267,5 +267,18 @@ void cam_cdm_util_dump_cmd_buf(
 int cam_cdm_util_dump_cmd_bufs_v2(
 	struct cam_cdm_cmd_buf_dump_info *dump_info);
 
+
+/**
+ * cam_cdm_util_write_dmi - Convert and pack DMI command into CDM buffer
+ *
+ * @cdm_dmi_cmd: Pointer to the buffer containing the DMI command
+ * @pCmdBuffer:  Pointer to the buffer where the CDM command(s) will be packed
+ *
+ * This utility function translates DMI commands into an internal format
+ * suitable for CDM processing, abstracting the internal details from the client.
+ *
+ * Return: SUCCESS on success, FAILURE on error
+ */
+uint32_t *cam_cdm_util_write_dmi(uint32_t *cdm_dmi_cmd, uint32_t *pCmdBuffer);
 
 #endif /* _CAM_CDM_UTIL_H_ */

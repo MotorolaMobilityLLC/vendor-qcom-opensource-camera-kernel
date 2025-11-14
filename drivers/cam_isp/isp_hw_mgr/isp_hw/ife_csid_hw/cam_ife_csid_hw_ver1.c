@@ -21,11 +21,11 @@
 #include "cam_debug_util.h"
 #include "cam_cpas_api.h"
 #include "cam_isp_hw_mgr_intf.h"
-#include "cam_tasklet_util.h"
 #include "cam_common_util.h"
 #include "cam_subdev.h"
 #include "cam_mem_mgr_api.h"
 #include "cam_cpas_hw_intf.h"
+#include "cam_worker_wrapper_api.h"
 
 #define IFE_CSID_TIMEOUT                               1000
 
@@ -3920,6 +3920,13 @@ static int cam_ife_csid_ver1_process_cmd(void *hw_priv,
 			CAM_IFE_CSID_CLC_MEM_BASE_ID,
 			cmd_args, arg_size);
 		break;
+	case CAM_ISP_HW_CMD_QUERY_REGSPACE_DATA: {
+		struct cam_hw_soc_info *soc_info;
+
+		soc_info = &csid_hw->hw_info->soc_info;
+		*((struct cam_hw_soc_info **)cmd_args) = soc_info;
+		break;
+	}
 	default:
 		CAM_ERR(CAM_ISP, "CSID:%d unsupported cmd:%d",
 			csid_hw->hw_intf->hw_idx, cmd_type);
@@ -4663,19 +4670,19 @@ static irqreturn_t cam_ife_csid_irq(int irq_num, void *data)
 		&csid_hw->free_payload_list);
 
 	if (!evt_payload) {
-		CAM_ERR_RATE_LIMIT(CAM_ISP, "CSID[%u], no free tasklet rc %d",
+		CAM_ERR_RATE_LIMIT(CAM_ISP, "CSID[%u], no free worker ctx rc %d",
 			csid_hw->hw_intf->hw_idx, rc);
 		return IRQ_HANDLED;
 	}
 
 
-	rc = tasklet_bh_api.get_bh_payload_func(csid_hw->tasklet, &bh_cmd);
+	rc = cam_worker_wrapper_get(csid_hw->worker_ctx, bh_cmd);
 
 	if (rc || !bh_cmd) {
 		cam_ife_csid_ver1_put_evt_payload(csid_hw, &evt_payload,
 			&csid_hw->free_payload_list);
 		CAM_ERR_RATE_LIMIT(CAM_ISP,
-			"CSID[%d] Can not get cmd for tasklet, status %x",
+			"CSID[%d] Can not get cmd for worker, status %x",
 			csid_hw->hw_intf->hw_idx,
 			status[CAM_IFE_CSID_IRQ_REG_TOP]);
 		return IRQ_HANDLED;
@@ -4687,7 +4694,7 @@ static irqreturn_t cam_ife_csid_irq(int irq_num, void *data)
 	for (i = 0; i < CAM_IFE_CSID_IRQ_REG_MAX; i++)
 		evt_payload->irq_status[i] = status[i];
 
-	tasklet_bh_api.bottom_half_enqueue_func(csid_hw->tasklet,
+	cam_worker_wrapper_enqueue(csid_hw->worker_ctx,
 		bh_cmd,
 		csid_hw,
 		evt_payload,
@@ -4848,10 +4855,11 @@ int cam_ife_csid_hw_ver1_init(struct cam_hw_intf  *hw_intf,
 	struct cam_ife_csid_core_info *csid_core_info,
 	bool is_custom)
 {
-	int                             rc = -EINVAL;
-	uint32_t                        i;
-	struct cam_hw_info             *hw_info;
-	struct cam_ife_csid_ver1_hw    *ife_csid_hw = NULL;
+	int                                 rc = -EINVAL;
+	uint32_t                            i;
+	struct cam_hw_info                 *hw_info;
+	struct cam_ife_csid_ver1_hw        *ife_csid_hw = NULL;
+	struct cam_worker_wrapper_init_args worker_init_args = {0};
 
 	if (!hw_intf || !csid_core_info) {
 		CAM_ERR(CAM_ISP, "Invalid parameters intf: %pK hw_info: %pK",
@@ -4902,8 +4910,7 @@ int cam_ife_csid_hw_ver1_init(struct cam_hw_intf  *hw_intf,
 		ife_csid_hw->flags.binning_enabled = true;
 #endif
 
-	ife_csid_hw->hw_intf->hw_ops.get_hw_caps =
-						cam_ife_csid_ver1_get_hw_caps;
+	ife_csid_hw->hw_intf->hw_ops.get_hw_caps = cam_ife_csid_ver1_get_hw_caps;
 	ife_csid_hw->hw_intf->hw_ops.init        = cam_ife_csid_ver1_init_hw;
 	ife_csid_hw->hw_intf->hw_ops.deinit      = cam_ife_csid_ver1_deinit_hw;
 	ife_csid_hw->hw_intf->hw_ops.reset       = cam_ife_csid_ver1_reset;
@@ -4913,8 +4920,7 @@ int cam_ife_csid_hw_ver1_init(struct cam_hw_intf  *hw_intf,
 	ife_csid_hw->hw_intf->hw_ops.stop        = cam_ife_csid_ver1_stop;
 	ife_csid_hw->hw_intf->hw_ops.read        = cam_ife_csid_ver1_read;
 	ife_csid_hw->hw_intf->hw_ops.write       = cam_ife_csid_ver1_write;
-	ife_csid_hw->hw_intf->hw_ops.process_cmd =
-						cam_ife_csid_ver1_process_cmd;
+	ife_csid_hw->hw_intf->hw_ops.process_cmd = cam_ife_csid_ver1_process_cmd;
 
 	rc = cam_ife_csid_ver1_hw_init_path_res(ife_csid_hw);
 	if (rc) {
@@ -4923,10 +4929,17 @@ int cam_ife_csid_hw_ver1_init(struct cam_hw_intf  *hw_intf,
 		return rc;
 	}
 
-	rc  = cam_tasklet_init(&ife_csid_hw->tasklet, ife_csid_hw,
-			hw_intf->hw_idx);
+	/* create worker wrapper for bottom half based on worker type */
+	worker_init_args.name = "cam_csid_worker";
+	worker_init_args.num_tasks = 256;
+	worker_init_args.in_irq = WORKER_USAGE_IRQ;
+	worker_init_args.flag = 0;
+	worker_init_args.priv_data = ife_csid_hw;
+	worker_init_args.index = 0;
+	worker_init_args.worker_ctx_priv = (void **)&ife_csid_hw->worker_ctx;
+	rc = cam_worker_wrapper_init(&worker_init_args, WORKER_CLASS_RT);
 	if (rc) {
-		CAM_ERR(CAM_ISP, "CSID[%d] init tasklet failed",
+		CAM_ERR(CAM_ISP, "CSID[%d] init worker ctx failed",
 			hw_intf->hw_idx);
 		goto err;
 	}

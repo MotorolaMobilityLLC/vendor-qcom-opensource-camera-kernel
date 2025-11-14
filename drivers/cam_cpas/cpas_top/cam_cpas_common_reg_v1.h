@@ -388,7 +388,7 @@ enum cam_cpas_sbm_err_faultin_index {
 		.access_type = CAM_REG_TYPE_READ_WRITE,                 \
 		.enable = true,                                         \
 		.offset = CAM_CPAS_REG_V1_SBM_FLAGOUTSET0_LOW,          \
-		.value = BIT(PORT),                                     \
+		.value = 1,                                     \
 	},                                                              \
 	.err_status = {                                                 \
 		.access_type = CAM_REG_TYPE_READ,                       \
@@ -600,8 +600,8 @@ static struct cam_camnoc_addr_trans_client_info
 static struct cam_cpas_cesta_vcd_reg_info cam_cpas_common_cesta_reg_info = {
 	.vcd_currol = {
 		.reg_offset = 0x266C,  /* TITAN_CRMC: TITAN_VCDm_CURR_PERF_OL */
-		.vcd_base_inc = 0x210, /* TITAN_CRMC: */
-		.num_vcds = 8,
+		.vcd_base_inc = 0x198, /* TITAN_CRMC: */
+		.num_vcds = 9,
 	},
 };
 
@@ -646,7 +646,7 @@ static struct cam_camnoc_info cpas_camnoc_info_rt = {
 	.err_logger = &cpas_err_logger_offsets,
 	.errata_wa_list = &cpas_errata_wa_list,
 	.test_irq_info = {
-		.sbm_enable_mask = 0x8,
+		.sbm_enable_mask = 0x2,
 		.sbm_clear_mask = 0x1,
 	},
 	.reg_offset = &cam_cpas_reg_v1_offset,
@@ -665,7 +665,7 @@ static struct cam_camnoc_info cpas_camnoc_info_nrt = {
 	.err_logger = &cpas_err_logger_offsets,
 	.errata_wa_list = &cpas_errata_wa_list,
 	.test_irq_info = {
-		.sbm_enable_mask = 0x80,
+		.sbm_enable_mask = 0x2,
 		.sbm_clear_mask = 0x1,
 	},
 	.addr_trans_info = &cpas_addr_trans_info,
@@ -677,8 +677,10 @@ static struct cam_camnoc_info cpas_camnoc_info_nrt = {
 };
 
 static struct cam_camnoc_info cpas_camnoc_info_pdx = {
+	.camnoc_type = CAM_CAMNOC_HW_PDX,
+	.reg_base = CAM_CPAS_REG_CAMNOC_PDX,
 	.test_irq_info = {
-		.sbm_enable_mask = 0x1,
+		.sbm_enable_mask = 0x2,
 		.sbm_clear_mask = 0x1,
 	},
 };
@@ -690,16 +692,19 @@ static struct cam_cpas_llcc_reg_info cam_llcc_reg_info = {
 };
 
 static struct cam_cpas_camnoc_qchannel cpas_qchannel_info_rt = {
+	.camnoc_info = &cpas_camnoc_info_rt,
 	.qchannel_ctrl   = 0xEC,
 	.qchannel_status = 0xF0,
 };
 
 static struct cam_cpas_camnoc_qchannel cpas_qchannel_info_nrt = {
+	.camnoc_info = &cpas_camnoc_info_nrt,
 	.qchannel_ctrl   = 0xF4,
 	.qchannel_status = 0xF8,
 };
 
 static struct cam_cpas_camnoc_qchannel cpas_qchannel_info_pdx = {
+	.camnoc_info = &cpas_camnoc_info_pdx,
 	.qchannel_ctrl   = 0x130,
 	.qchannel_status = 0x12C,
 };
@@ -744,10 +749,10 @@ static struct cam_cpas_hw_info cam_cpas_common_hw_info = {
 	.llcc_reg_info                  = &cam_llcc_reg_info,
 	.hw_query_supported = {
 		.bits = {
-			.cam_top = 0x1,
-			.camnoc_rt = 0x1,
-			.camnoc_nrt = 0x1,
-			.reserved = 0x0,
+			.cam_top       = 0x1,
+			.camnoc_rt     = 0x1,
+			.camnoc_nrt    = 0x1,
+			.reserved      = 0x0,
 		},
 	},
 };

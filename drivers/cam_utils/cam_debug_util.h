@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_DEBUG_UTIL_H_
@@ -21,7 +21,7 @@ extern unsigned int debug_bypass_drivers;
 
 #define CAM_IS_NULL_TO_STR(ptr) ((ptr) ? "Non-NULL" : "NULL")
 
-#define CAM_LOG_BUF_LEN                  512
+#define CAM_LOG_BUF_LEN                  1024
 #define BYPASS_VALUE       0xDEADBEEF
 #define DEFAULT_CLK_VALUE  19200000
 
@@ -65,7 +65,9 @@ extern unsigned int debug_bypass_drivers;
 #define CAM_SYNX                BIT_ULL(36)
 #define CAM_VMRM                BIT_ULL(37)
 #define CAM_SENSOR_IO           BIT_ULL(38)
-#define CAM_DBG_MOD_MAX         39
+#define CAM_WORKER              BIT_ULL(39)
+#define CAM_PP                  BIT_ULL(40)
+#define CAM_DBG_MOD_MAX         41
 
 /* Log level types */
 enum cam_debug_log_level {
@@ -123,9 +125,11 @@ static const char *cam_debug_mod_name[CAM_DBG_MOD_MAX] = {
 	"CAM-TPG",
 	"CAM-DMA-FENCE",
 	"CAM-SENSOR-UTIL",
-	"CAM_SYNX",
+	"CAM-SYNX",
 	"CAM-VMRM",
-	"CAM_SENSOR_IO",
+	"CAM-SENSOR_IO",
+	"CAM-WORKER",
+	"CAM-PP",
 };
 
 #define ___CAM_DBG_MOD_NAME(module_id)                                      \
@@ -168,7 +172,9 @@ __builtin_choose_expr(((module_id) == CAM_SENSOR_UTIL), "CAM-SENSOR-UTIL",  \
 __builtin_choose_expr(((module_id) == CAM_SYNX), "CAM-SYNX",                \
 __builtin_choose_expr(((module_id) == CAM_VMRM), "CAM-VMRM",                \
 __builtin_choose_expr(((module_id) == CAM_SENSOR_IO), "CAM-SENSOR-IO",      \
-"CAMERA"))))))))))))))))))))))))))))))))))))))
+__builtin_choose_expr(((module_id) == CAM_WORKER), "CAM-WORKER",            \
+__builtin_choose_expr(((module_id) == CAM_PP), "CAM-PP",                    \
+"CAMERA"))))))))))))))))))))))))))))))))))))))))
 
 #define CAM_DBG_MOD_NAME(module_id) \
 ((module_id < CAM_DBG_MOD_MAX) ? cam_debug_mod_name[module_id] : "CAMERA")

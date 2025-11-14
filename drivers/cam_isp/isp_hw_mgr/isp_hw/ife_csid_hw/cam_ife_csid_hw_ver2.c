@@ -21,13 +21,13 @@
 #include "cam_debug_util.h"
 #include "cam_cpas_api.h"
 #include "cam_irq_controller.h"
-#include "cam_tasklet_util.h"
 #include "cam_cdm_util.h"
 #include "cam_common_util.h"
 #include "cam_subdev.h"
 #include "cam_compat.h"
 #include "cam_vmrm_interface.h"
 #include "cam_mem_mgr_api.h"
+#include "cam_worker_wrapper_api.h"
 
 /* CSIPHY TPG VC/DT values */
 #define CAM_IFE_CPHY_TPG_VC_VAL                         0x0
@@ -4784,7 +4784,7 @@ int cam_ife_csid_ver2_reserve(void *hw_priv,
 	reserve->node_res = res;
 	res->res_state = CAM_ISP_RESOURCE_STATE_RESERVED;
 	csid_hw->event_cb = reserve->event_cb;
-	csid_hw->tasklet  = reserve->tasklet;
+	csid_hw->worker_ctx  = reserve->worker_ctx;
 	csid_hw->token  = reserve->cb_priv;
 	reserve->buf_done_controller = csid_hw->buf_done_irq_controller;
 	reserve->mc_comp_buf_done_controller =
@@ -4906,7 +4906,6 @@ static bool cam_ife_csid_hw_ver2_use_master_slave_cfg(
 	struct cam_ife_csid_ver2_path_reg_info *path_reg = NULL;
 	struct cam_ife_csid_ver2_path_data *path_data;
 	struct cam_isp_resource_node    *res = NULL;
-	struct cam_isp_resource_node    *ppp_res = NULL;
 
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
 	path_reg = csid_reg->path_reg[res_id];
@@ -4915,15 +4914,9 @@ static bool cam_ife_csid_hw_ver2_use_master_slave_cfg(
 
 	switch (res_id) {
 	case CAM_IFE_PIX_PATH_RES_RDI_0:
-		if (path_data->path_cfg.is_aeb_en || path_data->path_cfg.sfe_shdr ||
-			csid_hw->flags.rdi_lcr_en)
+		if (path_reg->use_master_slave_default || path_data->path_cfg.is_aeb_en ||
+			path_data->path_cfg.sfe_shdr || csid_hw->flags.rdi_lcr_en)
 			ret = true;
-
-		if (path_reg->use_master_slave_default) {
-			ppp_res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP];
-			ret = ppp_res->res_state > CAM_ISP_RESOURCE_STATE_AVAILABLE ? true : false;
-		}
-
 		break;
 	case CAM_IFE_PIX_PATH_RES_RDI_1:
 	case CAM_IFE_PIX_PATH_RES_RDI_2:
@@ -5193,13 +5186,21 @@ static int cam_ife_csid_ver2_init_config_rdi_path(
 
 	cam_ife_csid_ver2_res_master_slave_cfg(csid_hw, res->res_id);
 
-	if (csid_hw->debug_info.debug_val &
-		CAM_IFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO) {
+	if (csid_hw->debug_info.debug_val & CAM_IFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO) {
 		val = cam_io_r_mb(mem_base +
 			path_reg->base + path_data->reg_offsets->format_measure_cfg0_addr);
 		val |= cmn_reg->measure_en_hbi_vbi_cnt_mask;
 		cam_io_w_mb(val, mem_base +
 			path_reg->base + path_data->reg_offsets->format_measure_cfg0_addr);
+	} else if (cmn_reg->format_measure_live_cnt_shift_val) {
+		val = cam_io_r_mb(mem_base +
+			path_reg->format_measure_cfg0_addr);
+		val |= BIT(cmn_reg->format_measure_live_cnt_shift_val);
+		cam_io_w_mb(val, mem_base +
+			path_reg->format_measure_cfg0_addr);
+		CAM_DBG(CAM_ISP,
+			"CSID[%u] path: %s format_measure_cfg0: 0x%x live_cnt enabled",
+			csid_hw->hw_intf->hw_idx, res->res_name, val);
 	}
 
 	return rc;
@@ -5399,12 +5400,20 @@ static int cam_ife_csid_ver2_init_config_pxl_path(
 		cam_io_w_mb(val, path_reg_base + path_data->reg_offsets->err_recovery_cfg0_addr);
 	}
 
-	if (csid_hw->debug_info.debug_val &
-		CAM_IFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO) {
+	if (csid_hw->debug_info.debug_val & CAM_IFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO) {
 		val = cam_io_r_mb(mem_base +
 			path_reg->base + path_data->reg_offsets->format_measure_cfg0_addr);
 		val |= csid_reg->cmn_reg->measure_en_hbi_vbi_cnt_mask;
 		cam_io_w_mb(val, path_reg_base + path_data->reg_offsets->format_measure_cfg0_addr);
+	} else if (cmn_reg->format_measure_live_cnt_shift_val) {
+		val = cam_io_r_mb(mem_base +
+			path_reg->format_measure_cfg0_addr);
+		val |= BIT(cmn_reg->format_measure_live_cnt_shift_val);
+		cam_io_w_mb(val, mem_base +
+			path_reg->format_measure_cfg0_addr);
+		CAM_DBG(CAM_ISP,
+			"CSID[%u] path: %s format_measure_cfg0: 0x%x live_cnt enabled",
+			csid_hw->hw_intf->hw_idx, res->res_name, val);
 	}
 
 	cam_ife_csid_ver2_res_master_slave_cfg(csid_hw, res->res_id);
@@ -5452,8 +5461,7 @@ static inline int cam_ife_csid_ver2_subscribe_sof_for_discard(
 		res,
 		top_half_handler,
 		bottom_half_handler,
-		csid_hw->tasklet,
-		&tasklet_bh_api,
+		csid_hw->worker_ctx,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (path_data->path_cfg.discard_irq_handle < 1) {
@@ -5492,8 +5500,7 @@ static int cam_ife_csid_ver2_mc_irq_subscribe(struct cam_ife_csid_ver2_hw  *csid
 		res,
 		cam_ife_csid_ver2_mc_top_half,
 		cam_ife_csid_ver2_get_path_bh(res->res_id),
-		csid_hw->tasklet,
-		&tasklet_bh_api,
+		csid_hw->worker_ctx,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->top_mc_irq_handle < 1) {
@@ -5569,7 +5576,7 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 		top_irq_mask,
 		res,
 		cam_ife_csid_ver2_handle_path_irq,
-		NULL, NULL, NULL, CAM_IRQ_EVT_GROUP_0);
+		NULL, NULL, CAM_IRQ_EVT_GROUP_0);
 
 	if (path_data->path_cfg.top_irq_handle < 1) {
 		CAM_ERR(CAM_ISP, "CSID[%u] subscribe top irq fail %s",
@@ -5591,8 +5598,7 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 		res,
 		cam_ife_csid_ver2_path_top_half,
 		cam_ife_csid_ver2_get_path_bh(res->res_id),
-		csid_hw->tasklet,
-		&tasklet_bh_api,
+		csid_hw->worker_ctx,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (path_data->path_cfg.irq_handle < 1) {
@@ -5609,8 +5615,7 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 			res,
 			cam_ife_csid_ver2_path_err_top_half,
 			cam_ife_csid_ver2_get_path_bh(res->res_id),
-			csid_hw->tasklet,
-			&tasklet_bh_api,
+			csid_hw->worker_ctx,
 			CAM_IRQ_EVT_GROUP_0);
 
 	if (path_data->path_cfg.err_irq_handle < 1) {
@@ -6152,7 +6157,7 @@ static int cam_ife_csid_ver2_top2_irq_subscribe(struct cam_ife_csid_ver2_hw *csi
 		&top_top2_irq_mask,
 		csid_hw,
 		cam_ife_csid_ver2_handle_top2_irq,
-		NULL, NULL, NULL, CAM_IRQ_EVT_GROUP_0);
+		NULL, NULL, CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->top_top2_irq_handle < 1) {
 		CAM_ERR(CAM_ISP, "CSID[%d] Top2 Subscribe Top Irq fail",
@@ -6179,8 +6184,7 @@ static int cam_ife_csid_ver2_top2_irq_subscribe(struct cam_ife_csid_ver2_hw *csi
 						csid_hw,
 						cam_ife_csid_ver2_top2_err_top_half,
 						cam_ife_csid_ver2_top2_err_irq_bottom_half,
-						csid_hw->tasklet,
-						&tasklet_bh_api,
+						csid_hw->worker_ctx,
 						CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->top_err_irq_handle[CAM_IFE_CSID_TOP2_IRQ_STATUS_REG1] < 1) {
@@ -6201,8 +6205,7 @@ static int cam_ife_csid_ver2_top2_irq_subscribe(struct cam_ife_csid_ver2_hw *csi
 						csid_hw,
 						cam_ife_csid_ver2_top2_info_irq_top_half,
 						cam_ife_csid_ver2_top2_info_irq_bottom_half,
-						csid_hw->tasklet,
-						&tasklet_bh_api,
+						csid_hw->worker_ctx,
 						CAM_IRQ_EVT_GROUP_0);
 
 		if (csid_hw->top_info_irq_handle[CAM_IFE_CSID_TOP2_IRQ_STATUS_REG1] < 1) {
@@ -6250,7 +6253,6 @@ static int cam_ife_csid_ver2_csi2_rx2_irq_subscribe(struct cam_ife_csid_ver2_hw 
 						cam_ife_csid_ver2_handle_rx2_irq,
 						NULL,
 						NULL,
-						NULL,
 						CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->rx_cfg.rx2_irq_handle < 1) {
@@ -6280,7 +6282,6 @@ static int cam_ife_csid_ver2_csi2_rx2_irq_subscribe(struct cam_ife_csid_ver2_hw 
 						cam_ife_csid_ver2_rx2_top_half,
 						NULL,
 						NULL,
-						NULL,
 						CAM_IRQ_EVT_GROUP_0);
 
 		if (csid_hw->rx_cfg.irq_handle[CAM_IFE_CSID_RX2_IRQ_STATUS_REG1] < 1) {
@@ -6304,8 +6305,7 @@ static int cam_ife_csid_ver2_csi2_rx2_irq_subscribe(struct cam_ife_csid_ver2_hw 
 						csid_hw,
 						cam_ife_csid_ver2_rx2_err_top_half,
 						cam_ife_csid_ver2_rx2_err_bottom_half,
-						csid_hw->tasklet,
-						&tasklet_bh_api,
+						csid_hw->worker_ctx,
 						CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->rx_cfg.err_irq_handle[CAM_IFE_CSID_RX2_IRQ_STATUS_REG1] < 1) {
@@ -6373,7 +6373,7 @@ static int cam_ife_csid_ver2_csi2_irq_subscribe(struct cam_ife_csid_ver2_hw *csi
 		top_irq_mask,
 		csid_hw,
 		cam_ife_csid_ver2_handle_rx_irq,
-		NULL, NULL, NULL, CAM_IRQ_EVT_GROUP_0);
+		NULL, NULL, CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->rx_cfg.top_irq_handle < 1) {
 		CAM_ERR(CAM_ISP, "CSID[%u] RX Subscribe Top Irq fail",
@@ -6400,7 +6400,6 @@ static int cam_ife_csid_ver2_csi2_irq_subscribe(struct cam_ife_csid_ver2_hw *csi
 						cam_ife_csid_ver2_rx_top_half,
 						NULL,
 						NULL,
-						NULL,
 						CAM_IRQ_EVT_GROUP_0);
 
 		if (csid_hw->rx_cfg.irq_handle[CAM_IFE_CSID_RX_IRQ_STATUS_REG0] < 1) {
@@ -6420,8 +6419,7 @@ static int cam_ife_csid_ver2_csi2_irq_subscribe(struct cam_ife_csid_ver2_hw *csi
 						csid_hw,
 						cam_ife_csid_ver2_rx_err_top_half,
 						cam_ife_csid_ver2_rx_err_bottom_half,
-						csid_hw->tasklet,
-						&tasklet_bh_api,
+						csid_hw->worker_ctx,
 						CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->rx_cfg.err_irq_handle[CAM_IFE_CSID_RX_IRQ_STATUS_REG0] < 1) {
@@ -6733,7 +6731,6 @@ static int cam_ife_csid_ver2_enable_core(struct cam_ife_csid_ver2_hw *csid_hw)
 		cam_ife_csid_ver2_reset_irq_top_half,
 		NULL,
 		NULL,
-		NULL,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->reset_irq_handle < 1) {
@@ -6905,7 +6902,6 @@ static int cam_ife_csid_ver2_enable_hw(
 		cam_ife_csid_ver2_handle_buf_done_irq,
 		NULL,
 		NULL,
-		NULL,
 		CAM_IRQ_EVT_GROUP_0);
 	if (csid_hw->buf_done_irq_handle < 1) {
 		CAM_ERR(CAM_ISP, "CSID[%u] buf done irq subscribe fail",
@@ -6927,8 +6923,7 @@ static int cam_ife_csid_ver2_enable_hw(
 		csid_hw,
 		cam_ife_csid_ver2_top_err_irq_top_half,
 		cam_ife_csid_ver2_top_err_irq_bottom_half,
-		csid_hw->tasklet,
-		&tasklet_bh_api,
+		csid_hw->worker_ctx,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->top_err_irq_handle[CAM_IFE_CSID_TOP_IRQ_STATUS_REG0] < 1) {
@@ -6961,8 +6956,7 @@ static int cam_ife_csid_ver2_enable_hw(
 						csid_hw,
 						cam_ife_csid_ver2_top_info_irq_top_half,
 						cam_ife_csid_ver2_top_info_irq_bottom_half,
-						csid_hw->tasklet,
-						&tasklet_bh_api,
+						csid_hw->worker_ctx,
 						CAM_IRQ_EVT_GROUP_0);
 
 		if (csid_hw->top_info_irq_handle[CAM_IFE_CSID_TOP_IRQ_STATUS_REG0] < 1) {
