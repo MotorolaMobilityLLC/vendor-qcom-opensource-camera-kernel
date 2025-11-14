@@ -235,9 +235,14 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 		"[%s][ctx_id %d] : req[%llu] : Signaling %d",
 		ctx->dev_name, ctx->ctx_id, req->request_id, result);
 
-	for (j = 0; j < req->num_out_map_entries; j++) {
+	/*
+	 * Ensure all buffers are retrieved before signaling any fences.
+	 * This prevents internal buffers from being removed before the presil
+	 * framework accesses them.
+	 */
+	if (cam_presil_mode_enabled()) {
 		/* Get buf handles from packet and retrieve them from presil framework */
-		if (cam_presil_mode_enabled()) {
+		for (j = 0; j < req->num_out_map_entries; j++) {
 			rc = cam_presil_retrieve_buffers_from_packet(req->packet,
 				ctx->img_iommu_hdl, req->out_map_entries[j].resource_handle);
 			if (rc) {
@@ -245,6 +250,11 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 				return rc;
 			}
 		}
+	}
+
+	for (j = 0; j < req->num_out_map_entries; j++) {
+		if (req->out_map_entries[j].sync_id == CAM_SYNC_INVALID_OBJ)
+			continue;
 
 		CAM_DBG(CAM_REQ|CAM_CTXT, "fence %d signal with %d",
 			req->out_map_entries[j].sync_id, result);
@@ -632,6 +642,9 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 	req->packet = packet;
 
 	for (i = 0; i < req->num_out_map_entries; i++) {
+		if (req->out_map_entries[i].sync_id == CAM_SYNC_INVALID_OBJ)
+			continue;
+
 		rc = cam_sync_get_obj_ref(req->out_map_entries[i].sync_id);
 		if (rc) {
 			CAM_ERR(CAM_CTXT, "Can't get ref for sync %d",
@@ -707,7 +720,8 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 	return rc;
 put_ref:
 	for (--i; i >= 0; i--) {
-		if (cam_sync_put_obj_ref(req->out_map_entries[i].sync_id))
+		if ((req->out_map_entries[i].sync_id != CAM_SYNC_INVALID_OBJ) &&
+			cam_sync_put_obj_ref(req->out_map_entries[i].sync_id))
 			CAM_ERR(CAM_CTXT, "Failed to put ref of fence %d",
 				req->out_map_entries[i].sync_id);
 	}

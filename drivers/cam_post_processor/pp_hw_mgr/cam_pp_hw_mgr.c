@@ -1832,8 +1832,13 @@ static int __cam_pp_hw_mgr_process_io_config(
 					res_type, pass_idx, rc, ctx_data->ctx_id_string);
 				goto err;
 			}
-			sync_in_obj[num_input++] = io_cfg_ptr[i].fence;
-			prepare_args->num_in_map_entries++;
+			/*
+			 * Interpass buffers do not require fencing
+			 */
+			if (io_cfg_ptr[i].fence != CAM_SYNC_INVALID_OBJ) {
+				sync_in_obj[num_input++] = io_cfg_ptr[i].fence;
+				prepare_args->num_in_map_entries++;
+			}
 		} else if (io_cfg_ptr[i].direction == CAM_BUF_OUTPUT) {
 			wr_io_cfg = &pp_req->wr_io_cfg[res_type % out_base];
 			wr_io_cfg->res_type = res_type;
@@ -1845,6 +1850,10 @@ static int __cam_pp_hw_mgr_process_io_config(
 					res_type, pass_idx, rc, ctx_data->ctx_id_string);
 				goto err;
 			}
+			/*
+			 * Interpass buffers do not require fencing, invalid output fences
+			 * handled in context utils
+			 */
 			prepare_args->out_map_entries[prepare_args->num_out_map_entries].sync_id =
 				io_cfg_ptr[i].fence;
 			prepare_args->out_map_entries[
