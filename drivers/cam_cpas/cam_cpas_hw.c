@@ -5941,6 +5941,7 @@ static int cam_cpas_util_create_hash_entry(struct cam_cpas *cpas_core,
 				port_map->port_map_key, port_map->port_name, port_map->initid);
 			port_index++;
 		}
+		niu_type &= ~(1U << niu_index);
 	}
 	return 0;
 }
