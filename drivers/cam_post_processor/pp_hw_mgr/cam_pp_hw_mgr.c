@@ -211,7 +211,7 @@ static inline void __cam_pp_hw_mgr_handle_cdm_req_errors_util(
 	else
 		CAM_ERR(CAM_PP, "%s failed to notify for error", ctx->ctx_id_string);
 
-	CAM_DBG(CAM_PP, "%s signaling error [status: %u] for req: %llu",
+	CAM_ERR(CAM_PP, "%s signaling error [status: %u] for req: %llu",
 		ctx->ctx_id_string, evt_param, buf_data.request_id);
 
 	__cam_pp_hw_mgr_cleanup_req(pp_req, ctx);
@@ -3343,17 +3343,18 @@ end:
 
 static int __cam_pp_hw_mgr_create_worker_util(
 	struct cam_pp_hw_mgr *hw_mgr, const char *worker_name,
-	int num_tasks, int flags, void **work_ptr, void **worker_ptr)
+	int num_tasks, int flags, int usage_irq, size_t payload_size,
+	void **work_ptr, void **worker_ptr)
 {
-	char q_name[32];
+	char worker_id[32];
 	struct cam_worker_wrapper_init_args args = {0};
 	int rc;
 
-	scnprintf(q_name, sizeof(q_name), "%s_%s", hw_mgr->device_cfg->name, worker_name);
-	args.name = q_name;
+	scnprintf(worker_id, sizeof(worker_id), "%s_%s", hw_mgr->device_cfg->name, worker_name);
+	args.name = worker_id;
 	args.num_tasks = num_tasks;
 	args.max_active = 0;
-	args.in_irq = WORKER_USAGE_NON_IRQ;
+	args.in_irq = usage_irq;
 	args.flag = flags;
 	args.priv_data = NULL;
 	args.index = 0;
@@ -3363,14 +3364,15 @@ static int __cam_pp_hw_mgr_create_worker_util(
 	if (rc)
 		return rc;
 
-	*work_ptr = CAM_MEM_ZALLOC_ARRAY(num_tasks, sizeof(**work_ptr), GFP_KERNEL);
+	*work_ptr = CAM_MEM_ZALLOC_ARRAY(num_tasks, payload_size, GFP_KERNEL);
 	if (!*work_ptr) {
 		cam_worker_wrapper_deinit(*worker_ptr);
 		return -ENOMEM;
 	}
 
-	for (int i = 0; i < num_tasks; i++)
-		cam_worker_wrapper_payload_bind(*worker_ptr, *work_ptr, i);
+	CAM_DBG(CAM_PP,
+		"%s for num_tasks: %u initialized with payload_size: %zu flags: %d usage_irq: %d",
+		worker_id, num_tasks, payload_size, flags, usage_irq);
 
 	return 0;
 }
@@ -3379,40 +3381,50 @@ static int __cam_pp_hw_mgr_create_worker_util(
 static int __cam_pp_hw_mgr_create_workers(
 	struct cam_pp_hw_mgr *hw_mgr)
 {
-	int rc;
+	int rc, num_tasks = 0;
 
+	num_tasks = CAM_PP_WORKER_NUM_TASK_MAX;
 	rc = __cam_pp_hw_mgr_create_worker_util(hw_mgr, "pp_request_worker",
-		CAM_PP_WORKER_NUM_TASK_MAX, 0, (void **)&hw_mgr->request_work,
-		&hw_mgr->request_worker);
+		num_tasks, 0, WORKER_USAGE_NON_IRQ, sizeof(struct cam_pp_request_work_data),
+		(void **)&hw_mgr->request_work, &hw_mgr->request_worker);
 	if (rc)
 		return rc;
 
-	rc = __cam_pp_hw_mgr_create_worker_util(hw_mgr, "pp_result_worker",
-		CAM_PP_WORKER_NUM_TASK_MAX, 0, (void **)&hw_mgr->result_work,
-		&hw_mgr->result_worker);
+	/* Bind payload for request worker */
+	for (int i = 0; i < num_tasks; i++)
+		cam_worker_wrapper_payload_bind(hw_mgr->request_worker,
+			&hw_mgr->request_work[i], i);
+
+	rc = __cam_pp_hw_mgr_create_worker_util(hw_mgr, "pp_irq_bh_worker",
+		num_tasks, (CAM_WORKER_FLAG_HIGHPRI | CAM_WORKER_FLAG_SERIAL),
+		WORKER_USAGE_IRQ, sizeof(struct cam_pp_irq_bh_work_data),
+		(void **)&hw_mgr->irq_bh_work, &hw_mgr->irq_bh_worker);
 	if (rc)
 		goto cleanup_request_worker;
 
-	rc = __cam_pp_hw_mgr_create_worker_util(hw_mgr, "pp_idle_monitor_worker",
-		CAM_PP_WORKER_NUM_TASK_MIN, 0, (void **)&hw_mgr->idle_monitor_work,
-		&hw_mgr->idle_monitor_worker);
-	if (rc)
-		goto cleanup_result_worker;
+	/* Bind payload for irq bh worker */
+	for (int i = 0; i < num_tasks; i++)
+		cam_worker_wrapper_payload_bind(hw_mgr->irq_bh_worker,
+			&hw_mgr->irq_bh_work[i], i);
 
-	rc = __cam_pp_hw_mgr_create_worker_util(hw_mgr, "pp_irq_bh_worker",
-		CAM_PP_WORKER_NUM_TASK_MAX, (CAM_WORKER_FLAG_HIGHPRI | CAM_WORKER_FLAG_SERIAL),
-		(void **)&hw_mgr->irq_bh_work, &hw_mgr->irq_bh_worker);
+	num_tasks = CAM_PP_WORKER_NUM_TASK_MIN;
+	rc = __cam_pp_hw_mgr_create_worker_util(hw_mgr, "pp_idle_monitor_worker",
+		num_tasks, 0, WORKER_USAGE_NON_IRQ,
+		sizeof(struct cam_pp_idle_monitor_work_data),
+		(void **)&hw_mgr->idle_monitor_work, &hw_mgr->idle_monitor_worker);
 	if (rc)
-		goto cleanup_idle_worker;
+		goto cleanup_irqbh_worker;
+
+	/* Bind payload for idle monitor worker */
+	for (int i = 0; i < num_tasks; i++)
+		cam_worker_wrapper_payload_bind(hw_mgr->idle_monitor_worker,
+			&hw_mgr->idle_monitor_work[i], i);
 
 	return 0;
 
-cleanup_idle_worker:
-	CAM_MEM_FREE(hw_mgr->idle_monitor_work);
-	cam_worker_wrapper_deinit(hw_mgr->idle_monitor_worker);
-cleanup_result_worker:
-	CAM_MEM_FREE(hw_mgr->result_work);
-	cam_worker_wrapper_deinit(hw_mgr->result_worker);
+cleanup_irqbh_worker:
+	CAM_MEM_FREE(hw_mgr->irq_bh_work);
+	cam_worker_wrapper_deinit(hw_mgr->irq_bh_worker);
 cleanup_request_worker:
 	CAM_MEM_FREE(hw_mgr->request_work);
 	cam_worker_wrapper_deinit(hw_mgr->request_worker);
@@ -3423,13 +3435,11 @@ cleanup_request_worker:
 static inline void __cam_pp_hw_mgr_destroy_workers(
 	struct cam_pp_hw_mgr *hw_mgr)
 {
-	cam_worker_wrapper_deinit(hw_mgr->result_worker);
 	cam_worker_wrapper_deinit(hw_mgr->request_worker);
 	cam_worker_wrapper_deinit(hw_mgr->idle_monitor_worker);
 	cam_worker_wrapper_deinit(hw_mgr->irq_bh_worker);
 
 	CAM_MEM_FREE(hw_mgr->request_work);
-	CAM_MEM_FREE(hw_mgr->result_work);
 	CAM_MEM_FREE(hw_mgr->idle_monitor_work);
 	CAM_MEM_FREE(hw_mgr->irq_bh_work);
 }

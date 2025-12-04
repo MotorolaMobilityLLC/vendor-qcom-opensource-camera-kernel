@@ -1445,6 +1445,7 @@ static int cam_hw_cdm_work(void *priv, void *data)
 					cam_cdm_notify_clients(cdm_hw,
 					CAM_CDM_CB_STATUS_INVALID_BL_CMD,
 						(void *)node);
+					reset_hw_hdl = node->client_hdl;
 				} else if (node->request_type ==
 					CAM_HW_CDM_BL_CB_INTERNAL) {
 					CAM_ERR(CAM_CDM,
