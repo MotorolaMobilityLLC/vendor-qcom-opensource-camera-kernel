@@ -217,3 +217,10 @@ config SPECTRA_PP
       		allowing flexible integration of image enhancement and transformation
       		features after capture.
 
+config SPECTRA_CRE
+	bool "enable camera CRE module"
+	help
+	  This option enables camera CRE module
+	  compilation. Camera CRE module will be functional.
+	  This enables CRE driver code files
+	  which interacts with CRE HW.
