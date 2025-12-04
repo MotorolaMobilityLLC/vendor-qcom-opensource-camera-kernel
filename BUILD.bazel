@@ -128,6 +128,7 @@ driver_includes = [
     "drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_module",
     "drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_module/include",
     "drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_top",
+    "drivers/cam_utils/common_bus/bus_read",
 ]
 
 ddk_headers(

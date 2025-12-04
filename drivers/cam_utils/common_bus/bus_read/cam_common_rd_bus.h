@@ -15,6 +15,7 @@
 #define CAM_COMMON_RD_BUS_DEBUG_MAX       2
 #define CAM_COMMON_RD_BUS_PAYLOAD_MAX     128
 #define CAM_COMMON_RD_BUS_MAX_PASSES      2
+#define CAM_COMMON_RD_BUS_MAX_IRQ_REG     4
 
 /*
  * struct cam_common_rd_bus_irq_status:
@@ -436,6 +437,7 @@ struct cam_common_rd_bus_shift_mask_info {
  * @in_res_base:           Input base resource
  * @core_caps:             Bus top level capabilities
  * @ubwc_static_ctrl:      UBWC static ctrl
+ * @irq_mask:              Default values of irq mask
  * @is_hw_query_supported: Flag to indicate if HW query is supported
  * @max_supported_passes:  Max supported passes
  * @is_res_sharing:        Flag to indicate if resource sharing is enabled
@@ -462,6 +464,7 @@ struct cam_common_rd_bus_hw_info {
 	uint32_t                                         in_res_base;
 	struct cam_common_rd_bus_core_hw_caps            core_caps;
 	uint32_t                                         ubwc_static_ctrl;
+	uint32_t                                         irq_mask[CAM_COMMON_RD_BUS_MAX_IRQ_REG];
 	bool                                             is_hw_query_supported;
 	uint32_t                                         max_supported_passes;
 	uint32_t                                         is_res_sharing;
@@ -589,6 +592,7 @@ struct cam_common_rd_debug {
  * @th_payload:            Top half payload array
  * @payload_list:          List of payloads
  * @payload_lock:          Lock for payload list
+ * @client_base:           Array storing client address base for each client
  */
 struct cam_common_rd_bus {
 	struct cam_common_rd_bus_hw_info       *hw_info;
@@ -597,6 +601,7 @@ struct cam_common_rd_bus {
 	struct cam_common_rd_bus_th_payload     th_payload[CAM_COMMON_RD_BUS_PAYLOAD_MAX];
 	struct list_head                        payload_list;
 	spinlock_t                              payload_lock;
+	uint32_t                                client_base[CAM_COMMON_BUS_IN_MAX];
 };
 
 /*
