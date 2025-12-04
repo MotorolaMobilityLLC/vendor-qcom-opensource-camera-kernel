@@ -122,6 +122,7 @@ def _define_module(target, variant):
             "drivers/cam_cdm/cam_cdm_hw_core.c",
             "drivers/cam_utils/cam_soc_icc.c",
             "drivers/cam_utils/common_bus/bus_read/cam_common_rd_bus.c",
+            "drivers/cam_utils/common_bus/bus_write/cam_common_wr_bus.c",
             "drivers/camera_main.c",
         ],
         conditional_srcs = {

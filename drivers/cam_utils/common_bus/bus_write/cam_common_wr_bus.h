@@ -15,6 +15,7 @@
 #define CAM_COMMON_MAX_PERF_COUNTER           8
 #define CAM_COMMON_WR_BUS_PAYLOAD_MAX         128
 #define CAM_COMMON_WR_BUS_MAX_PASSES          2
+#define CAM_COMMON_WR_BUS_MAX_IRQ_REG         4
 
 enum common_wr_bus_capabilities {
 	CAM_COMMON_WR_BUS_BATCH_SUPPORT = 1,
@@ -618,6 +619,7 @@ struct cam_common_wr_bus_shift_mask_info {
  * @constraint_error_list: Info of possible constraint errors
  * @num_out_res:           Number of output resources supported
  * @core_caps:             Bus top level capabilities
+ * @irq_mask:              Default values of irq mask
  * @ubwc_static_ctrl:      UBWC static config
  * @is_hw_query_supported: Flag to indicate if HW query is supported
  * @max_supported_passes:  Max supported passes for this write engine
@@ -626,31 +628,31 @@ struct cam_common_wr_bus_shift_mask_info {
  * @bottom_half_handler:   Handler to be called from bottom half    --Output
  */
 struct cam_common_wr_bus_hw_info {
-	uint32_t version;
-	char hw_type[25];
-	uint32_t hw_idx;
-	uint64_t log_type;
-	void __iomem *hw_base;
-	uint32_t wr_bus_base;
-	struct cam_common_wr_bus_reg_offset_common *common_reg;
+	uint32_t                                        version;
+	char                                            hw_type[25];
+	uint32_t                                        hw_idx;
+	uint64_t                                        log_type;
+	void __iomem                                   *hw_base;
+	uint32_t                                        wr_bus_base;
+	struct cam_common_wr_bus_reg_offset_common     *common_reg;
 	struct cam_common_wr_bus_reg_offset_bus_client *bus_client_reg;
-	uint32_t client_reg_base;
-	uint32_t client_reg_size;
-	struct cam_common_wr_bus_res_hw_info out_hw_info[CAM_COMMON_BUS_OUT_MAX];
-	struct cam_common_wr_bus_client_hw_caps client_caps[CAM_COMMON_BUS_OUT_MAX];
-	struct cam_common_wr_bus_shift_mask_info *shift_mask_info;
-	uint32_t num_cons_err;
-	uint32_t out_res_base;
-	struct cam_common_wr_constraint_error_info
-		constraint_error_list[CAM_COMMMON_WR_BUS_CONS_ERR_MAX];
-	uint32_t num_out_res;
-	struct cam_common_wr_bus_core_hw_caps core_caps;
-	uint32_t ubwc_static_ctrl;
-	bool is_hw_query_supported;
-	uint32_t max_supported_passes;
-	uint32_t is_res_sharing;
-	CAM_COMMON_WR_BUS_TOP_HALF      top_half_handler;
-	CAM_COMMON_WR_BUS_BOTTOM_HALF   bottom_half_handler;
+	uint32_t                                        client_reg_base;
+	uint32_t                                        client_reg_size;
+	struct cam_common_wr_bus_res_hw_info            out_hw_info[CAM_COMMON_BUS_OUT_MAX];
+	struct cam_common_wr_bus_client_hw_caps         client_caps[CAM_COMMON_BUS_OUT_MAX];
+	struct cam_common_wr_bus_shift_mask_info       *shift_mask_info;
+	uint32_t                                        num_cons_err;
+	uint32_t                                        out_res_base;
+	struct cam_common_wr_constraint_error_info      cons_err[CAM_COMMMON_WR_BUS_CONS_ERR_MAX];
+	uint32_t                                        num_out_res;
+	struct cam_common_wr_bus_core_hw_caps           core_caps;
+	uint32_t                                        irq_mask[CAM_COMMON_WR_BUS_MAX_IRQ_REG];
+	uint32_t                                        ubwc_static_ctrl;
+	bool                                            is_hw_query_supported;
+	uint32_t                                        max_supported_passes;
+	uint32_t                                        is_res_sharing;
+	CAM_COMMON_WR_BUS_TOP_HALF                      top_half_handler;
+	CAM_COMMON_WR_BUS_BOTTOM_HALF                   bottom_half_handler;
 };
 
 /*
@@ -829,6 +831,7 @@ struct cam_common_wr_bus_dis_cmd {
  * @th_payload:             Top half payload array
  * @payload_list:           List of payloads
  * @payload_lock:           Lock for payload list
+ * @client_base:            Array storing client address base for each client
  */
 struct cam_common_wr_bus {
 	struct cam_common_wr_bus_hw_info       *hw_info;
@@ -837,6 +840,7 @@ struct cam_common_wr_bus {
 	struct cam_common_wr_bus_th_payload     th_payload[CAM_COMMON_WR_BUS_PAYLOAD_MAX];
 	struct list_head                        payload_list;
 	spinlock_t                              payload_lock;
+	uint64_t                                client_base[CAM_COMMON_BUS_OUT_MAX];
 };
 
 /**
