@@ -449,6 +449,8 @@ bool cam_common_rd_get_unpacker_alignment(uint32_t format, uint32_t log_type)
 	bool alignment_bit = false;
 
 	switch (format) {
+	case CAM_FORMAT_PLAIN16_10:
+		fallthrough;
 	case CAM_FORMAT_YUV422_10:
 		fallthrough;
 	case CAM_FORMAT_UBWC_P010:

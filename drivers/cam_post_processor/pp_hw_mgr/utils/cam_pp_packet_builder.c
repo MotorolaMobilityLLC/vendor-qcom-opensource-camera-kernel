@@ -121,8 +121,8 @@ static int __cam_pp_hw_populate_hw_update_entry(
 	prep_params->kmd_buf_info->used_bytes += len;
 
 	CAM_DBG(CAM_PP,
-		"%s entry: %d hdl: 0x%x offset: %u len: %zu arb: %s used_bytes: %u",
-		prep_params->caller_id, num_ent,
+		"%s entry: %d hdl: 0x%x offset: %u len: %u arb: %s used_bytes: %u",
+		prep_params->caller_id, num_ent, prep_params->kmd_buf_info->handle,
 		prepare->hw_update_entries[num_ent].offset, len,
 		CAM_BOOL_TO_YESNO(set_arb), prep_params->kmd_buf_info->used_bytes);
 
@@ -320,8 +320,56 @@ static int __cam_pp_hw_prepare_wr_config_util(
 	uint32_t stripe_idx, bool apply_stripe,
 	uint32_t **kmd_buf_ptr, uint32_t *kmd_buf_remain_size)
 {
-	/* Common bus calls */
-	return 0;
+	int rc = 0;
+	struct cam_pp_hw_io_buf_info *io_buf;
+	struct cam_common_wr_bus_bl_update wr_bus_bl_upd = {0};
+
+	wr_bus_bl_upd.cdm_ops = prep_params->cdm_ops;
+	wr_bus_bl_upd.csl_res = io_cfg->res_type;
+	wr_bus_bl_upd.is_stripe_based = apply_stripe;
+	wr_bus_bl_upd.pass_idx = pass_idx;
+	wr_bus_bl_upd.stripe_idx = stripe_idx;
+	wr_bus_bl_upd.num_planes = io_cfg->num_planes[pass_idx];
+
+	for (int plane_itr = 0; plane_itr < io_cfg->num_planes[pass_idx]; plane_itr++) {
+		io_buf = &io_cfg->io_buf[pass_idx][plane_itr];
+		wr_bus_bl_upd.remaining_size = *kmd_buf_remain_size;
+		wr_bus_bl_upd.cpu_addr       = *kmd_buf_ptr;
+
+		if (io_buf->meta_size) {
+			wr_bus_bl_upd.plane_io[plane_itr].ubwc_meta_addr =
+				io_buf->iova_addr;
+			wr_bus_bl_upd.plane_io[plane_itr].valid_addr_mask |=
+				BIT(CAM_COMMON_WR_BUS_UBWC_META_ADDR);
+		}
+		wr_bus_bl_upd.plane_io[plane_itr].image_addr =
+			io_buf->iova_addr + io_buf->meta_size;
+		wr_bus_bl_upd.plane_io[plane_itr].valid_addr_mask |=
+			BIT(CAM_COMMON_WR_BUS_IMAGE_ADDR);
+
+		CAM_DBG(CAM_PP,
+			"%s Updated wr config for res: 0x%x plane: %u pass: 0x%x striping: %s [stripe_idx: %u] image_addr: 0x%llx ubwc_meta: 0x%llx frame_header: 0x%x",
+			prep_params->caller_id, io_cfg->res_type, plane_itr, pass_idx,
+			CAM_BOOL_TO_YESNO(apply_stripe), stripe_idx,
+			wr_bus_bl_upd.plane_io[plane_itr].image_addr,
+			wr_bus_bl_upd.plane_io[plane_itr].ubwc_meta_addr,
+			wr_bus_bl_upd.plane_io[plane_itr].frame_header_addr);
+	}
+
+		rc = cam_common_wr_bus_get_bl_update(prep_params->bus_wr_ctx_hdl,
+			&wr_bus_bl_upd);
+		if (rc) {
+			CAM_ERR(CAM_PP,
+				"%s failed to update wr config for res: 0x%x num_planes: %u pass: 0x%x striping: %s [stripe_idx: %u]",
+				prep_params->caller_id, io_cfg->res_type, wr_bus_bl_upd.num_planes,
+				pass_idx, CAM_BOOL_TO_YESNO(apply_stripe), stripe_idx);
+			return rc;
+		}
+
+		*kmd_buf_ptr += (wr_bus_bl_upd.size / 4);
+		*kmd_buf_remain_size = wr_bus_bl_upd.remaining_size;
+
+		return rc;
 }
 
 static int __cam_pp_hw_prepare_rd_config_util(
@@ -330,8 +378,56 @@ static int __cam_pp_hw_prepare_rd_config_util(
 	uint32_t stripe_idx, bool apply_stripe,
 	uint32_t **kmd_buf_ptr, uint32_t *kmd_buf_remain_size)
 {
-	/* Common bus calls */
-	return 0;
+	int rc = 0;
+	struct cam_pp_hw_io_buf_info *io_buf;
+	struct cam_common_rd_bus_bl_update rd_bus_bl_upd = {0};
+
+	rd_bus_bl_upd.cdm_ops = prep_params->cdm_ops;
+	rd_bus_bl_upd.csl_res = io_cfg->res_type;
+	rd_bus_bl_upd.is_stripe_based = apply_stripe;
+	rd_bus_bl_upd.pass_idx = pass_idx;
+	rd_bus_bl_upd.stripe_idx = stripe_idx;
+	rd_bus_bl_upd.num_planes = io_cfg->num_planes[pass_idx];
+
+	for (int plane_itr = 0; plane_itr < io_cfg->num_planes[pass_idx]; plane_itr++) {
+		io_buf = &io_cfg->io_buf[pass_idx][plane_itr];
+		rd_bus_bl_upd.remaining_size = *kmd_buf_remain_size;
+		rd_bus_bl_upd.cpu_addr       = *kmd_buf_ptr;
+
+		if (io_buf->meta_size) {
+			rd_bus_bl_upd.plane_io[plane_itr].ubwc_meta_addr =
+				io_buf->iova_addr;
+			rd_bus_bl_upd.plane_io[plane_itr].valid_addr_mask |=
+				BIT(CAM_COMMON_RD_BUS_UBWC_META_ADDR);
+		}
+
+		rd_bus_bl_upd.plane_io[plane_itr].image_addr =
+			io_buf->iova_addr + io_buf->meta_size;
+		rd_bus_bl_upd.plane_io[plane_itr].valid_addr_mask |=
+			BIT(CAM_COMMON_RD_BUS_IMAGE_ADDR);
+
+		CAM_DBG(CAM_PP,
+			"%s Updated rd config for res: 0x%x plane: %u pass: 0x%x striping: %s [stripe_idx: %u] image_addr: 0x%llx ubwc_meta: 0x%llx",
+			prep_params->caller_id, io_cfg->res_type, plane_itr, pass_idx,
+			CAM_BOOL_TO_YESNO(apply_stripe), stripe_idx,
+			rd_bus_bl_upd.plane_io[plane_itr].image_addr,
+			rd_bus_bl_upd.plane_io[plane_itr].ubwc_meta_addr);
+	}
+
+	/* Provide KMD buf info */
+	rc = cam_common_rd_bus_get_bl_update(prep_params->bus_rd_ctx_hdl, &rd_bus_bl_upd);
+	if (rc) {
+		CAM_ERR(CAM_PP,
+			"%s failed to update rd config for res: 0x%x num_planes: %u pass: 0x%x striping: %s [stripe_idx: %u]",
+			prep_params->caller_id, io_cfg->res_type, rd_bus_bl_upd.num_planes,
+			pass_idx, CAM_BOOL_TO_YESNO(apply_stripe), stripe_idx);
+		return rc;
+	}
+
+	*kmd_buf_ptr += (rd_bus_bl_upd.size/4);
+	*kmd_buf_remain_size = rd_bus_bl_upd.remaining_size;
+
+	return rc;
 }
 
 static int __cam_pp_hw_prepare_wr_config(
@@ -344,6 +440,21 @@ static int __cam_pp_hw_prepare_wr_config(
 	unsigned long wr_io_mask = (unsigned long) prep_params->wr_io_mask;
 	struct cam_pp_hw_io_config *wr_io_cfg;
 	struct cam_pp_hw_io_buf_info *io_buf;
+	struct cam_common_wr_bus_dis_cmd dis_cmd = {0};
+
+	/* Disable all clients prior to programming */
+	dis_cmd.cdm_ops = prep_params->cdm_ops;
+	dis_cmd.cpu_addr = *kmd_buf_ptr;
+	dis_cmd.remaining_size = *kmd_buf_remain_size;
+	rc = cam_common_wr_bus_disable_all_wm(prep_params->bus_wr_ctx_hdl, &dis_cmd);
+	if (rc) {
+		CAM_ERR(CAM_PP,
+			"Failed to disable all clients on frame: %u for pass: %u",
+			frame_idx, pass_idx);
+		return rc;
+	}
+	*kmd_buf_remain_size = dis_cmd.remaining_size;
+	*kmd_buf_ptr += dis_cmd.size;
 
 	for (int l = 0; l < num_wm_cfg; l++) {
 		wr_io_cfg = &prep_params->wr_io_cfg[ffs(wr_io_mask) - 1];
@@ -384,6 +495,21 @@ static int __cam_pp_hw_prepare_rd_config(
 	unsigned long rd_io_mask = (unsigned long) prep_params->rd_io_mask;
 	struct cam_pp_hw_io_config *rd_io_cfg;
 	struct cam_pp_hw_io_buf_info *io_buf;
+	struct cam_common_rd_bus_go_cmd dis_cmd = {0};
+
+	/* Disable all clients prior to programming */
+	dis_cmd.cdm_ops = prep_params->cdm_ops;
+	dis_cmd.cpu_addr = *kmd_buf_ptr;
+	dis_cmd.remaining_size = *kmd_buf_remain_size;
+	rc = cam_common_rd_bus_disable_all_rm(prep_params->bus_rd_ctx_hdl, &dis_cmd);
+	if (rc) {
+		CAM_ERR(CAM_PP,
+			"Failed to disable all clients on frame: %u for pass: %u",
+			frame_idx, pass_idx);
+		return rc;
+	}
+	*kmd_buf_remain_size = dis_cmd.remaining_size;
+	*kmd_buf_ptr += dis_cmd.size;
 
 	for (int l = 0; l < num_rd_cfg; l++) {
 		rd_io_cfg = &prep_params->rd_io_cfg[ffs(rd_io_mask) - 1];
@@ -422,6 +548,7 @@ static int __cam_pp_hw_prepare_stripe_config(
 {
 	int rc = -EINVAL;
 	const char *caller_id_loc = prep_params->caller_id;
+	struct cam_common_rd_bus_go_cmd go_cmd = {0};
 	uint32_t wait_rup_mask = prep_params->dev_intf->wait_for_rup_done;
 	int32_t nrt_stripes_for_arb = prep_params->nrt_stripes_for_arb;
 	int32_t stripes_for_arb = prep_params->nrt_stripes_for_arb;
@@ -508,6 +635,18 @@ static int __cam_pp_hw_prepare_stripe_config(
 		}
 
 		/* Populate GO CMD config */
+		go_cmd.cdm_ops = prep_params->cdm_ops;
+		go_cmd.cpu_addr = *kmd_buf_ptr;
+		go_cmd.remaining_size = *kmd_buf_remain_size;
+		rc = cam_common_rd_bus_go_cmd(prep_params->bus_rd_ctx_hdl, &go_cmd);
+		if (rc) {
+			CAM_ERR(CAM_PP,
+				"%s Failed to add go cmd on frame: %u for pass: %u for stripe: %u",
+				caller_id_loc, frame_idx, pass_idx, k);
+			return rc;
+		}
+		*kmd_buf_remain_size = go_cmd.remaining_size;
+		*kmd_buf_ptr += go_cmd.size;
 
 		/* Wait for RUP */
 		rc = __cam_pp_hw_wait_cdm_comp_events(wait_rup_mask,
@@ -533,6 +672,7 @@ static int __cam_pp_hw_prepare_pass_config(
 	uint16_t frame_idx, uint32_t *kmd_buf_remain_size, bool set_arb)
 {
 	int rc = -EINVAL;
+	struct cam_common_rd_bus_go_cmd go_cmd = {0};
 	const char *caller_id_loc = prep_params->caller_id;
 	uint32_t idle_mask = prep_params->dev_intf->wait_for_idle;
 	uint32_t clear_mask = prep_params->dev_intf->wait_for_idle |
@@ -598,7 +738,7 @@ static int __cam_pp_hw_prepare_pass_config(
 			}
 		}
 
-		if (prep_params->num_stripes[j]) {
+		if (prep_params->striping_en && prep_params->num_stripes[j]) {
 			/* Stripe config for pass j */
 			rc = __cam_pp_hw_prepare_stripe_config(prep_params,
 				pp_config_meta, kmd_buf_ptr, kmd_buf_start_ptr, frame_idx, j,
@@ -629,7 +769,18 @@ static int __cam_pp_hw_prepare_pass_config(
 				return rc;
 			}
 
-			/* Populate go cmd */
+			go_cmd.cdm_ops = prep_params->cdm_ops;
+			go_cmd.cpu_addr = *kmd_buf_ptr;
+			go_cmd.remaining_size = *kmd_buf_remain_size;
+			rc = cam_common_rd_bus_go_cmd(prep_params->bus_rd_ctx_hdl, &go_cmd);
+			if (rc) {
+				CAM_ERR(CAM_PP,
+					"%s Failed to add go cmd on frame: %u for pass: %u",
+					caller_id_loc, frame_idx, j);
+				return rc;
+			}
+			*kmd_buf_remain_size = go_cmd.remaining_size;
+			*kmd_buf_ptr += go_cmd.size;
 		}
 
 		/* Wait for IDLE */
@@ -674,9 +825,9 @@ static int __cam_pp_hw_prepare_cdm_bl(
 	for (int i = 0; i < pp_config_meta->batch_size; i++) {
 
 		CAM_DBG(CAM_PP,
-			"%s batch_num: %d setting_mask: 0x%x passes: %u stripes: %u nrt_stripes_for_arb: ",
+			"%s batch_num: %d setting_mask: 0x%x passes: %u stripe_en: %d nrt_stripes_for_arb: ",
 			caller_id_loc, i, prep_params->setting_chk_mask[i], prep_params->num_passes,
-			prep_params->num_stripes, prep_params->nrt_stripes_for_arb);
+			prep_params->striping_en, prep_params->nrt_stripes_for_arb);
 
 		/* Clear comp events */
 		rc = __cam_pp_hw_clear_cdm_comp_events(clear_mask, 0x0,
@@ -763,11 +914,13 @@ int cam_pp_build_cdm_packet(
 	}
 
 	if (!prep_params->prepare || !prep_params->pp_config_meta
-		|| !prep_params->kmd_buf_info || !prep_params->cdm_ops || !prep_params->dev_intf) {
+		|| !prep_params->kmd_buf_info || !prep_params->cdm_ops || !prep_params->dev_intf
+		|| !prep_params->bus_rd_ctx_hdl || !prep_params->bus_wr_ctx_hdl) {
 		CAM_ERR(CAM_PP,
-			"Invalid args prepare: %pK pp_config: %pK kmd_buf: %pK cdm_ops: %pK dev_intf: %pK",
+			"Invalid args prepare: %pK pp_config: %pK kmd_buf: %pK cdm_ops: %pK dev_intf: %pK bus_rd_ctx: %pK bus_wr_ctx: %pK",
 			prep_params->prepare, prep_params->pp_config_meta,
-			prep_params->kmd_buf_info, prep_params->cdm_ops, prep_params->dev_intf);
+			prep_params->kmd_buf_info, prep_params->cdm_ops, prep_params->dev_intf,
+			prep_params->bus_rd_ctx_hdl, prep_params->bus_wr_ctx_hdl);
 		return -EINVAL;
 	}
 

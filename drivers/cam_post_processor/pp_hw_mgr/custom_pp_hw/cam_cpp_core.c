@@ -131,10 +131,6 @@ irqreturn_t cam_cpp_isr(int irq_num, void *data)
 	if (likely(cpp_top->cam_cpp_top_irq_th))
 		need_bh = cpp_top->cam_cpp_top_irq_th(cpp_top->top_data, &cpp_irq_data);
 
-	/* Read rd status */
-
-	/* Read wr status */
-
 	/* Handle test interrupt for top */
 	if (core_info->irq_test_en) {
 		CAM_INFO(CAM_PP, "CPP Test IRQ validated");
@@ -143,6 +139,7 @@ irqreturn_t cam_cpp_isr(int irq_num, void *data)
 		return IRQ_HANDLED;
 	}
 
+	cpp_irq_data.hw_type = CAM_PP_HW_TYPE_DEFAULT;
 	spin_lock(&cpp_hw->hw_lock);
 	if ((need_bh || cpp_irq_data.is_err) && core_info->irq_cb_args.hw_mgr_th)
 		core_info->irq_cb_args.hw_mgr_th(core_info->irq_cb_args.priv,
@@ -164,9 +161,21 @@ int cam_cpp_core_init(struct cam_cpp_hw_core_info *core_info,
 	/* Power on the core */
 	__cam_cpp_init_hw_util(core_info);
 
-	/* Common Bus Rd init */
+	/* Bus Rd init */
+	hw_info->rd_bus_hw_info->hw_base = soc_info->reg_map[0].mem_base;
+	core_info->common_bus_rd = cam_common_rd_bus_init(hw_info->rd_bus_hw_info);
+	if (IS_ERR_OR_NULL(core_info->common_bus_rd))  {
+		rc = -EINVAL;
+		goto bus_rd_init_failed;
+	}
 
-	/* Common Bus Wr init */
+	/* Bus Wr init */
+	hw_info->wr_bus_hw_info->hw_base = soc_info->reg_map[0].mem_base;
+	core_info->common_bus_wr = cam_common_wr_bus_init(hw_info->wr_bus_hw_info);
+	if (IS_ERR_OR_NULL(core_info->common_bus_wr)) {
+		rc = -EINVAL;
+		goto bus_wr_init_failed;
+	}
 
 	/* Submodule init */
 	rc =  cam_cpp_module_init(soc_info, hw_intf, hw_info->mod_hw_info,
@@ -175,10 +184,13 @@ int cam_cpp_core_init(struct cam_cpp_hw_core_info *core_info,
 		goto mod_init_failed;
 
 	/* Initialized with common bus output settings after core setup */
-	dependent_handlers.wr_th = NULL;
-	dependent_handlers.wr_priv = NULL;
-	dependent_handlers.rd_th = NULL;
-	dependent_handlers.rd_priv = NULL;
+	dependent_handlers.wr_th = hw_info->wr_bus_hw_info->top_half_handler;
+	dependent_handlers.wr_bh = hw_info->wr_bus_hw_info->bottom_half_handler;
+	dependent_handlers.common_bus_wr = core_info->common_bus_wr;
+
+	dependent_handlers.rd_th = hw_info->rd_bus_hw_info->top_half_handler;
+	dependent_handlers.rd_bh = hw_info->rd_bus_hw_info->bottom_half_handler;
+	dependent_handlers.common_bus_rd = core_info->common_bus_rd;
 
 	dependent_handlers.mod_th = core_info->cpp_mod->mod_th;
 	dependent_handlers.mod_bh = core_info->cpp_mod->mod_bh;
@@ -197,16 +209,22 @@ top_init_failed:
 	cam_cpp_module_deinit(&core_info->cpp_mod);
 	core_info->cpp_top = NULL;
 mod_init_failed:
-	/* common bus deinit */
-	core_info->bus_wr = NULL;
-	core_info->bus_rd = NULL;
+	cam_common_wr_bus_deinit(core_info->common_bus_wr);
+	core_info->common_bus_wr = NULL;
+bus_wr_init_failed:
+	cam_common_rd_bus_deinit(core_info->common_bus_rd);
+	core_info->common_bus_rd = NULL;
+bus_rd_init_failed:
 	__cam_cpp_deinit_hw_util(core_info);
 	return rc;
 }
 
 int cam_cpp_core_deinit(struct cam_cpp_hw_core_info *core_info)
 {
-	/* Common bus deinit */
+	cam_common_rd_bus_deinit(core_info->common_bus_rd);
+	cam_common_wr_bus_deinit(core_info->common_bus_wr);
+	core_info->common_bus_wr = NULL;
+	core_info->common_bus_rd = NULL;
 	cam_cpp_top_deinit(&core_info->cpp_top);
 	return 0;
 }
@@ -255,8 +273,26 @@ int cam_cpp_init_hw(void *hw_priv,
 			goto deinit_top;
 	}
 
+	if (core_info->common_bus_rd) {
+		rc = cam_common_bus_rd_init_hw(core_info->common_bus_rd);
+		if (rc)
+			goto deinit_mod;
+	}
+
+	if (core_info->common_bus_wr) {
+		rc = cam_common_bus_wr_init_hw(core_info->common_bus_wr);
+		if (rc)
+			goto deinit_rd;
+	}
+
 	return rc;
 
+deinit_rd:
+	if (core_info->common_bus_rd)
+		cam_common_bus_rd_deinit_hw(core_info->common_bus_rd);
+deinit_mod:
+	if (cpp_mod->hw_ops.deinit)
+		cpp_mod->hw_ops.deinit(cpp_mod->module_data, NULL, 0x0);
 deinit_top:
 	if (cpp_top->hw_ops.deinit)
 		cpp_top->hw_ops.deinit(cpp_top->top_data, NULL, 0x0);
@@ -287,6 +323,12 @@ int cam_cpp_deinit_hw(void *hw_priv,
 
 	if (cpp_mod->hw_ops.deinit)
 		cpp_mod->hw_ops.deinit(cpp_mod->module_data, NULL, 0x0);
+
+	if (core_info->common_bus_rd)
+		cam_common_bus_rd_deinit_hw(core_info->common_bus_rd);
+
+	if (core_info->common_bus_wr)
+		cam_common_bus_wr_deinit_hw(core_info->common_bus_wr);
 
 	return __cam_cpp_deinit_hw_util(core_info);
 }
@@ -435,7 +477,7 @@ int cam_cpp_process_cmd(void *dev_priv, uint32_t cmd_type,
 		/* Check for clk disable */
 		if (clk_upd_cmd->clk_disable) {
 			if (core_info->clk_en) {
-				cam_cpp_toggle_clk(soc_info, false);
+				rc = cam_cpp_toggle_clk(soc_info, false);
 				core_info->clk_en = false;
 			}
 			break;
@@ -474,6 +516,108 @@ int cam_cpp_process_cmd(void *dev_priv, uint32_t cmd_type,
 		}
 	}
 		break;
+	case CAM_PP_HW_READ_CFG_UPD: {
+		struct cam_pp_common_bus_config_update *bus_config_upd =
+			(struct cam_pp_common_bus_config_update *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_common_bus_config_update)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		rc = cam_common_rd_bus_config_update(bus_config_upd->bus_ctx_hdl,
+			bus_config_upd->config_update);
+	}
+		break;
+	case CAM_PP_HW_WRITE_CFG_UPD: {
+		struct cam_pp_common_bus_config_update *bus_config_upd =
+			(struct cam_pp_common_bus_config_update *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_common_bus_config_update)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		rc = cam_common_wr_bus_config_update(bus_config_upd->bus_ctx_hdl,
+			bus_config_upd->config_update);
+	}
+		break;
+	case CAM_PP_HW_COMMON_BUS_ACQ_CMD: {
+		struct cam_pp_common_bus_acquire_release *common_bus_acq =
+			(struct cam_pp_common_bus_acquire_release *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_common_bus_acquire_release)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		if (common_bus_acq->read_instance)
+			common_bus_acq->bus_ctx_hdl =
+				cam_common_rd_bus_top_acquire(core_info->common_bus_rd,
+					common_bus_acq->ctx_id);
+		else
+			common_bus_acq->bus_ctx_hdl =
+				cam_common_wr_bus_top_acquire(core_info->common_bus_wr,
+					common_bus_acq->ctx_id);
+
+		if (IS_ERR_OR_NULL(common_bus_acq->bus_ctx_hdl)) {
+			rc = PTR_ERR(common_bus_acq->bus_ctx_hdl);
+			common_bus_acq->bus_ctx_hdl = NULL;
+		}
+	}
+		break;
+	case CAM_PP_HW_COMMON_BUS_REL_CMD: {
+		struct cam_pp_common_bus_acquire_release *common_bus_acq =
+			(struct cam_pp_common_bus_acquire_release *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_common_bus_acquire_release)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		if (common_bus_acq->read_instance)
+			cam_common_rd_bus_top_release(common_bus_acq->bus_ctx_hdl);
+		else
+			cam_common_wr_bus_top_release(common_bus_acq->bus_ctx_hdl);
+	}
+		break;
+	case CAM_PP_HW_ACQUIRE_CMD: {
+		struct cam_common_rd_bus_acquire rd_acq = {0};
+		struct cam_common_wr_bus_acquire wr_acq = {0};
+		struct cam_pp_common_bus_port_acquire_release *port_acq =
+			(struct cam_pp_common_bus_port_acquire_release *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_common_bus_port_acquire_release)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		if (port_acq->read_port) {
+			rd_acq.csl_res = port_acq->res_type;
+			rd_acq.format = port_acq->format;
+			rc = cam_common_rd_bus_acquire(port_acq->bus_ctx_hdl, &rd_acq);
+		} else {
+			wr_acq.csl_res = port_acq->res_type;
+			wr_acq.format = port_acq->format;
+			rc = cam_common_wr_bus_acquire(port_acq->bus_ctx_hdl, &wr_acq);
+		}
+	}
+		break;
+	case CAM_PP_HW_RELEASE_CMD: {
+		struct cam_pp_common_bus_port_acquire_release *port_rel =
+			(struct cam_pp_common_bus_port_acquire_release *)cmd_args;
+
+		if (cmd_arg_size < sizeof(struct cam_pp_common_bus_port_acquire_release)) {
+			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
+			return -EINVAL;
+		}
+
+		if (port_rel->read_port)
+			rc = cam_common_rd_bus_release(port_rel->bus_ctx_hdl, port_rel->res_type);
+		else
+			rc = cam_common_wr_bus_release(port_rel->bus_ctx_hdl, port_rel->res_type);
+	}
+		break;
 	default:
 		CAM_ERR(CAM_PP, "Unsupported cmd_type: %u", cmd_type);
 		return -EINVAL;
@@ -504,40 +648,47 @@ int cam_cpp_test_irq_line(void *hw_priv)
 	core_info = (struct cam_cpp_hw_core_info *)cpp_dev->core_info;
 	soc_info = core_info->soc_info;
 
-	rc = cam_cpp_init_hw(hw_priv, NULL, 0x0);
+	rc = __cam_cpp_init_hw_util(core_info);
 	if (rc)
 		goto err;
 
 	reinit_completion(&cpp_dev->hw_complete);
 	core_info->irq_test_en = true;
+
 	/* Test for top interrupt */
-	cam_io_w_mb(0x1,
+	cam_io_w(core_info->hw_info->top_hw_info->common_values->top_idle_irq_mask,
 		soc_info->reg_map[0].mem_base +
 		core_info->hw_info->top_hw_info->common_reg->top_irq_mask);
-	cam_io_w_mb(0x1,
+	cam_io_w(core_info->hw_info->top_hw_info->common_values->top_idle_irq_mask,
 		soc_info->reg_map[0].mem_base +
 		core_info->hw_info->top_hw_info->common_reg->top_irq_set);
-	cam_io_w_mb(0x10,
+	cam_io_w(core_info->hw_info->top_hw_info->common_values->global_set_mask,
 		soc_info->reg_map[0].mem_base +
 		core_info->hw_info->top_hw_info->common_reg->top_irq_cmd);
 
 	rem_jiffies = cam_common_wait_for_completion_timeout(&cpp_dev->hw_complete,
 		msecs_to_jiffies(1000));
 	if (!rem_jiffies) {
-		CAM_ERR(CAM_PP, "CPP IRQ verification timed out");
+		CAM_ERR(CAM_PP,
+			"CPP%d IRQ verification timed out - top_status: 0x%x",
+			soc_info->index,
+			cam_io_r(soc_info->reg_map[0].mem_base +
+				core_info->hw_info->top_hw_info->common_reg->top_irq_status));
 		rc = -ETIMEDOUT;
 	}
 
 	core_info->irq_test_en = false;
-	cam_io_w_mb(0x0, soc_info->reg_map[0].mem_base +
+	cam_io_w(0x0, soc_info->reg_map[0].mem_base +
 		core_info->hw_info->top_hw_info->common_reg->top_irq_mask);
-	rc = cam_cpp_deinit_hw(hw_priv, NULL, 0x0);
+	rc |= __cam_cpp_deinit_hw_util(core_info);
 	if (rc)
 		goto err;
 
 	return rc;
 
 err:
-	CAM_ERR(CAM_PP, "CPP IRQ verification failed");
+	CAM_ERR(CAM_PP,
+		"CPP%d IRQ verification failed", soc_info->index);
+
 	return rc;
 }

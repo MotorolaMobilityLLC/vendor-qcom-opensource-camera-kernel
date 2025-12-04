@@ -14,6 +14,8 @@
 #include "cam_context.h"
 #include "cam_soc_util.h"
 #include "cam_pp_hw_mgr_intf.h"
+#include "cam_common_rd_bus.h"
+#include "cam_common_wr_bus.h"
 
 #define CAM_CUSTOM_POST_PROCESSORS_DEV_MAX  1
 
@@ -22,12 +24,16 @@
  *
  * @brief: CPP Static HW config and caps
  *
- * @top_hw_info: CPP top HW info
- * @mod_hw_info: CPP mod HW info
+ * @top_hw_info:     CPP top HW info
+ * @mod_hw_info:     CPP mod HW info
+ * @rd_bus_hw_info:  Common bus rd hw info
+ * @wr_bus_hw_info:  Common bus wr hw info
  */
 struct cam_cpp_hw_info {
 	struct cam_cpp_top_hw_info *top_hw_info;
 	struct cam_cpp_mod_hw_info *mod_hw_info;
+	struct cam_common_rd_bus_hw_info *rd_bus_hw_info;
+	struct cam_common_wr_bus_hw_info *wr_bus_hw_info;
 };
 
 /*
@@ -35,23 +41,23 @@ struct cam_cpp_hw_info {
  *
  * @brief: Core structure for managing the Camera Post-Processing (CPP) hardware context.
  *
- * @soc_info:    SoC-specific hardware info
- * @hw_info:     Static hardware config and capabilities for the CPP block.
- * @cpp_top:     CPP top HW interface
- * @bus_wr:      Common bus write intf
- * @bus_rd:      Common bus read intf
- * @cpp_mod:     Module-level config
- * @irq_cb_args: IRQ callback registration arguments for handling CPP interrupts
- * @cpas_start:  Flag indicating whether CPAS has been initialized
- * @clk_en:      Flag indicating whether the CPP clock is currently enabled
- * @irq_test_en: Flag to enable IRQ test mode for validation and debugging
+ * @soc_info:      SoC-specific hardware info
+ * @hw_info:       Static hardware config and capabilities for the CPP block.
+ * @cpp_top:       CPP top HW interface
+ * @common_bus_wr: Common bus write intf
+ * @common_bus_rd: Common bus read intf
+ * @cpp_mod:       Module-level config
+ * @irq_cb_args:   IRQ callback registration arguments for handling CPP interrupts
+ * @cpas_start:    Flag indicating whether CPAS has been initialized
+ * @clk_en:        Flag indicating whether the CPP clock is currently enabled
+ * @irq_test_en:   Flag to enable IRQ test mode for validation and debugging
  */
 struct cam_cpp_hw_core_info {
 	struct cam_hw_soc_info *soc_info;
 	struct cam_cpp_hw_info *hw_info;
 	struct cam_cpp_top *cpp_top;
-	uint32_t *bus_wr;
-	uint32_t *bus_rd;
+	uint32_t *common_bus_wr;
+	uint32_t *common_bus_rd;
 	struct cam_cpp_module *cpp_mod;
 	struct cam_pp_set_irq_cb_args irq_cb_args;
 	bool cpas_start;

@@ -720,9 +720,9 @@ struct cam_common_wr_bus_config {
  */
 struct cam_common_wr_plane_io_cfg {
 	uint32_t       valid_addr_mask;
-	uint32_t       image_addr;
-	uint32_t       ubwc_meta_addr;
-	uint32_t       frame_header_addr;
+	dma_addr_t     image_addr;
+	dma_addr_t     ubwc_meta_addr;
+	dma_addr_t     frame_header_addr;
 };
 
 /*

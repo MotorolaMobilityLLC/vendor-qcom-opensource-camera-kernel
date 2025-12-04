@@ -3,25 +3,26 @@
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
-#ifndef CAM_PP_HW_MGR_INTF_H_
-#define CAM_PP_HW_MGR_INTF_H_
+#ifndef _CAM_PP_HW_MGR_INTF_H_
+#define _CAM_PP_HW_MGR_INTF_H_
 
 #include <linux/of.h>
 #include <media/cam_custom_postprocessor.h>
 #include "cam_hw_mgr_intf.h"
 #include "cam_cpas_api.h"
 #include "cam_packet_util.h"
+#include "cam_common_rd_bus.h"
+#include "cam_common_wr_bus.h"
 
 #define CAM_PP_DEF_CTX_MAX 15
 #define CAM_CPP_CTX_MAX    10
 
-#define CAM_PP_HW_ACQUIRE_CMD     0x1
-#define CAM_PP_HW_RELEASE_CMD     0x2
-#define CAM_PP_HW_CLK_DISABLE_CMD 0x3
-
 enum cam_pp_subdev_type {
 	CAM_CPP_SUBDEV_TYPE = 1,
 };
+
+#define CAM_PP_HW_REQ_MAX_STRIPES   1
+#define CAM_PP_HW_REQ_MAX_PASSES    2
 
 /*
  * Default refers to the primary HW core supported by a given PP hw_mgr.
@@ -41,6 +42,12 @@ enum cam_pp_hw_event_type {
 
 enum cam_pp_hw_cmd_type {
 	CAM_PP_HW_QUERY_CAPS = 1,
+	CAM_PP_HW_COMMON_BUS_ACQ_CMD,
+	CAM_PP_HW_COMMON_BUS_REL_CMD,
+	CAM_PP_HW_ACQUIRE_CMD,
+	CAM_PP_HW_RELEASE_CMD,
+	CAM_PP_HW_READ_CFG_UPD,
+	CAM_PP_HW_WRITE_CFG_UPD,
 	CAM_PP_HW_PREPARE_CDM_BL,
 	CAM_PP_HW_SET_IRQ_CB,
 	CAM_PP_HW_PROCESS_IRQ_BH,
@@ -151,6 +158,8 @@ typedef int (*cam_pp_irq_hw_mgr_th)(void *priv, void *data);
  */
 struct cam_pp_irq_th_data {
 	enum cam_pp_hw_type hw_type;
+	void  *rd_th_payload;
+	void  *wr_th_payload;
 	uint32_t top_status;
 	uint32_t rd_status;
 	uint32_t wr_status;
@@ -197,6 +206,45 @@ struct cam_pp_clk_update_cmd {
 	bool clk_disable;
 };
 
+/**
+ * struct cam_pp_common_bus_config_update - Common bus config update
+ *
+ * @bus_ctx_hdl:       Handle to the common bus instance
+ * @config_update: Write/Read config update
+ */
+struct cam_pp_common_bus_config_update {
+	uint32_t *bus_ctx_hdl;
+	void *config_update;
+};
+
+/**
+ * struct cam_pp_common_bus_acquire_release - Common bus acquire/release instance
+ *
+ * @ctx_id:         Context ID acquiring the instance
+ * @bus_ctx_hdl:    Handle returned for the given context
+ * @read_instance:  Set if it's read instance, write otherwise
+ */
+struct cam_pp_common_bus_acquire_release {
+	uint32_t ctx_id;
+	uint32_t *bus_ctx_hdl;
+	bool read_instance;
+};
+
+/**
+ * struct cam_pp_common_bus_port_acquire_release - Common bus port acquire/release
+ *
+ * @bus_ctx_hdl:  Handle returned for the given context
+ * @res_type:     Resource Type
+ * @format:       Format
+ * @read_port:    Set if it's read port, write otherwise
+ */
+struct cam_pp_common_bus_port_acquire_release {
+	uint32_t *bus_ctx_hdl;
+	uint32_t res_type;
+	uint32_t format;
+	bool read_port;
+};
+
 
 /**
  * cam_cpp_hw_init()
@@ -235,4 +283,4 @@ int cam_pp_hw_mgr_init(const struct cam_pp_subdev_cfg *dev_cfg,
  */
 void cam_pp_hw_mgr_deinit(void *pp_hw_mgr);
 
-#endif /* CAM_PP_HW_MGR_INTF_H_ */
+#endif /* _CAM_PP_HW_MGR_INTF_H_ */

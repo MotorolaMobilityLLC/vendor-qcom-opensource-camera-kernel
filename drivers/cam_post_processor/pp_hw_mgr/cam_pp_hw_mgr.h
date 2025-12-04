@@ -295,6 +295,8 @@ struct cam_pp_ctx_acquire_data {
  * @bitmap:                  Bitmap to find free request slot
  * @bits:                    Size of bitmap
  * @cdm_handle:              Handle associated with the acquired CDM
+ * @bus_wr_hdl:              Handle associated with the acquired write engine instance
+ * @bus_rd_hdl:              Handle associated with the acquired read engine instance
  * @cdm_ops:                 CDM-specific operations obtained post-acquire
  * @ctx_clk_info:            Clock info for this stream/context
  * @acq_inputs:              Specific acquire parameters
@@ -329,6 +331,8 @@ struct cam_pp_hw_ctx_data {
 	void *bitmap;
 	size_t bits;
 	int32_t cdm_handle;
+	uint32_t *bus_wr_hdl;
+	uint32_t *bus_rd_hdl;
 	struct cam_cdm_utils_ops *cdm_ops;
 	struct cam_pp_ctx_clk_bw_info ctx_clk_bw_info;
 	struct cam_pp_ctx_acquire_data acq_inputs;

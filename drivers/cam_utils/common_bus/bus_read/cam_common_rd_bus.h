@@ -494,8 +494,8 @@ struct cam_common_rd_bus_acquire {
  */
 struct cam_common_rd_bus_plane_io_cfg {
 	uint32_t       valid_addr_mask;
-	uint32_t       image_addr;
-	uint32_t       ubwc_meta_addr;
+	dma_addr_t     image_addr;
+	dma_addr_t     ubwc_meta_addr;
 };
 
 /*

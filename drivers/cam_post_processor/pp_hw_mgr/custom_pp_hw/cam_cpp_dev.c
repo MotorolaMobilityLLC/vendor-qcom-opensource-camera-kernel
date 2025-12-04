@@ -7,6 +7,7 @@
 #include <linux/mod_devicetable.h>
 #include <linux/of_device.h>
 #include <linux/component.h>
+#include <dt-bindings/msm-camera.h>
 
 #include "cam_cpp_dev.h"
 #include "cam_cpp_core.h"
@@ -101,6 +102,10 @@ static int cam_cpp_dev_component_bind(struct device *dev,
 		goto free_core_info;
 	}
 
+	hw_info->rd_bus_hw_info->hw_idx = hw_idx;
+	hw_info->wr_bus_hw_info->hw_idx = hw_idx;
+	hw_info->rd_bus_hw_info->hw_base = cpp_hw->soc_info.reg_map[0].mem_base;
+	hw_info->wr_bus_hw_info->hw_base = cpp_hw->soc_info.reg_map[0].mem_base;
 	rc = cam_cpp_core_init(core_info, &cpp_hw->soc_info, cpp_hw_intf, hw_info);
 	if (rc < 0) {
 		CAM_ERR(CAM_PP, "Failed to init core rc: %d", rc);

@@ -146,7 +146,7 @@ int cam_cpp_enable_soc_resources(struct cam_hw_soc_info *soc_info)
 	int rc;
 
 	rc = cam_soc_util_enable_platform_resource(soc_info, CAM_CLK_SW_CLIENT_IDX,
-		true, CAM_SVS_VOTE, false);
+		true, CAM_SVS_VOTE, true);
 	if (rc)
 		CAM_ERR(CAM_PP, "custom post processor soc disable failed with rc: %d", rc);
 
@@ -159,7 +159,7 @@ int cam_cpp_disable_soc_resources(
 	int rc;
 
 	rc = cam_soc_util_disable_platform_resource(soc_info, CAM_CLK_SW_CLIENT_IDX,
-		disable_clk, false);
+		disable_clk, true);
 	if (rc)
 		CAM_ERR(CAM_PP,
 			"custom post processor soc disable failed with rc: %d", rc);
