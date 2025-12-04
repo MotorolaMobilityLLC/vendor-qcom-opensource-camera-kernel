@@ -126,7 +126,10 @@ static int __cam_pp_hw_mgr_resubmit_requests(
 				pp_req->request_id, ctx_data->ctx_id_string);
 			break;
 		}
+
 		pp_req->state = CAM_PP_REQ_REAPPLIED_STATE;
+		CAM_DBG(CAM_PP, "%s reapplied req: %llu",
+			ctx_data->ctx_id_string, pp_req->request_id);
 	}
 
 	atomic_set(&ctx_data->requeue_in_progress, 0);
@@ -176,12 +179,52 @@ err:
 	return rc;
 }
 
+static inline void __cam_pp_hw_mgr_handle_cdm_req_errors_util(
+	int evt_param, struct cam_pp_hw_mgr_ctx_request *pp_req,
+	struct cam_pp_hw_ctx_data *ctx)
+{
+	struct cam_pp_hw_frame_done_evt_data frame_done = {0};
+	struct cam_hw_done_event_data buf_data = {0};
+	struct cam_hw_intf *pp_dev_intf;
+
+	pp_dev_intf = ctx->device_info->dev_intf[0]->hw_intf;
+
+	/* Reset cpp */
+	if (pp_dev_intf->hw_ops.reset)
+		pp_dev_intf->hw_ops.reset(
+			ctx->device_info->dev_intf[0]->hw_intf->hw_priv, NULL, 0x0);
+
+	buf_data.evt_param = evt_param;
+	if (pp_req) {
+		buf_data.request_id = pp_req->request_id;
+		list_del_init(&pp_req->list);
+	} else {
+		/* Handle request ID if there are no active requests */
+		buf_data.request_id = ctx->last_applied_req;
+	}
+
+	frame_done.frame_status = CAM_CTX_EVT_ID_ERROR;
+	frame_done.buf_done_data = &buf_data;
+
+	if (ctx->ctxt_event_cb)
+		ctx->ctxt_event_cb(ctx->context_priv, CAM_PP_EVT_ID_FRAME_DONE, &frame_done);
+	else
+		CAM_ERR(CAM_PP, "%s failed to notify for error", ctx->ctx_id_string);
+
+	CAM_DBG(CAM_PP, "%s signaling error [status: %u] for req: %llu",
+		ctx->ctx_id_string, evt_param, buf_data.request_id);
+
+	__cam_pp_hw_mgr_cleanup_req(pp_req, ctx);
+}
+
 static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 	void *userdata, enum cam_cdm_cb_status status, void *cookie)
 {
 	struct cam_pp_hw_ctx_data *ctx;
 	struct cam_pp_hw_mgr *hw_mgr;
 	struct cam_pp_hw_mgr_ctx_request *pp_req = NULL;
+	struct cam_pp_hw_frame_done_evt_data frame_done = {0};
+	struct cam_hw_done_event_data buf_data = {0};
 	uint32_t list_req_idx;
 
 	if (!userdata) {
@@ -208,13 +251,16 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 			goto unlock;
 		}
 		pp_req = ctx->req_list[list_req_idx];
+	} else {
+		if (!list_empty(&ctx->active_req_list))
+			pp_req = list_first_entry(&ctx->active_req_list,
+				struct cam_pp_hw_mgr_ctx_request, list);
 	}
 
 	switch (status) {
 	case CAM_CDM_CB_STATUS_BL_SUCCESS: {
-		struct cam_hw_done_event_data buf_data = {0};
-		struct cam_pp_dev_clk_info *dev_clk_info =
-			&ctx->device_info->clk_info[0];
+		struct cam_pp_dev_clk_bw_info *dev_clk_info =
+			&ctx->device_info->dev_clk_bw_info[0];
 
 		/* Reset device timer */
 		__cam_pp_hw_mgr_timer_reset(dev_clk_info->watch_dog,
@@ -226,10 +272,12 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 
 		buf_data.evt_param = CAM_SYNC_COMMON_EVENT_SUCCESS;
 		buf_data.request_id = pp_req->request_id;
+		frame_done.frame_status = CAM_CTX_EVT_ID_SUCCESS;
+		frame_done.buf_done_data = &buf_data;
 		CAM_GET_BOOT_TIMESTAMP(buf_data.timestamp);
 		pp_req->state = CAM_PP_REQ_SERVICED_STATE;
 		list_del_init(&pp_req->list);
-		ctx->ctxt_event_cb(ctx->context_priv, CAM_CTX_EVT_ID_SUCCESS, &buf_data);
+		ctx->ctxt_event_cb(ctx->context_priv, CAM_PP_EVT_ID_FRAME_DONE, &frame_done);
 		CAM_DBG(CAM_PP, "%s signaling done for req: %llu",
 			ctx->ctx_id_string, pp_req->request_id);
 		__cam_pp_hw_mgr_cleanup_req(pp_req, ctx);
@@ -238,51 +286,56 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 	case CAM_CDM_CB_STATUS_HW_RESUBMIT: {
 		int rc;
 
+		CAM_DBG(CAM_PP, "%s initiating reapply", ctx->ctx_id_string);
 		rc = __cam_pp_hw_mgr_schedule_requests_locked(hw_mgr, ctx);
 
 		/* Flag error if resubmission fails */
 		if (unlikely(rc)) {
 			struct cam_pp_hw_error_evt_data err_evt = {0};
 
-			err_evt.err_type = 0x0;
-			err_evt.req_id = 0x0;
+			/* List empty check performed when attempting to reschedule */
+			err_evt.err_type = CAM_PP_ERR_TYPE_HW_CFG_ERROR;
+			err_evt.req_id = pp_req->request_id;
+			ctx->ctxt_event_cb(ctx->context_priv, CAM_PP_EVT_ID_ERROR, &err_evt);
 			CAM_ERR(CAM_PP,
-				"%s resubmission failed, notifying for error",
-				ctx->ctx_id_string);
-			ctx->ctxt_event_cb(ctx->context_priv, CAM_CTX_EVT_ID_ERROR, &err_evt);
+				"%s resubmission failed starting req: %llu flagging error",
+				ctx->ctx_id_string, pp_req->request_id);
 		}
 
 	}
 		break;
 	case CAM_CDM_CB_STATUS_HW_FLUSH:
-	case CAM_CDM_CB_STATUS_HW_ERROR:
+		CAM_DBG(CAM_PP, "%s initiated flush is done", ctx->ctx_id_string);
+		break;
+	case CAM_CDM_CB_STATUS_HW_ERROR: {
+		struct cam_pp_hw_error_evt_data err_evt = {0};
+
+		err_evt.err_type = CAM_PP_ERR_TYPE_HW_CFG_ERROR;
+		err_evt.req_id = ctx->last_applied_req;
+		ctx->ctxt_event_cb(ctx->context_priv, CAM_PP_EVT_ID_ERROR, &err_evt);
+		CAM_ERR(CAM_PP,
+			"%s encountered cdm error, flagging error with last applied req: %llu",
+			ctx->ctx_id_string, ctx->last_applied_req);
+	}
+		break;
 	case CAM_CDM_CB_STATUS_HW_RESET_DONE:
 		break;
 	case CAM_CDM_CB_STATUS_INVALID_BL_CMD:
+		__cam_pp_hw_mgr_handle_cdm_req_errors_util(CAM_SYNC_PP_EVENT_INVLD_CMD,
+			pp_req, ctx);
+		break;
 	case CAM_CDM_CB_STATUS_PAGEFAULT:
-	case CAM_CDM_CB_STATUS_UNKNOWN_ERROR: {
-		struct cam_pp_hw_error_evt_data err_evt = {0};
-
-		/* Do error handling */
-
-		/* Reset pp */
-		ctx->device_info->dev_intf[0]->hw_intf->hw_ops.reset(
-			ctx->device_info->dev_intf[0]->hw_intf->hw_priv, NULL, 0x0);
-
-		err_evt.err_type = 0x0;
-		err_evt.req_id = pp_req->request_id;
-		list_del_init(&pp_req->list);
-		ctx->ctxt_event_cb(ctx->context_priv, CAM_CTX_EVT_ID_ERROR, &err_evt);
-
-		CAM_DBG(CAM_PP, "%s signaling error [status: %u] for req: %llu",
-			ctx->ctx_id_string, status, pp_req->request_id);
-		__cam_pp_hw_mgr_cleanup_req(pp_req, ctx);
-	}
+		__cam_pp_hw_mgr_handle_cdm_req_errors_util(CAM_SYNC_PP_EVENT_PAGE_FAULT,
+			pp_req, ctx);
+		break;
+	case CAM_CDM_CB_STATUS_UNKNOWN_ERROR:
+		__cam_pp_hw_mgr_handle_cdm_req_errors_util(CAM_SYNC_PP_EVENT_HW_ERROR,
+			pp_req, ctx);
 		break;
 	default:
 		CAM_ERR(CAM_PP,
-			"Unsupported cdm status: %u on stream: %s for req: %llu",
-			status, ctx->ctx_id_string, pp_req->request_id);
+			"Unsupported cdm status: %u on stream: %s",
+			status, ctx->ctx_id_string);
 		break;
 	}
 unlock:
@@ -353,9 +406,9 @@ static int32_t __cam_pp_hw_mgr_irq_bh(void *priv, void *data)
 		if (likely(ctx_data)) {
 			struct cam_pp_hw_error_evt_data err_evt_data = {0};
 
+			err_evt_data.err_type = bh_work->th_payload.err_code;
 			ctx_data->ctxt_event_cb(ctx_data->context_priv,
 				CAM_PP_EVT_ID_ERROR, &err_evt_data);
-
 			mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
 		}
 	}
@@ -399,7 +452,6 @@ static int __cam_pp_hw_mgr_irq_cb(void *priv, void *data)
 		CAM_ERR(CAM_PP, "No task data for bh handling on %s",
 			hw_mgr->device_cfg->name);
 		spin_unlock_irqrestore(&hw_mgr->hw_mgr_lock, flags);
-		cam_worker_wrapper_put(hw_mgr->irq_bh_worker, &task);
 		rc = -EAGAIN;
 		return rc;
 	}
@@ -549,9 +601,9 @@ static int __cam_pp_get_ctx_acquire_info(
 	}
 
 	CAM_DBG(CAM_PP,
-		"Stream Info -- Type: %u name: %s nrt_stripes_for_arb: %u stream_mode: %u batch_size: %u num_in: %u num_out: %u",
+		"Stream Info -- Type: %u name: %s device_type: %u nrt_stripes_for_arb: %u stream_mode: %u batch_size: %u num_in: %u num_out: %u",
 		acquire_dev_info->stream_type, acquire_dev_info->stream_name,
-		acquire_dev_info->nrt_stripes_for_arb,
+		acquire_dev_info->device_type, acquire_dev_info->nrt_stripes_for_arb,
 		acquire_dev_info->stream_mode, acquire_dev_info->batch_size,
 		acquire_dev_info->num_in_res, acquire_dev_info->num_out_res);
 
@@ -667,11 +719,11 @@ static void __cam_pp_hw_mgr_clk_info_init(
 {
 	struct cam_hw_info *dev;
 	struct cam_hw_soc_info *soc_info;
-	struct cam_pp_dev_clk_info *clk_info;
+	struct cam_pp_dev_clk_bw_info *clk_info;
 
 	dev = (struct cam_hw_info *)&ctx_data->device_info->dev_intf[0]->hw_intf->hw_priv;
 	soc_info = &dev->soc_info;
-	clk_info = &ctx_data->device_info->clk_info[0];
+	clk_info = &ctx_data->device_info->dev_clk_bw_info[0];
 	clk_info->base_clk = soc_info->clk_rate[CAM_SVS_VOTE][soc_info->src_clk_idx];
 	clk_info->curr_clk = soc_info->clk_rate[CAM_SVS_VOTE][soc_info->src_clk_idx];
 	clk_info->threshold = CAM_PP_OVERCLK_THRESHOLD;
@@ -686,6 +738,26 @@ static void __cam_pp_hw_mgr_clk_info_init(
 static int __cam_pp_get_supported_clk_rates(
 	struct cam_pp_hw_ctx_data *ctx_data)
 {
+	int i, src_clk_idx;
+	struct cam_hw_soc_info *soc_info;
+	struct cam_hw_intf *dev_intf = NULL;
+	struct cam_hw_info *dev = NULL;
+
+	dev_intf = ctx_data->device_info->dev_intf[0]->hw_intf;
+	if (unlikely(!dev_intf))
+		return -EINVAL;
+
+	dev = (struct cam_hw_info *)dev_intf->hw_priv;
+	soc_info = &dev->soc_info;
+	src_clk_idx = soc_info->src_clk_idx;
+
+	for (i = 0; i < CAM_MAX_VOTE; i++) {
+		ctx_data->ctx_clk_bw_info.clk_rate[i] =
+			soc_info->clk_rate[i][src_clk_idx];
+		CAM_DBG(CAM_PP, "Clock info for ctx: %s level: %d rate: %u",
+			ctx_data->ctx_id_string, i, ctx_data->ctx_clk_bw_info.clk_rate[i]);
+	}
+
 	return 0;
 }
 
@@ -701,10 +773,105 @@ static int __cam_pp_hw_mgr_ctx_remove_bw(
 	struct cam_pp_hw_mgr *hw_mgr,
 	struct cam_pp_hw_ctx_data *ctx_data)
 {
-	/* TO DO */
+	int rc = 0;
+	struct cam_pp_hw_device_info *dev_info = NULL;
+	struct cam_hw_intf *dev_intf = NULL;
+	struct cam_hw_info *dev;
+	uint64_t total_ab_bw = 0;
+	struct cam_pp_dev_clk_bw_info *dev_clk_bw_info;
+	struct cam_pp_cpas_vote bw_update = {0};
+	enum cam_pp_hw_type hw_dev_type;
+	struct cam_hw_soc_info *soc_info;
 
+	CAM_DBG(CAM_PERF|CAM_PP,
+		"%s: ubw: %lld cbw: %lld curr_fc: %u bc: %u",
+		ctx_data->ctx_id_string,
+		ctx_data->ctx_clk_bw_info.uncompressed_bw,
+		ctx_data->ctx_clk_bw_info.compressed_bw,
+		ctx_data->ctx_clk_bw_info.curr_fc,
+		ctx_data->ctx_clk_bw_info.base_clk);
 
-	return 0;
+	if (!ctx_data->ctx_clk_bw_info.bw_included) {
+		CAM_DBG(CAM_PERF|CAM_PP,
+			"%s: BW vote has already been removed",
+			ctx_data->ctx_id_string);
+		return 0;
+	}
+
+	dev_info = ctx_data->device_info;
+	dev_clk_bw_info = dev_info->dev_clk_bw_info;
+	hw_dev_type = dev_info->hw_dev_type;
+
+	for (int i = 0; i < ctx_data->ctx_clk_bw_info.num_paths; i++) {
+		/* Remove the old vote */
+		dev_clk_bw_info->axi_path[i].camnoc_bw -=
+			ctx_data->ctx_clk_bw_info.axi_path[i].camnoc_bw;
+		dev_clk_bw_info->axi_path[i].mnoc_ab_bw -=
+			ctx_data->ctx_clk_bw_info.axi_path[i].mnoc_ab_bw;
+		dev_clk_bw_info->axi_path[i].mnoc_ib_bw -=
+			ctx_data->ctx_clk_bw_info.axi_path[i].mnoc_ib_bw;
+		total_ab_bw += dev_clk_bw_info->axi_path[i].mnoc_ab_bw;
+
+		CAM_DBG(CAM_PERF|CAM_PP,
+			"%s: Removing ctx bw from path_type: %s, transac_type: %s, camnoc_bw = %lld mnoc_ab_bw = %lld, mnoc_ib_bw = %lld",
+			ctx_data->ctx_id_string,
+			cam_cpas_axi_util_path_type_to_string(
+			ctx_data->ctx_clk_bw_info.axi_path[i].path_data_type),
+			cam_cpas_axi_util_trans_type_to_string(
+				ctx_data->ctx_clk_bw_info.axi_path[i].transac_type),
+			ctx_data->ctx_clk_bw_info.axi_path[i].camnoc_bw,
+			ctx_data->ctx_clk_bw_info.axi_path[i].mnoc_ab_bw,
+			ctx_data->ctx_clk_bw_info.axi_path[i].mnoc_ib_bw);
+
+		CAM_DBG(CAM_PERF|CAM_PP,
+			"%s: Final HW bw for path_type: %s, transac_type: %s, camnoc_bw = %lld mnoc_ab_bw = %lld, mnoc_ib_bw = %lld",
+			ctx_data->ctx_id_string,
+			cam_cpas_axi_util_path_type_to_string(
+				dev_clk_bw_info->axi_path[i].path_data_type),
+			cam_cpas_axi_util_trans_type_to_string(
+				dev_clk_bw_info->axi_path[i].transac_type),
+			dev_clk_bw_info->axi_path[i].camnoc_bw,
+			dev_clk_bw_info->axi_path[i].mnoc_ab_bw,
+			dev_clk_bw_info->axi_path[i].mnoc_ib_bw);
+	}
+
+	/* Reset stream vote */
+	memset(&ctx_data->ctx_clk_bw_info.axi_path[0], 0,
+		CAM_PP_MAX_PER_PATH_VOTES *
+		sizeof(struct cam_cpas_axi_per_path_bw_vote));
+	ctx_data->ctx_clk_bw_info.curr_fc = 0;
+	ctx_data->ctx_clk_bw_info.base_clk = 0;
+
+	bw_update.axi_vote.num_paths = dev_clk_bw_info->num_paths;
+	memcpy(&bw_update.axi_vote.axi_path[0], &dev_clk_bw_info->axi_path[0],
+		bw_update.axi_vote.num_paths * sizeof(struct cam_cpas_axi_per_path_bw_vote));
+	bw_update.axi_vote_valid = true;
+
+	dev_intf = dev_info->dev_intf[0]->hw_intf;
+	dev = dev_intf->hw_priv;
+	soc_info = &dev->soc_info;
+
+	/* Post removal if the vote is zero, lower AHB as well */
+	if (total_ab_bw == 0) {
+		bw_update.ahb_vote.type = CAM_VOTE_ABSOLUTE;
+		bw_update.ahb_vote.vote.level = soc_info->lowest_clk_level;
+		bw_update.ahb_vote_valid = true;
+	}
+
+	if (dev_intf) {
+		rc = dev_intf->hw_ops.process_cmd(dev_intf->hw_priv,
+			CAM_PP_HW_BW_VOTE, &bw_update, sizeof(bw_update));
+		if (rc)
+			CAM_ERR(CAM_PP, "%s: failed to update bw vote rc: %d",
+				ctx_data->ctx_id_string, rc);
+	}
+
+	ctx_data->ctx_clk_bw_info.bw_included = false;
+	CAM_DBG(CAM_PERF|CAM_PP, "%s: post vote removal curr_fc: %u bc: %u",
+		ctx_data->ctx_id_string, ctx_data->ctx_clk_bw_info.curr_fc,
+		ctx_data->ctx_clk_bw_info.base_clk);
+
+	return rc;
 }
 
 static void __cam_pp_hw_mgr_reset_dev_clk_info(
@@ -712,11 +879,11 @@ static void __cam_pp_hw_mgr_reset_dev_clk_info(
 {
 	struct cam_hw_info *dev;
 	struct cam_hw_soc_info *soc_info;
-	struct cam_pp_dev_clk_info *clk_info;
+	struct cam_pp_dev_clk_bw_info *clk_info;
 
 	dev = (struct cam_hw_info *)&dev_info->dev_intf[0]->hw_intf->hw_priv;
 	soc_info = &dev->soc_info;
-	clk_info = &dev_info->clk_info[0];
+	clk_info = &dev_info->dev_clk_bw_info[0];
 
 	clk_info->base_clk = 0;
 	clk_info->curr_clk = soc_info->clk_rate[CAM_SVS_VOTE][soc_info->src_clk_idx];
@@ -734,6 +901,7 @@ static int32_t __cam_pp_ctx_req_timer_handler(void *priv, void *data)
 	struct cam_pp_hw_ctx_info *ctx_info =
 		(struct cam_pp_hw_ctx_info *)task_data->data;
 	struct cam_pp_hw_ctx_data *ctx_data;
+	struct cam_pp_hw_error_evt_data err_evt = {0};
 	int rc = 0, ctx_id;
 
 	if (!ctx_info) {
@@ -767,10 +935,37 @@ static int32_t __cam_pp_ctx_req_timer_handler(void *priv, void *data)
 	}
 
 	if (__cam_pp_hw_mgr_ctx_frame_pending(ctx_data)) {
-		__cam_pp_hw_mgr_timer_reset(ctx_data->watch_dog,
-			&ctx_data->watch_dog_reset_counter);
-		rc = -EBUSY;
-		goto end;
+		uint64_t delta;
+		ktime_t curr = ktime_get();
+
+		/* Validate to see if this stream processing is still within bounds */
+		delta = CAM_GET_KTIME_DELTA_NS(ctx_data->last_req_received_time, curr);
+		if (delta < (ctx_data->frame_timeout * 1000000LL)) {
+			__cam_pp_hw_mgr_timer_reset(ctx_data->watch_dog,
+				&ctx_data->watch_dog_reset_counter);
+			rc = -EBUSY;
+			goto end;
+		}
+
+		/* Check if cdm is hung, if not attempt once more to reset */
+		if (!cam_cdm_detect_hang_error(ctx_data->cdm_handle)) {
+			__cam_pp_hw_mgr_timer_reset(ctx_data->watch_dog,
+				&ctx_data->watch_dog_reset_counter);
+			rc = -EBUSY;
+			goto end;
+		}
+
+		/*
+		 * Notify user-mode of the starvation -
+		 * continue to do so until we have user mode
+		 * intervention
+		 */
+		err_evt.err_type = CAM_PP_ERR_TYPE_HW_STARVATION;
+		err_evt.req_id = ctx_data->last_applied_req;
+		ctx_data->ctxt_event_cb(ctx_data->context_priv, CAM_PP_EVT_ID_ERROR, &err_evt);
+		CAM_ERR(CAM_PP,
+			"%s is starved from processing on HW, last_applied: %llu",
+			ctx_data->ctx_id_string, ctx_data->last_applied_req);
 	}
 
 	__cam_pp_hw_mgr_ctx_remove_bw(hw_mgr, ctx_data);
@@ -829,14 +1024,13 @@ static int __cam_pp_hw_mgr_ctx_clk_info_init(
 {
 	int i;
 
-	ctx_data->ctx_clk_info.curr_fc = 0;
-	ctx_data->ctx_clk_info.base_clk = 0;
-	ctx_data->ctx_clk_info.uncompressed_bw = 0;
-	ctx_data->ctx_clk_info.compressed_bw = 0;
+	ctx_data->ctx_clk_bw_info.curr_fc = 0;
+	ctx_data->ctx_clk_bw_info.base_clk = 0;
+	ctx_data->ctx_clk_bw_info.uncompressed_bw = 0;
+	ctx_data->ctx_clk_bw_info.compressed_bw = 0;
 	for (i = 0; i < CAM_PP_MAX_PER_PATH_VOTES; i++) {
-		ctx_data->ctx_clk_info.axi_path[i].camnoc_bw = 0;
-		ctx_data->ctx_clk_info.axi_path[i].mnoc_ab_bw = 0;
-		ctx_data->ctx_clk_info.axi_path[i].mnoc_ib_bw = 0;
+		ctx_data->ctx_clk_bw_info.axi_path[i].camnoc_bw = 0;
+		ctx_data->ctx_clk_bw_info.axi_path[i].mnoc_ab_bw = 0;
 	}
 
 	__cam_pp_get_supported_clk_rates(ctx_data);
@@ -852,7 +1046,7 @@ static int32_t __cam_pp_hw_mgr_deinit_device_clk(
 	struct cam_pp_idle_monitor_work_data *task_data =
 		(struct cam_pp_idle_monitor_work_data *)data;
 	struct cam_pp_hw_device_info *dev_info = task_data->data;
-	struct cam_pp_dev_clk_info *dev_clk_info = &dev_info->clk_info[0];
+	struct cam_pp_dev_clk_bw_info *dev_clk_info = &dev_info->dev_clk_bw_info[0];
 	struct cam_pp_hw_ctx_data *ctx_data = NULL;
 	struct cam_hw_intf *dev_intf;
 	int rc = 0, i;
@@ -924,7 +1118,7 @@ static void __cam_pp_hw_mgr_device_timer_cb(
 	struct cam_req_mgr_timer *timer =
 		container_of(timer_data, struct cam_req_mgr_timer, sys_timer);
 	struct cam_pp_hw_device_info *dev_info = timer->parent;
-	struct cam_pp_hw_mgr *hw_mgr = dev_info->clk_info[0].timeout_cb_data;
+	struct cam_pp_hw_mgr *hw_mgr = dev_info->dev_clk_bw_info[0].timeout_cb_data;
 
 	spin_lock_irqsave(&hw_mgr->hw_mgr_lock, flags);
 	rc = cam_worker_wrapper_get(hw_mgr->idle_monitor_worker, &task);
@@ -952,9 +1146,9 @@ static int __cam_pp_device_timer_start(
 	void *hw_mgr_priv, struct cam_pp_hw_device_info *device_info)
 {
 	int rc = 0;
-	struct cam_pp_dev_clk_info *dev_clk_info = NULL;
+	struct cam_pp_dev_clk_bw_info *dev_clk_info = NULL;
 
-	dev_clk_info = &device_info->clk_info[0];
+	dev_clk_info = &device_info->dev_clk_bw_info[0];
 	if (!dev_clk_info->watch_dog) {
 		dev_clk_info->timeout_cb_data = hw_mgr_priv;
 		rc = crm_timer_init(&dev_clk_info->watch_dog,
@@ -970,8 +1164,8 @@ static int __cam_pp_device_timer_start(
 static void __cam_pp_device_timer_stop(
 	struct cam_pp_hw_device_info *device_info)
 {
-	struct cam_pp_dev_clk_info *dev_clk_info =
-		&device_info->clk_info[0];
+	struct cam_pp_dev_clk_bw_info *dev_clk_info =
+		&device_info->dev_clk_bw_info[0];
 
 	if (dev_clk_info->watch_dog) {
 		dev_clk_info->watch_dog_reset_counter = 0;
@@ -1101,6 +1295,142 @@ static int __cam_pp_hw_mgr_pkt_validation(
 		device_info->caps.num_out_ports, max_supported_passes, packet, pp_req);
 }
 
+static bool __cam_pp_hw_mgr_detect_bw_change(
+	struct cam_pp_hw_mgr_ctx_request *pp_req,
+	struct cam_pp_hw_ctx_data *ctx_data)
+{
+	bool vote_changed = true, busy_vote_higher = false;
+	bool busy = !list_empty(&ctx_data->active_req_list);
+	struct cam_pp_hw_mgr *hw_mgr = ctx_data->hw_mgr_priv;
+	struct cam_pp_dev_clk_bw_info *dev_clk_bw_info =
+		hw_mgr->device_info->dev_clk_bw_info;
+	struct cam_pp_hw_mgr_clk_bw_update *req_clk_bw_update =
+		&pp_req->clk_bw_update;
+
+	/* Here we are assuming the order of the paths populated is always the same */
+	if (req_clk_bw_update->num_paths == ctx_data->ctx_clk_bw_info.num_paths) {
+		vote_changed = false;
+		for (int i = 0; i < req_clk_bw_update->num_paths; i++) {
+			if ((req_clk_bw_update->axi_path[i].transac_type !=
+				ctx_data->ctx_clk_bw_info.axi_path[i].transac_type) ||
+				(req_clk_bw_update->axi_path[i].path_data_type !=
+				ctx_data->ctx_clk_bw_info.axi_path[i].path_data_type) ||
+				(req_clk_bw_update->axi_path[i].camnoc_bw !=
+				ctx_data->ctx_clk_bw_info.axi_path[i].camnoc_bw) ||
+				(req_clk_bw_update->axi_path[i].mnoc_ab_bw !=
+				ctx_data->ctx_clk_bw_info.axi_path[i].mnoc_ab_bw)) {
+				vote_changed = true;
+				if (busy)
+					busy_vote_higher =
+					(ctx_data->ctx_clk_bw_info.axi_path[i].camnoc_bw >
+						req_clk_bw_update->axi_path[i].camnoc_bw);
+				break;
+			}
+		}
+	}
+
+	/* No change in vote, or if busy but vote is sufficient */
+	if (!vote_changed || busy_vote_higher) {
+		CAM_DBG(CAM_PERF|CAM_PP,
+			"%s: Incoming BW hasn't changed in req: %llu, no update required busy_vote_high: %s",
+			ctx_data->ctx_id_string, pp_req->request_id,
+			CAM_BOOL_TO_YESNO(busy_vote_higher));
+		return false;
+	}
+
+	/*
+	 * Remove this stream's vote from consolidated vote for this device
+	 */
+	for (int i = 0; i < ctx_data->ctx_clk_bw_info.num_paths; i++) {
+		/* Remove the old vote */
+		dev_clk_bw_info->axi_path[i].camnoc_bw -=
+			ctx_data->ctx_clk_bw_info.axi_path[i].camnoc_bw;
+		dev_clk_bw_info->axi_path[i].mnoc_ab_bw -=
+			ctx_data->ctx_clk_bw_info.axi_path[i].mnoc_ab_bw;
+		dev_clk_bw_info->axi_path[i].mnoc_ib_bw -=
+			ctx_data->ctx_clk_bw_info.axi_path[i].mnoc_ib_bw;
+	}
+
+	/* Store stream vote */
+	ctx_data->ctx_clk_bw_info.num_paths = req_clk_bw_update->num_paths;
+	memcpy(&ctx_data->ctx_clk_bw_info.axi_path[0],
+		&req_clk_bw_update->axi_path[0],
+		req_clk_bw_update->num_paths *
+		sizeof(struct cam_cpas_axi_per_path_bw_vote));
+
+	/* Add the new vote */
+	for (int i = 0; i < ctx_data->ctx_clk_bw_info.num_paths; i++) {
+		dev_clk_bw_info->axi_path[i].path_data_type =
+			req_clk_bw_update->axi_path[i].path_data_type;
+		dev_clk_bw_info->axi_path[i].camnoc_bw +=
+			req_clk_bw_update->axi_path[i].camnoc_bw;
+		dev_clk_bw_info->axi_path[i].mnoc_ab_bw +=
+			req_clk_bw_update->axi_path[i].mnoc_ab_bw;
+		dev_clk_bw_info->axi_path[i].mnoc_ib_bw +=
+			req_clk_bw_update->axi_path[i].mnoc_ib_bw;
+		CAM_DBG(CAM_PERF|CAM_PP,
+			"%s: Consolidate Path Vote: i[%d] path_idx[%d] : [%s %s] [%lld %lld]",
+			ctx_data->ctx_id_string, i, i,
+			cam_cpas_axi_util_trans_type_to_string(
+				dev_clk_bw_info->axi_path[i].transac_type),
+			cam_cpas_axi_util_path_type_to_string(
+				dev_clk_bw_info->axi_path[i].path_data_type),
+				dev_clk_bw_info->axi_path[i].camnoc_bw,
+				dev_clk_bw_info->axi_path[i].mnoc_ab_bw);
+	}
+
+	ctx_data->ctx_clk_bw_info.bw_included = true;
+	if (dev_clk_bw_info->num_paths < ctx_data->ctx_clk_bw_info.num_paths)
+		dev_clk_bw_info->num_paths = ctx_data->ctx_clk_bw_info.num_paths;
+
+	return true;
+}
+
+static int __cam_pp_hw_mgr_req_bw_update(
+	struct cam_pp_hw_mgr_ctx_request *pp_req,
+	struct cam_pp_hw_ctx_data *ctx_data)
+{
+	int rc = 0;
+	bool bw_upd_req;
+	struct cam_hw_intf *hw_intf = NULL;
+	struct cam_pp_dev_clk_bw_info *dev_clk_bw_info =
+		ctx_data->device_info->dev_clk_bw_info;
+	struct cam_pp_cpas_vote bw_update = {0};
+
+	bw_upd_req = __cam_pp_hw_mgr_detect_bw_change(pp_req, ctx_data);
+	if (!bw_upd_req) {
+		CAM_DBG(CAM_PERF,
+			"%s no bw update required for req: %llu",
+			ctx_data->ctx_id_string, pp_req->request_id);
+		return rc;
+	}
+
+	bw_update.axi_vote.num_paths = dev_clk_bw_info->num_paths;
+	memcpy(&bw_update.axi_vote.axi_path[0],
+		&dev_clk_bw_info->axi_path[0],
+		bw_update.axi_vote.num_paths *
+		sizeof(struct cam_cpas_axi_per_path_bw_vote));
+	bw_update.axi_vote_valid = true;
+
+	/*
+	 * Currently BW is voted as a whole per device
+	 * No division since there is no sharing
+	 */
+	hw_intf = ctx_data->device_info->dev_intf[0]->hw_intf;
+	if (unlikely(!hw_intf))
+		return -EINVAL;
+
+	rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+		CAM_PP_HW_BW_VOTE, &bw_update, sizeof(bw_update));
+	if (rc)
+		CAM_ERR(CAM_PP,
+			"%s: Failed in updating cpas vote for dev_type: %u on req: %llu rc: %d",
+			ctx_data->ctx_id_string, ctx_data->device_info->hw_dev_type,
+			pp_req->request_id, rc);
+
+	return rc;
+}
+
 static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 	uint32_t blob_type, uint32_t blob_size, uint8_t *blob_data)
 {
@@ -1123,6 +1453,61 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 
 	ctx_data = prepare->ctxt_to_hw_map;
 	switch (blob_type) {
+	case CAM_PP_GENERIC_BLOB_TYPE_CLK_BW_INFO: {
+		struct cam_pp_clk_bw_update *clk_bw_update_blob;
+		struct cam_pp_hw_mgr_clk_bw_update *clk_bw_update;
+		struct cam_pp_hw_mgr_ctx_request *pp_req = blob_info->pp_req;
+		size_t blob_upd_size;
+
+		if (blob_size < sizeof(struct cam_pp_clk_bw_update)) {
+			CAM_ERR(CAM_PP, "Mismatch blob size %d expected %lu",
+				blob_size, sizeof(struct cam_pp_clk_bw_update));
+			return -EINVAL;
+		}
+
+		clk_bw_update_blob = (struct cam_pp_clk_bw_update *)blob_data;
+		if ((clk_bw_update_blob->num_paths == 0) ||
+			(clk_bw_update_blob->num_paths > CAM_PP_MAX_PER_PATH_VOTES)) {
+			CAM_ERR(CAM_PP, "Invalid number of paths: %u",
+				clk_bw_update_blob->num_paths);
+			return -EINVAL;
+		}
+
+		blob_upd_size = sizeof(struct cam_pp_clk_bw_update) +
+			(clk_bw_update_blob->num_paths *
+			sizeof(struct cam_pp_clk_bw_update));
+		if (blob_size < blob_upd_size) {
+			CAM_ERR(CAM_PP, "Invalid blob size: %u", blob_size);
+			return -EINVAL;
+		}
+
+		clk_bw_update = &pp_req->clk_bw_update;
+		clk_bw_update->budget_ns = clk_bw_update_blob->budget_ns;
+		clk_bw_update->frame_cycles = clk_bw_update_blob->frame_cycles;
+		clk_bw_update->rt_flag = clk_bw_update_blob->rt_flag;
+		clk_bw_update->num_paths = clk_bw_update_blob->num_paths;
+
+		for (int i = 0; i < clk_bw_update_blob->num_paths; i++) {
+			clk_bw_update->axi_path[i].usage_data =
+				clk_bw_update_blob->axi_path[i].usage_data;
+			clk_bw_update->axi_path[i].transac_type =
+				clk_bw_update_blob->axi_path[i].transac_type;
+			clk_bw_update->axi_path[i].path_data_type =
+				clk_bw_update_blob->axi_path[i].path_data_type;
+			clk_bw_update->axi_path[i].vote_level = 0;
+			clk_bw_update->axi_path[i].camnoc_bw =
+				clk_bw_update_blob->axi_path[i].camnoc_bw;
+			clk_bw_update->axi_path[i].mnoc_ab_bw =
+				clk_bw_update_blob->axi_path[i].mnoc_ab_bw;
+			clk_bw_update->axi_path[i].mnoc_ib_bw =
+				clk_bw_update_blob->axi_path[i].mnoc_ib_bw;
+		}
+		CAM_DBG(CAM_PP, "%s req: %llu budget: %llu, frame_cycles: %llu, rt_flag: %d",
+			ctx_data->ctx_id_string, pp_req->request_id,
+			clk_bw_update_blob->budget_ns, clk_bw_update_blob->frame_cycles,
+			clk_bw_update_blob->rt_flag);
+	}
+		break;
 	default:
 		CAM_ERR(CAM_PP, "Unsupported blob type: %u on ctx: %s",
 			blob_type, ctx_data->ctx_id_string);
@@ -1213,10 +1598,10 @@ static int __cam_pp_hw_mgr_validate_pp_config_meta(
 				return -EINVAL;
 			}
 			CAM_DBG(CAM_PP,
-				"Ctx: %s req: %llu frame: %u scope: %u buffering: %u type: %u",
+				"Ctx: %s req: %llu frame: %u scope: %u buffering: %u type: %u settings_mask: 0x%x",
 				ctx_data->ctx_id_string, pp_req->request_id, frame_idx,
 				pp_cmd_buf->cmd_buf_scope, pp_cmd_buf->cmd_buf_type,
-				pp_cmd_buf->cmd_config_type);
+				pp_cmd_buf->cmd_config_type, pp_req->setting_chk_mask[frame_idx]);
 		}
 	}
 	return 0;
@@ -1447,8 +1832,13 @@ static int __cam_pp_hw_mgr_process_io_config(
 					res_type, pass_idx, rc, ctx_data->ctx_id_string);
 				goto err;
 			}
-			sync_in_obj[num_input++] = io_cfg_ptr[i].fence;
-			prepare_args->num_in_map_entries++;
+			/*
+			 * Interpass buffers do not require fencing
+			 */
+			if (io_cfg_ptr[i].fence != CAM_SYNC_INVALID_OBJ) {
+				sync_in_obj[num_input++] = io_cfg_ptr[i].fence;
+				prepare_args->num_in_map_entries++;
+			}
 		} else if (io_cfg_ptr[i].direction == CAM_BUF_OUTPUT) {
 			wr_io_cfg = &pp_req->wr_io_cfg[res_type % out_base];
 			wr_io_cfg->res_type = res_type;
@@ -1460,6 +1850,10 @@ static int __cam_pp_hw_mgr_process_io_config(
 					res_type, pass_idx, rc, ctx_data->ctx_id_string);
 				goto err;
 			}
+			/*
+			 * Interpass buffers do not require fencing, invalid output fences
+			 * handled in context utils
+			 */
 			prepare_args->out_map_entries[prepare_args->num_out_map_entries].sync_id =
 				io_cfg_ptr[i].fence;
 			prepare_args->out_map_entries[
@@ -1678,9 +2072,22 @@ static int __cam_pp_hw_mgr_config_hw(void *hw_priv,
 		cdm_cmd->cmd[i].offset = entry->offset;
 		cdm_cmd->cmd[i].len = entry->len;
 		cdm_cmd->cmd_arrary_count++;
+		CAM_DBG(CAM_PP,
+			"Req: %lld on ctx: %s entry: %d handle: 0x%x offset: 0x%x len: 0x%x",
+			pp_req->request_id, ctx_data->ctx_id_string, i,
+			cdm_cmd->cmd[i].bl_addr.mem_handle, cdm_cmd->cmd[i].offset,
+			cdm_cmd->cmd[i].len);
 	}
 
 	/* Update clock */
+
+	/* Update BW */
+	rc = __cam_pp_hw_mgr_req_bw_update(pp_req, ctx_data);
+	if (rc) {
+		CAM_ERR(CAM_PP, "%s failed to update bw for req: %lld",
+			ctx_data->ctx_id_string, pp_req->request_id);
+		goto err;
+	}
 
 	rc = cam_worker_wrapper_get(hw_mgr->request_worker, &task);
 	if (rc) {
@@ -1707,7 +2114,7 @@ static int __cam_pp_hw_mgr_config_hw(void *hw_priv,
 		pp_req->request_id, ctx_data->ctx_id_string);
 	CAM_GET_BOOT_TIMESTAMP(pp_req->submit_timestamp);
 	pp_req->state = CAM_PP_REQ_APPLIED_STATE;
-
+	ctx_data->last_applied_req = pp_req->request_id;
 	list_add_tail(&ctx_data->active_req_list, &pp_req->list);
 	mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
 	mutex_unlock(&hw_mgr->hw_mgr_mutex);
@@ -1965,6 +2372,7 @@ static int __cam_pp_hw_mgr_prepare_update(void *hw_mgr_priv,
 
 	INIT_LIST_HEAD(&pp_req->list);
 	pp_req->state = CAM_PP_REQ_PREPARED_STATE;
+	ctx_data->last_req_received_time = ktime_get();
 	prepare_args->priv = pp_req;
 	if (cam_presil_mode_enabled())
 		pp_req->packet = packet;
@@ -2137,8 +2545,8 @@ static int __cam_pp_hw_mgr_release_ctx_locked(
 	__cam_pp_ctx_req_timer_stop(ctx_data);
 	ctx_data->device_info->active_ctx_dev_count--;
 	/* Remove stream's vote from total dev vote */
-	ctx_data->device_info->clk_info[0].base_clk -=
-		ctx_data->ctx_clk_info.base_clk;
+	ctx_data->device_info->dev_clk_bw_info[0].base_clk -=
+		ctx_data->ctx_clk_bw_info.base_clk;
 
 	CAM_DBG(CAM_PP, "%s stream released",
 		ctx_data->ctx_id_string);
@@ -2307,9 +2715,9 @@ static int __cam_pp_hw_mgr_acquire(void *hw_mgr_priv,
 	struct cam_cdm_acquire_data cdm_acquire = {0};
 	enum cam_pp_hw_type hw_dev_type;
 
-	if ((!hw_mgr_priv) || (!acquire_hw_args)) {
-		CAM_ERR(CAM_PP, "Invalid params: %pK %pK", hw_mgr_priv,
-			acquire_hw_args);
+	if ((!hw_mgr_priv) || (!acquire_hw_args) || (!args->event_cb)) {
+		CAM_ERR(CAM_PP, "Invalid params: %pK %pK %pK", hw_mgr_priv,
+			acquire_hw_args, args->event_cb);
 		return -EINVAL;
 	}
 
@@ -2747,7 +3155,7 @@ static void __cam_pp_hw_mgr_deinitialize_devices(
 		idx = ffs(hw_mgr->hw_capability_mask) - 1;
 
 		CAM_MEM_FREE(hw_mgr->device_info[idx].cdm_reg_map);
-		CAM_MEM_FREE(hw_mgr->device_info[idx].clk_info);
+		CAM_MEM_FREE(hw_mgr->device_info[idx].dev_clk_bw_info);
 		CAM_MEM_FREE(hw_mgr->device_info[idx].dev_intf);
 		hw_mgr->hw_capability_mask &= (hw_mgr->hw_capability_mask - 1);
 	}
@@ -2774,9 +3182,10 @@ static int __cam_pp_hw_mgr_initialize_devices(struct device_node *np,
 		if (!hw_mgr->device_info[dev_type].dev_intf)
 			return -ENOMEM;
 
-		hw_mgr->device_info[dev_type].clk_info =
-			CAM_MEM_ZALLOC_ARRAY(num, sizeof(struct cam_pp_dev_clk_info), GFP_KERNEL);
-		if (!hw_mgr->device_info[dev_type].clk_info) {
+		hw_mgr->device_info[dev_type].dev_clk_bw_info =
+			CAM_MEM_ZALLOC_ARRAY(num, sizeof(struct cam_pp_dev_clk_bw_info),
+			GFP_KERNEL);
+		if (!hw_mgr->device_info[dev_type].dev_clk_bw_info) {
 			rc = -ENOMEM;
 			goto cleanup_dev_intf;
 		}
@@ -2821,7 +3230,7 @@ static int __cam_pp_hw_mgr_initialize_devices(struct device_node *np,
 cleanup_pp_default:
 	CAM_MEM_FREE(hw_mgr->device_info[dev_type].cdm_reg_map);
 cleanup_clk_info:
-	CAM_MEM_FREE(hw_mgr->device_info[dev_type].clk_info);
+	CAM_MEM_FREE(hw_mgr->device_info[dev_type].dev_clk_bw_info);
 cleanup_dev_intf:
 	CAM_MEM_FREE(hw_mgr->device_info[dev_type].dev_intf);
 	return rc;

@@ -560,7 +560,7 @@ end:
 EXPORT_SYMBOL(cam_res_mgr_gpio_request);
 
 bool cam_res_mgr_util_check_if_gpio_is_shared(
-	struct gpio *gpio_tbl, uint8_t size)
+	struct cam_soc_gpio *gpio_tbl, uint8_t size)
 {
 	int i = 0;
 	bool found = false;
@@ -611,13 +611,14 @@ static void cam_res_mgr_gpio_free(struct device *dev, uint gpio)
 	if (gpio_found && cam_res
 		&& cam_res->shared_gpio_enabled) {
 		struct cam_dev_res *dev_res = NULL;
-
-		list_for_each_entry(dev_res,
-			&gpio_res->dev_list, list) {
-			if (dev_res->dev == dev) {
-				list_del_init(&dev_res->list);
-				CAM_MEM_FREE(dev_res);
-				break;
+		if (!list_empty(&gpio_res->dev_list)) {
+			list_for_each_entry(dev_res,
+				&gpio_res->dev_list, list) {
+				if (dev_res->dev == dev) {
+					list_del_init(&dev_res->list);
+					CAM_MEM_FREE(dev_res);
+					break;
+				}
 			}
 		}
 	}
@@ -645,7 +646,7 @@ static void cam_res_mgr_gpio_free(struct device *dev, uint gpio)
 }
 
 void cam_res_mgr_gpio_free_arry(struct device *dev,
-		const struct gpio *array, size_t num)
+		const struct cam_soc_gpio *array, size_t num)
 {
 	while (num--)
 		cam_res_mgr_gpio_free(dev, (array[num]).gpio);
@@ -674,10 +675,11 @@ int cam_res_mgr_gpio_set_value(unsigned int gpio, int value)
 	/*
 	 * Set the value directly for non-shared gpio, for shared
 	 * gpio need add ref count support.
-	 **/
+	 */
 	if (!found) {
 		CAM_ERR(CAM_RES, "gpio: %u not found", gpio);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto end;
 	} else if (!cam_res->shared_gpio_enabled) {
 		gpio_set_value_cansleep(gpio, value);
 		CAM_DBG(CAM_RES, "Set GPIO(%d) : %d", gpio, value);
@@ -699,6 +701,7 @@ int cam_res_mgr_gpio_set_value(unsigned int gpio, int value)
 		}
 	}
 
+end:
 	mutex_unlock(&cam_res->gpio_res_lock);
 	return rc;
 }

@@ -43,31 +43,31 @@ static struct cam_cpp_top_viol_mod_desc cpp_v1190_top_err_desc[] = {
 
 static struct cam_cpp_mod_irq_err_desc cpp_v1190_module_err_irq_desc[] = {
 	{
-		.bitmask = BIT(2),
+		.bit_post = BIT(2),
 		.desc = "RUP_UP is asserted when frame is not finished",
 	},
 	{
-		.bitmask = BIT(3),
+		.bit_post = BIT(3),
 		.desc = "Grid size setting error",
 	},
 	{
-		.bitmask = BIT(9),
+		.bit_post = BIT(9),
 		.desc = "Timeout error",
 	},
 	{
-		.bitmask = BIT(10),
+		.bit_post = BIT(10),
 		.desc = "Idle is low when RUP_UP is asserted",
 	},
 	{
-		.bitmask = BIT(11),
+		.bit_post = BIT(11),
 		.desc = "Grid data input error",
 	},
 	{
-		.bitmask = BIT(12),
+		.bit_post = BIT(12),
 		.desc = "Image Y data input error",
 	},
 	{
-		.bitmask = BIT(13),
+		.bit_post = BIT(13),
 		.desc = "Image UV data input error",
 	},
 };
@@ -140,11 +140,6 @@ static struct cam_cpp_top_reg_offset_cmn cpp_v1190_top_common = {
 	.top_irq_clear              = 0x1114,
 	.top_irq_set                = 0x1118,
 	.top_irq_cmd                = 0x111C,
-	.top_cpp_irq_status         = 0x1120,
-	.top_cpp_irq_mask           = 0x1124,
-	.top_cpp_irq_clear          = 0x1128,
-	.top_cpp_irq_set            = 0x112C,
-	.top_cpp_irq_cmd             = 0x1130,
 	.clk_cfg0                   = 0x1200,
 	.clk_cfg1                   = 0x1204,
 	.top_core_cfg               = 0x1220,
@@ -180,6 +175,7 @@ static struct cam_cpp_top_reg_values_cmn cpp_v1190_top_reg_values = {
 	.cdm_wait_for_wr_done    = BIT(1),
 	.cdm_wait_for_rup_done   = BIT(0),
 	.top_err_irq_mask        = 0x20,
+	.mod_err_irq_mask        = BIT(2) | BIT(3) | BIT(9) | BIT(10) | BIT(11) | BIT(12) | BIT(13),
 	.top_rst_done_mask       = 0x8,
 	.top_cpp_irq_mask        = 0x4,
 	.top_we_irq_mask         = 0x2,
@@ -194,13 +190,50 @@ static struct cam_cpp_top_hw_info cpp_v1190_top_hw_info = {
 	.common_values        = &cpp_v1190_top_reg_values,
 	.num_top_errors       = ARRAY_SIZE(cpp_v1190_top_err_desc),
 	.top_err_desc         = cpp_v1190_top_err_desc,
-	.num_module_errors    = ARRAY_SIZE(cpp_v1190_module_err_irq_desc),
-	.module_error_desc    = cpp_v1190_module_err_irq_desc,
 	.top_debug_reg_info   = &cpp_v1190_top_dbg_reg_info,
+};
+
+static struct cam_cpp_mod_reg_offset_cmn cpp_v1190_mod_common = {
+	.mod_cpp_irq_status   = 0x1120,
+	.mod_cpp_irq_mask     = 0x1124,
+	.mod_cpp_irq_clear    = 0x1128,
+	.mod_irq_set          = 0x112C,
+	.mod_irq_cmd          = 0x1130,
+	.hw_version           = 0x7000,
+	.hw_status            = 0x7004,
+	.intr_en              = 0x7008,
+	.mod_cfg              = 0x7010,
+	.ip_mode              = 0x7014,
+	.first_frame_sel      = 0x7018,
+	.image_size           = 0x701C,
+	.grid_cnt             = 0x7020,
+	.grid_size            = 0x7024,
+	.output_bpp           = 0x7028,
+	.image_fmt            = 0x7080,
+	.tone_en              = 0x7800,
+	.fstats_en            = 0x7804,
+	.crop_pos             = 0x7808,
+	.crop_size            = 0x780C,
+	.debug_reg_0          = 0x7F0C,
+};
+
+static struct cam_cpp_mod_reg_values_cmn cpp_v1190_mod_cmn_values = {
+	.mod_err_irq_mask  = BIT(2) | BIT(3) | BIT(9) | BIT(10) | BIT(11) | BIT(12) | BIT(13),
+	.num_debug         = 12,
+	.intr_en_mask      = 0xffff,
+	.core_clear_mask   = 1,
+	.core_set_mask     = 16,
+};
+
+static struct cam_cpp_mod_hw_info cpp_v1190_mod_hw_info = {
+	.common_reg = &cpp_v1190_mod_common,
+	.common_values = &cpp_v1190_mod_cmn_values,
+	.num_module_errors = ARRAY_SIZE(cpp_v1190_module_err_irq_desc),
+	.module_error_desc = cpp_v1190_module_err_irq_desc,
 };
 
 static struct cam_cpp_hw_info cpp_v1190_hw_info = {
 	.top_hw_info = &cpp_v1190_top_hw_info,
+	.mod_hw_info = &cpp_v1190_mod_hw_info,
 };
-
 #endif /* _CPP_HW_V1190_H_ */

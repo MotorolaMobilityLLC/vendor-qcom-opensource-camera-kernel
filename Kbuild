@@ -366,6 +366,18 @@ camera-$(CONFIG_SPECTRA_VMRM) += \
 	drivers/cam_vmrm/cam_vmrm_gh_wrapper.o \
 	drivers/cam_vmrm/cam_vmrm_interface.o
 
+camera-$(CONFIG_SPECTRA_PP) += \
+	drivers/cam_post_processor/cam_pp_context.o \
+	drivers/cam_post_processor/cam_pp_subdev.o \
+	drivers/cam_post_processor/pp_hw_mgr/cam_pp_hw_mgr.o \
+	drivers/cam_post_processor/pp_hw_mgr/utils/cam_pp_packet_builder.o \
+	drivers/cam_post_processor/pp_hw_mgr/include/cam_pp_hw_mgr_intf.o \
+	drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cam_cpp_core.o \
+	drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cam_cpp_dev.o \
+	drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cam_cpp_soc.o \
+	drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_top/cam_cpp_top.o \
+	drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_module/cam_cpp_module.o
+
 camera-y += drivers/camera_main.o
 
 obj-m += camera.o

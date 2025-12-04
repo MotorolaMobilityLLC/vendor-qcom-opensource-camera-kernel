@@ -25,12 +25,17 @@
 #define CAM_PP_CTX_STATE_ACQUIRED  0x2
 #define CAM_PP_CTX_STATE_RELEASE   0x3
 
+/* Stream request estimated timeouts in ms */
 #define CAM_PP_REQ_RT_TIMEOUT      200
 #define CAM_PP_REQ_SRT_TIMEOUT     300
 #define CAM_PP_REQ_NRT_TIMEOUT     400
 #define CAM_PP_DEV_IDLE_TIMEOUT    500
 
-#define CAM_PP_MAX_PER_PATH_VOTES  6
+/*
+ * The post processor driver supports only CAM_AXI_PATH_DATA_ALL
+ * Only two vote types are expected: DATA_ALL (write) and DATA_ALL (read)
+ */
+#define CAM_PP_MAX_PER_PATH_VOTES  2
 #define CAM_PP_OVERCLK_THRESHOLD   5
 
 #define CAM_PP_IO_CFG_PORT_ID_MASK   0xFFFFFFF
@@ -99,7 +104,7 @@ struct cam_pp_idle_monitor_work_data {
 };
 
 /**
- * struct cam_pp_dev_clk_info
+ * struct cam_pp_dev_clk_bw_info
  *
  * @hw_type:                 Post process default, or other
  * @base_clk:                Base clock to process request
@@ -115,7 +120,7 @@ struct cam_pp_idle_monitor_work_data {
  * @watch_dog_reset_counter: Counter for watch dog reset
  * @timeout_cb_data:         private cb data to be used when device times out
  */
-struct cam_pp_dev_clk_info {
+struct cam_pp_dev_clk_bw_info {
 	enum cam_pp_hw_type hw_type;
 	uint32_t base_clk;
 	uint32_t curr_clk;
@@ -132,7 +137,7 @@ struct cam_pp_dev_clk_info {
 };
 
 /**
- * struct cam_pp_ctx_clk_info
+ * struct cam_pp_ctx_clk_bw_info
  *
  * @curr_fc:         Context latest request frame cycles
  * @rt_flag:         Flag to indicate real time request
@@ -140,16 +145,18 @@ struct cam_pp_dev_clk_info {
  * @uncompressed_bw: Current bandwidth voting
  * @compressed_bw:   Current compressed bandwidth voting
  * @num_paths:       Number of valid AXI paths
+ * @clk_rate:        Clk rates for different levels
  * @axi_path:        ctx based per path bw vote
  * @bw_included:     Whether bw of this context is included in overall voting
  */
-struct cam_pp_ctx_clk_info {
+struct cam_pp_ctx_clk_bw_info {
 	uint32_t curr_fc;
 	uint32_t rt_flag;
 	uint32_t base_clk;
 	uint64_t uncompressed_bw;
 	uint64_t compressed_bw;
 	uint32_t num_paths;
+	uint32_t clk_rate[CAM_MAX_VOTE];
 	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_PP_MAX_PER_PATH_VOTES];
 	bool bw_included;
 };
@@ -182,6 +189,20 @@ struct cam_pp_hw_mgr_req_hangdump {
 };
 
 /**
+ * struct cam_pp_hw_mgr_clk_bw_update
+ *
+ * Consolidated structure from UAPI & capping number of paths
+ */
+struct cam_pp_hw_mgr_clk_bw_update {
+	uint64_t budget_ns;
+	uint32_t frame_cycles;
+	uint32_t rt_flag;
+	uint32_t num_paths;
+	struct cam_cpas_axi_per_path_bw_vote axi_path[
+		CAM_PP_MAX_PER_PATH_VOTES];
+};
+
+/**
  * struct cam_pp_hw_mgr_request
  *
  * @list:              List head for linking this req to different lists
@@ -205,6 +226,7 @@ struct cam_pp_hw_mgr_req_hangdump {
  * @rd_io_cfg:         Read IO config associated with this request
  * @cmd_buf_mem_hdl:   Mem handle corresponding to the post processor config meta
  * @packet:            Packet data structure for presil infra
+ * @clk_bw_update:     Clock & BW update for this request
  */
 struct cam_pp_hw_mgr_ctx_request {
 	struct list_head list;
@@ -227,6 +249,7 @@ struct cam_pp_hw_mgr_ctx_request {
 		rd_io_cfg[CAM_PP_HW_MGR_CTX_MAX_RES];
 	int32_t cmd_buf_mem_hdl;
 	void *packet;
+	struct cam_pp_hw_mgr_clk_bw_update clk_bw_update;
 };
 
 /**
@@ -253,6 +276,8 @@ struct cam_pp_ctx_acquire_data {
  * @requeue_complete:        Completion variable to confirm requeue is done
  * @active_req_list:         List of requests submitted to HW
  * @last_flush_req:          Last flushed request in this stream
+ * @last_applied_req:        Last applied request in this stream
+ * @last_req_received_time:  Time of the last received request
  * @stream_type:             RT/NRT/SRT etc.
  * @last_flush_req:          Last request that was flushed for this stream
  * @context_priv:            Private data associated with core context
@@ -285,7 +310,9 @@ struct cam_pp_hw_ctx_data {
 	atomic_t requeue_in_progress;
 	struct completion requeue_complete;
 	struct list_head active_req_list;
-	uint32_t last_flush_req;
+	uint64_t last_flush_req;
+	uint64_t last_applied_req;
+	ktime_t last_req_received_time;
 	uint32_t stream_type;
 	void *context_priv;
 	void *hw_mgr_priv;
@@ -303,7 +330,7 @@ struct cam_pp_hw_ctx_data {
 	size_t bits;
 	int32_t cdm_handle;
 	struct cam_cdm_utils_ops *cdm_ops;
-	struct cam_pp_ctx_clk_info ctx_clk_info;
+	struct cam_pp_ctx_clk_bw_info ctx_clk_bw_info;
 	struct cam_pp_ctx_acquire_data acq_inputs;
 	struct cam_patch_unique_buf_tbl *src_tbl;
 	struct cam_patch_unique_buf_tbl *dst_tbl;
@@ -319,7 +346,7 @@ struct cam_pp_hw_ctx_data {
  * @caps:                 HW Capability of this device
  * @dev_intf:             Interface to device hardware layer
  * @cdm_reg_map:          CDM reg map to be used for this device
- * @clk_info:             Clock info for the device
+ * @dev_clk_bw_info:      Clock/BW info for the device
  */
 struct cam_pp_hw_device_info {
 	uint32_t num_devices;
@@ -328,7 +355,7 @@ struct cam_pp_hw_device_info {
 	struct cam_pp_hw_capability caps;
 	struct cam_pp_hw_intf_data **dev_intf;
 	struct cam_soc_reg_map **cdm_reg_map;
-	struct cam_pp_dev_clk_info *clk_info;
+	struct cam_pp_dev_clk_bw_info *dev_clk_bw_info;
 };
 
 /**

@@ -207,3 +207,13 @@ config VIDEO_QCOM_CAMERA
 	  driver compilation.
 	  To compile this driver as a module named camera.ko
 	  choose m here.
+
+config SPECTRA_PP
+	bool "enable Camera Post-Processing driver"
+	help
+		Enables the Camera post processing driver, which provides
+		a generic framework for post-processing operations in the camera pipeline.
+      		This driver is designed to be reusable by multiple post-processing modules,
+      		allowing flexible integration of image enhancement and transformation
+      		features after capture.
+

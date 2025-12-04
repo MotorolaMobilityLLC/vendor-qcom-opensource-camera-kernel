@@ -1094,6 +1094,8 @@ static int cam_soc_util_clk_aggregate_register_entry(
 		aggregate_clk->cmn_src_id = cmn_clk_id;
 		aggregate_clk->curr_clk_rate = 0;
 		aggregate_clk->clk_id = -1;
+		snprintf(aggregate_clk->name, CAM_MAX_CLK_NAME_LEN, "%s", clk_name);
+
 		INIT_LIST_HEAD(&aggregate_clk->list);
 		INIT_LIST_HEAD(&aggregate_clk->client_list);
 		list_add_tail(&aggregate_clk->list, &aggregate_clk_list);
@@ -3250,7 +3252,7 @@ static int cam_soc_util_get_dt_gpio_req_tbl(struct device_node *of_node,
 	if (!val_array)
 		return -ENOMEM;
 
-	gconf->cam_gpio_req_tbl = CAM_MEM_ZALLOC_ARRAY(count, sizeof(struct gpio),
+	gconf->cam_gpio_req_tbl = CAM_MEM_ZALLOC_ARRAY(count, sizeof(struct cam_soc_gpio),
 		GFP_KERNEL);
 	if (!gconf->cam_gpio_req_tbl) {
 		rc = -ENOMEM;
@@ -3366,7 +3368,7 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 	}
 
 	gconf->cam_gpio_common_tbl = CAM_MEM_ZALLOC_ARRAY(gpio_array_size,
-				sizeof(struct gpio), GFP_KERNEL);
+				sizeof(struct cam_soc_gpio), GFP_KERNEL);
 	if (!gconf->cam_gpio_common_tbl) {
 		rc = -ENOMEM;
 		goto free_gpio_conf;
@@ -3404,7 +3406,7 @@ static int cam_soc_util_request_gpio_table(
 	uint8_t size = 0;
 	struct cam_soc_gpio_data *gpio_conf =
 			soc_info->gpio_data;
-	struct gpio *gpio_tbl = NULL;
+	struct cam_soc_gpio *gpio_tbl = NULL;
 
 
 	if (!gpio_conf) {

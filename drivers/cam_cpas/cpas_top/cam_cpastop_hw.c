@@ -1519,7 +1519,8 @@ static void cam_cpastop_save_camnoc_buff_fill_info_v2(
 	struct camnoc_niu_qos_values  *niu_qos;
 
 	for (camnoc_type = 0; camnoc_type < CAM_CAMNOC_HW_TYPE_MAX; camnoc_type++) {
-		if (cpas_core->hw_info->camnoc_info[camnoc_type]) {
+		if (cpas_core->hw_info->camnoc_info[camnoc_type] &&
+			cpas_core->camnoc_data[camnoc_type]) {
 			camnoc_info = cpas_core->hw_info->camnoc_info[camnoc_type];
 			camnoc_reg_idx = cpas_core->regbase_index[camnoc_info->reg_base];
 			reg_offset = camnoc_info->reg_offset;

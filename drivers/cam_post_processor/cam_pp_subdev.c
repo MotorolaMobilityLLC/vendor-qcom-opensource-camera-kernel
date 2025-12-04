@@ -37,7 +37,8 @@ static void __cam_pp_subdev_iommu_fault_handler(
 	struct cam_hw_dump_pf_args pf_args = {0};
 
 	if (!pf_smmu_info || !pf_smmu_info->token) {
-		CAM_ERR(CAM_PP, "Invalid token in page handler cb");
+		CAM_ERR(CAM_PP, "Invalid token in page handler cb for node: %s",
+			node->name);
 		return;
 	}
 

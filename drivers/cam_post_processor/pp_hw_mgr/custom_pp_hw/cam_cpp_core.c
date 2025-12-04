@@ -24,7 +24,7 @@ static int __cam_cpp_hw_vote_update(
 	struct cam_cpp_soc_private *soc_priv =
 		soc_info->soc_private;
 
-	if (likely(cpas_vote->ahb_vote_valid))  {
+	if (cpas_vote->ahb_vote_valid)  {
 		rc = cam_cpas_update_ahb_vote(soc_priv->cpas_handle,
 			&cpas_vote->ahb_vote);
 		if (rc)
@@ -157,7 +157,7 @@ int cam_cpp_core_init(struct cam_cpp_hw_core_info *core_info,
 	struct cam_cpp_hw_info *hw_info)
 {
 	int rc;
-	struct cam_cpp_top_dependent_th dependent_th = {0};
+	struct cam_cpp_top_dependent_irq_handlers dependent_handlers = {0};
 
 	core_info->soc_info = soc_info;
 
@@ -169,20 +169,22 @@ int cam_cpp_core_init(struct cam_cpp_hw_core_info *core_info,
 	/* Common Bus Wr init */
 
 	/* Submodule init */
-	rc =  cam_cpp_module_init(soc_info, hw_intf, NULL, &core_info->cpp_mod);
+	rc =  cam_cpp_module_init(soc_info, hw_intf, hw_info->mod_hw_info,
+		&core_info->cpp_mod);
 	if (rc)
 		goto mod_init_failed;
 
 	/* Initialized with common bus output settings after core setup */
-	dependent_th.wr_th = NULL;
-	dependent_th.wr_priv = NULL;
-	dependent_th.rd_th = NULL;
-	dependent_th.rd_priv = NULL;
+	dependent_handlers.wr_th = NULL;
+	dependent_handlers.wr_priv = NULL;
+	dependent_handlers.rd_th = NULL;
+	dependent_handlers.rd_priv = NULL;
 
-	dependent_th.mod_th = core_info->cpp_mod->mod_th;
-	dependent_th.mod_priv = &core_info->cpp_mod->module_data;
+	dependent_handlers.mod_th = core_info->cpp_mod->mod_th;
+	dependent_handlers.mod_bh = core_info->cpp_mod->mod_bh;
+	dependent_handlers.mod_priv = core_info->cpp_mod;
 
-	rc = cam_cpp_top_init(soc_info, hw_intf, &dependent_th, hw_info->top_hw_info,
+	rc = cam_cpp_top_init(soc_info, hw_intf, &dependent_handlers, hw_info->top_hw_info,
 		&core_info->cpp_top);
 	if (rc)
 		goto top_init_failed;
@@ -224,6 +226,7 @@ int cam_cpp_init_hw(void *hw_priv,
 	struct cam_hw_soc_info *soc_info;
 	struct cam_cpp_soc_private *soc_priv;
 	struct cam_cpp_top *cpp_top;
+	struct cam_cpp_module *cpp_mod;
 
 	if (!hw_priv) {
 		CAM_ERR(CAM_PP, "Invalid hw priv %pK", hw_priv);
@@ -234,6 +237,7 @@ int cam_cpp_init_hw(void *hw_priv,
 	soc_info = core_info->soc_info;
 	soc_priv = soc_info->soc_private;
 	cpp_top = core_info->cpp_top;
+	cpp_mod = core_info->cpp_mod;
 
 	rc = __cam_cpp_init_hw_util(core_info);
 	if (rc)
@@ -245,8 +249,17 @@ int cam_cpp_init_hw(void *hw_priv,
 			goto disable_soc;
 	}
 
+	if (cpp_mod->hw_ops.init) {
+		rc = cpp_mod->hw_ops.init(cpp_mod->module_data, NULL, 0x0);
+		if (rc)
+			goto deinit_top;
+	}
+
 	return rc;
 
+deinit_top:
+	if (cpp_top->hw_ops.deinit)
+		cpp_top->hw_ops.deinit(cpp_top->top_data, NULL, 0x0);
 disable_soc:
 	__cam_cpp_deinit_hw_util(core_info);
 	return rc;
@@ -258,6 +271,7 @@ int cam_cpp_deinit_hw(void *hw_priv,
 	struct cam_hw_info *cpp_dev = hw_priv;
 	struct cam_cpp_top *cpp_top;
 	struct cam_cpp_hw_core_info *core_info = NULL;
+	struct cam_cpp_module *cpp_mod;
 
 	if (!hw_priv) {
 		CAM_ERR(CAM_PP, "Invalid hw priv %pK", hw_priv);
@@ -266,9 +280,13 @@ int cam_cpp_deinit_hw(void *hw_priv,
 
 	core_info = (struct cam_cpp_hw_core_info *)cpp_dev->core_info;
 	cpp_top = core_info->cpp_top;
+	cpp_mod = core_info->cpp_mod;
 
 	if (cpp_top->hw_ops.deinit)
 		cpp_top->hw_ops.deinit(cpp_top->top_data, NULL, 0x0);
+
+	if (cpp_mod->hw_ops.deinit)
+		cpp_mod->hw_ops.deinit(cpp_mod->module_data, NULL, 0x0);
 
 	return __cam_cpp_deinit_hw_util(core_info);
 }

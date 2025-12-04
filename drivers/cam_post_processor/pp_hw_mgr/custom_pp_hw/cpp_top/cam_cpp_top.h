@@ -63,11 +63,6 @@ struct cam_cpp_top_perf_count_reg_offset {
  * @top_irq_clear               : Top-level IRQ clear register
  * @top_irq_set                 : Top-level IRQ set register
  * @top_irq_cmd                 : Top-level IRQ command register
- * @top_cpp_irq_status          : CPP IRQ status register
- * @top_cpp_irq_mask            : CPP IRQ mask register
- * @top_cpp_irq_clear           : CPP IRQ clear register
- * @top_cpp_irq_set             : CPP IRQ set register
- * @top_cpp_irq_cmd             : CPP IRQ command register
  * @clk_cfg0                    : Clock configuration register 0
  * @clk_cfg1                    : Clock configuration register 1
  * @top_core_cfg                : Top core configuration register
@@ -97,11 +92,6 @@ struct cam_cpp_top_reg_offset_cmn {
 	uint32_t top_irq_clear;
 	uint32_t top_irq_set;
 	uint32_t top_irq_cmd;
-	uint32_t top_cpp_irq_status;
-	uint32_t top_cpp_irq_mask;
-	uint32_t top_cpp_irq_clear;
-	uint32_t top_cpp_irq_set;
-	uint32_t top_cpp_irq_cmd;
 	uint32_t clk_cfg0;
 	uint32_t clk_cfg1;
 	uint32_t top_core_cfg;
@@ -132,6 +122,7 @@ struct cam_cpp_top_reg_offset_cmn {
  * @cdm_wait_for_wr_done    : Bit mask to wait for CDM write done
  * @cdm_wait_for_rup_done   : Bit mask to wait for CDM rup done
  * @top_err_irq_mask        : Mask for top error IRQ
+ * @mod_err_irq_mask        : Mask for mod error IRQ
  * @top_rst_done_mask       : Mask for reset done IRQ
  * @top_cpp_irq_mask        : Mask for CIP IRQ
  * @top_we_irq_mask         : Mask for write engine IRQ
@@ -145,6 +136,8 @@ struct cam_cpp_top_reg_values_cmn {
 	uint32_t cdm_wait_for_wr_done;
 	uint32_t cdm_wait_for_rup_done;
 	uint32_t top_err_irq_mask;
+	uint32_t mod_err_irq_mask;
+	uint32_t top_mod_irq_mask;
 	uint32_t top_rst_done_mask;
 	uint32_t top_cpp_irq_mask;
 	uint32_t top_we_irq_mask;
@@ -161,8 +154,6 @@ struct cam_cpp_top_reg_values_cmn {
  * @common_values        : Pointer to common register values
  * @num_top_errors       : Number of top-level errors
  * @top_err_desc         : Pointer to top error descriptors
- * @num_module_errors    : Number of module-level errors
- * @module_error_desc    : Pointer to module error descriptors
  * @top_debug_reg_info   : Pointer to top debug register information
  */
 struct cam_cpp_top_hw_info {
@@ -170,27 +161,27 @@ struct cam_cpp_top_hw_info {
 	struct cam_cpp_top_reg_values_cmn *common_values;
 	uint32_t num_top_errors;
 	struct cam_cpp_top_viol_mod_desc *top_err_desc;
-	uint32_t num_module_errors;
-	struct cam_cpp_mod_irq_err_desc *module_error_desc;
 	struct cam_cpp_top_debug_reg_info (*top_debug_reg_info)[][8];
 };
 
 /*
- * @brief: Holds dependent th information for CPP top module
+ * @brief: Holds dependent irq handlers information for CPP top module
  *
  * @wr_th      : Write th handler
  * @wr_priv    : Write th private data
  * @rd_th      : Read th handler
  * @rd_priv    : Read th private data
  * @mod_th     : Module th handler
+ * @@mod_bh    : Module bh handler
  * @mod_priv   : Module th private data
  */
-struct cam_cpp_top_dependent_th {
+struct cam_cpp_top_dependent_irq_handlers {
 	cam_cpp_irq_bus_th wr_th;
 	void *wr_priv;
 	cam_cpp_irq_bus_th rd_th;
 	void *rd_priv;
-	cam_cpp_irq_module_th mod_th;
+	cam_cpp_irq_module_handler mod_th;
+	cam_cpp_irq_module_handler mod_bh;
 	void *mod_priv;
 };
 
@@ -219,7 +210,7 @@ struct cam_cpp_top {
  * @return: 0 on success, negative error code on failure.
  */
 int cam_cpp_top_init(struct cam_hw_soc_info *soc_info,
-	struct cam_hw_intf *hw_intf, struct cam_cpp_top_dependent_th *dependent_th,
+	struct cam_hw_intf *hw_intf, struct cam_cpp_top_dependent_irq_handlers *dependent_th,
 	struct cam_cpp_top_hw_info *top_hw_info, struct cam_cpp_top **cpp_top_init);
 
 /*
