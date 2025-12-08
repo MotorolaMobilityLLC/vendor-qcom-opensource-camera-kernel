@@ -124,6 +124,7 @@ def _define_module(target, variant):
             "drivers/cam_utils/common_bus/bus_read/cam_common_rd_bus.c",
             "drivers/cam_utils/common_bus/bus_write/cam_common_wr_bus.c",
             "drivers/camera_main.c",
+            "drivers/cam_dcvs/cam_common_dcvs.c",
         ],
         conditional_srcs = {
             "CONFIG_TARGET_SYNX_ENABLE": {

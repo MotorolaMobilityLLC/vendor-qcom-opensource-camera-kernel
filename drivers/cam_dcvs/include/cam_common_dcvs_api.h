@@ -8,6 +8,10 @@
 
 #include <linux/types.h>
 #include <linux/kernel.h>
+#include "cam_icp_hw_intf.h"
+
+#define CAM_COMMON_DCVS_CALC_BASE_CLK(base_clk, budget) \
+	(do_div((base_clk), (budget)))
 
 /**
  *  common dcvs supported clk rate calculation algo type
@@ -33,7 +37,6 @@ enum cam_common_dcvs_stream_type {
 /**
  * struct cam_common_dcvs_init_info : dcvs init information
  * @brief                           : client registration parameters
-
  * @max_pending_rt_req            : represents a threshold for pending rt
                                     requests that may trigger scaling.
  * @max_pending_nrt_req           : represents a threshold for pending nrt
@@ -49,7 +52,6 @@ enum cam_common_dcvs_stream_type {
  *
  */
 struct cam_common_dcvs_init_info {
-	enum cam_common_dcvs_hw_type hw_dev_type;
 	uint32_t max_pending_rt_req;
 	uint32_t max_pending_nrt_req;
 	uint32_t max_pending_srt_req;
@@ -67,7 +69,7 @@ struct cam_common_dcvs_init_info {
  * @base_clk_freq                 : the is initial clk value of device
  * @curr_clk_freq                 : current applied clk information of device
  * @accumulated_base_clock        : adding up all base clk of all streams
- * @is_overclocked                : is the total applied clk is over clked
+ * @over_clked                    : is the total applied clk is over clked
  * @is_active                     : this will give information is the device is busy or not.
  *
  */
@@ -76,7 +78,7 @@ struct cam_common_dcvs_clk_info {
 	uint32_t curr_clk_freq;
 	uint32_t prev_clk_freq;
 	uint32_t accumulated_base_clock;
-	bool     is_overclocked;
+	uint32_t over_clked;
 	bool     is_active;
 };
 
@@ -112,6 +114,7 @@ struct cam_common_dcvs_input_param {
 	uint32_t current_frame_cycle;
 	uint32_t clock_budget;
 	int32_t final_clk;
+	uint32_t over_clked;
 	bool is_clock_updated;
 };
 

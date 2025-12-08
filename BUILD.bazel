@@ -119,7 +119,6 @@ driver_includes = [
     "drivers/cam_utils/cam_worker/include",
     "drivers/cam_vmrm",
     "drivers/cam_vmrm/qrtr",
-    "drivers/cam_dcvs",
     "drivers/cam_post_processor",
     "drivers/cam_post_processor/pp_hw_mgr",
     "drivers/cam_post_processor/pp_hw_mgr/include",
@@ -130,6 +129,8 @@ driver_includes = [
     "drivers/cam_post_processor/pp_hw_mgr/custom_pp_hw/cpp_top",
     "drivers/cam_utils/common_bus/bus_read",
     "drivers/cam_utils/common_bus/bus_write",
+    "drivers/cam_dcvs",
+    "drivers/cam_dcvs/include",
 ]
 
 ddk_headers(
