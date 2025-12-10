@@ -80,6 +80,11 @@ def _define_module(target, variant):
             "//vendor/qcom/opensource/securemsm-kernel:{}_smmu_proxy_dlkm".format(tv),
 			"//vendor/qcom/opensource/mmrm-driver:{}_mmrm_driver".format(tv),
         ])
+    if target == "art":
+        deps.extend([
+            "//vendor/qcom/opensource/synx-kernel:synx_headers",
+            "//vendor/qcom/opensource/synx-kernel:{}_modules".format(tv),
+        ])
     ddk_module(
         name = "{}_camera".format(tv),
         out = "camera.ko",

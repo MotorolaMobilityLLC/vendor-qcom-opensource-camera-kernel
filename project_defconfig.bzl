@@ -38,6 +38,7 @@ project_configs = select({
     ":art": [
         "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
 	"CONFIG_SPECTRA_PP=y",
+	"CONFIG_TARGET_SYNX_ENABLE=y",
      ],
     ":chora": [
         "CONFIG_SPECTRA_CRE=y",
