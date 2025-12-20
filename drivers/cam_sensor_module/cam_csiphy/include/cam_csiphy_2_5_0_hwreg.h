@@ -60,6 +60,7 @@ struct csiphy_reg_t csiphy_irq_reg_2_5_0[] = {
 };
 
 struct csiphy_reg_t csiphy_2ph_v2_5_0_reg[] = {
+	{0x0000, 0x87, 0x00, CSIPHY_DEFAULT_PARAMS},
 	{0x0094, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
 	{0x00A0, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
 	{0x0090, 0x0F, 0x00, CSIPHY_DEFAULT_PARAMS},
@@ -76,9 +77,9 @@ struct csiphy_reg_t csiphy_2ph_v2_5_0_reg[] = {
 	{0x0004, 0x0C, 0x00, CSIPHY_DEFAULT_PARAMS},
 	{0x0020, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
 	{0x0008, 0x19, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},
-	{0x0010, 0x52, 0x00, CSIPHY_DEFAULT_PARAMS},
+	{0x0010, 0x72, 0x00, CSIPHY_DEFAULT_PARAMS},
 	{0x0094, 0xD7, 0x00, CSIPHY_SKEW_CAL},
-	{0x005C, 0x00, 0x00, CSIPHY_SKEW_CAL},
+	{0x005C, 0x54, 0x00, CSIPHY_SKEW_CAL},
 	{0x0060, 0xFD, 0x00, CSIPHY_SKEW_CAL},
 	{0x0064, 0x7F, 0x00, CSIPHY_SKEW_CAL},
 };
@@ -88,6 +89,7 @@ struct csiphy_reg_t csiphy_2ph_v2_5_0_clk_ln_reg[] = {
 	{0x0000, 0x87, 0x00, CSIPHY_DEFAULT_PARAMS},
 	{0x000C, 0xFF, 0x00, CSIPHY_DEFAULT_PARAMS},
 	{0x0038, 0x1F, 0x00, CSIPHY_DEFAULT_PARAMS},
+	{0x0010, 0x72, 0x00, CSIPHY_DEFAULT_PARAMS},
 };
 
 struct csiphy_reg_t csiphy_3ph_v2_5_0_reg[] = {
