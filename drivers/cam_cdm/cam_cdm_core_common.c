@@ -297,7 +297,7 @@ void cam_cdm_notify_clients(struct cam_hw_info *cdm_hw,
 				continue;
 
 			CAM_DBG(CAM_CDM,
-				"Notifying client: name %s hdl=0x%x for re-submit on CDM=%s",
+				"Notifying client_%d: name %s hdl=0x%x for re-submit on CDM=%s",
 				i, client->data.identifier, client->handle,
 				cdm_hw->soc_info.dev_name);
 			cam_cdm_get_client_refcount(client);

@@ -80,6 +80,11 @@ def _define_module(target, variant):
             "//vendor/qcom/opensource/securemsm-kernel:{}_smmu_proxy_dlkm".format(tv),
 			"//vendor/qcom/opensource/mmrm-driver:{}_mmrm_driver".format(tv),
         ])
+    if target == "art":
+        deps.extend([
+            "//vendor/qcom/opensource/synx-kernel:synx_headers",
+            "//vendor/qcom/opensource/synx-kernel:{}_modules".format(tv),
+        ])
     ddk_module(
         name = "{}_camera".format(tv),
         out = "camera.ko",
@@ -121,7 +126,10 @@ def _define_module(target, variant):
             "drivers/cam_cdm/cam_cdm_virtual_core.c",
             "drivers/cam_cdm/cam_cdm_hw_core.c",
             "drivers/cam_utils/cam_soc_icc.c",
+            "drivers/cam_utils/common_bus/bus_read/cam_common_rd_bus.c",
+            "drivers/cam_utils/common_bus/bus_write/cam_common_wr_bus.c",
             "drivers/camera_main.c",
+            "drivers/cam_dcvs/cam_common_dcvs.c",
         ],
         conditional_srcs = {
             "CONFIG_TARGET_SYNX_ENABLE": {

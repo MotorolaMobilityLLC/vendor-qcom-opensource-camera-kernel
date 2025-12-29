@@ -19,7 +19,7 @@
 #define GET_DCVS_HANDLE(idx) \
 	(idx & CAM_COMMON_DCVS_HDL_IDX_MASK)
 
-#define CAM_UTIL_DCVS_HDL_IDX(hdl) (hdl & CAM_COMMON_DCVS_HDL_IDX_MASK)
+#define GET_DCVS_IDX(hdl) (hdl & CAM_COMMON_DCVS_HDL_IDX_MASK)
 
 #define CAM_COMMON_DCVS_MONITOR_MAX_ENTRIES   100
 #define CAM_COMMON_DCVS_INC_MONITOR_HEAD(head, ret) \
@@ -27,10 +27,6 @@
 	CAM_COMMON_DCVS_MONITOR_MAX_ENTRIES, (ret))
 
 #define CAM_COMMON_DCVS_LOG_BUF_LEN 512
-
-#define CAM_COMMON_DCVS_CALC_BASE_CLK(base_clk, budget) \
-	(do_div((base_clk), (budget)))
-
 
 #define CAM_COMMON_DCVS_COMPUTE_FACTOR(x, y) ((((x)) * ((y))) / 100)
 
@@ -51,25 +47,23 @@
                                based on this threshold value dcvs algo will be triggered.
  * @req_scaling_factor       : Scaling factor based on pending requests
  * @clk_scaling_factor       : Factor used for clock scaling
- * @hw_dev_type              : Type of hardware device
  * @scaling_type             : Policy used for dynamic clock
  * @is_active                : Indicates the hardware is currently active or not
  *
  */
 struct cam_common_dcvs_monitor {
-	struct timespec64   timestamp;
-	char                log_buf[CAM_COMMON_DCVS_LOG_BUF_LEN];
-	uint32_t            curr_clk_freq;
-	uint32_t            accumulated_base_clk;
-	uint32_t            base_clk_freq;
-	uint32_t            max_pending_rt_req;
-	uint32_t            max_pending_nrt_req;
-	uint32_t            max_pending_srt_req;
-	uint32_t            req_scaling_factor;
-	uint32_t            clk_scaling_factor;
-	enum cam_common_dcvs_hw_type    hw_dev_type;
+	struct timespec64                    timestamp;
+	char                                 log_buf[CAM_COMMON_DCVS_LOG_BUF_LEN];
+	uint32_t                             curr_clk_freq;
+	uint32_t                             accumulated_base_clk;
+	uint32_t                             base_clk_freq;
+	uint32_t                             max_pending_rt_req;
+	uint32_t                             max_pending_nrt_req;
+	uint32_t                             max_pending_srt_req;
+	uint32_t                             req_scaling_factor;
+	uint32_t                             clk_scaling_factor;
 	enum cam_common_dcvs_scaling_policy  scaling_type;
-	bool                is_active;
+	bool                                 is_active;
 };
 
 /**

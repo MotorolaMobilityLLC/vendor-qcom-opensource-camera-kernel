@@ -169,12 +169,15 @@ static int __cam_cpp_top_process_irq_bh(
 	struct cam_cpp_top_data *cpp_top_data,
 	struct cam_pp_irq_th_data *th_data)
 {
+	int rc;
 	uint32_t violation_status;
 	struct cam_hw_soc_info *soc_info = cpp_top_data->soc_info;
 	struct cam_cpp_top_hw_info *top_hw_info =
 		cpp_top_data->top_hw_info;
 	struct cam_cpp_top_reg_values_cmn *data_cmn =
 		cpp_top_data->top_hw_info->common_values;
+	struct cam_common_rd_bus_irq_status  rd_irq_status = {0};
+	struct cam_common_wr_bus_irq_status  wr_irq_status = {0};
 
 	if (th_data->top_status & data_cmn->top_err_irq_mask) {
 		violation_status = cam_io_r_mb(soc_info->reg_map[0].mem_base +
@@ -194,8 +197,26 @@ static int __cam_cpp_top_process_irq_bh(
 			(void *)th_data);
 
 		/* Dump debug for cpp mod errors */
-		if (th_data->top_status & data_cmn->mod_err_irq_mask)
+		if (th_data->cpp_status & data_cmn->mod_err_irq_mask)
 			__cam_cpp_top_dump_debug_regs(cpp_top_data);
+	}
+
+	if (th_data->rd_th_payload && (likely(cpp_top_data->dep_handlers.rd_bh))) {
+		rc = cpp_top_data->dep_handlers.rd_bh(cpp_top_data->dep_handlers.common_bus_rd,
+			th_data->rd_th_payload, &rd_irq_status);
+		if (!rc && rd_irq_status.error_type) {
+			th_data->is_err = true;
+			th_data->err_code |= rd_irq_status.error_type;
+		}
+	}
+
+	if (th_data->wr_th_payload && (likely(cpp_top_data->dep_handlers.wr_bh))) {
+		rc = cpp_top_data->dep_handlers.wr_bh(cpp_top_data->dep_handlers.common_bus_wr,
+			th_data->wr_th_payload, &wr_irq_status);
+		if (!rc && wr_irq_status.error_type) {
+			th_data->is_err = true;
+			th_data->err_code |= wr_irq_status.error_type;
+		}
 	}
 
 	return 0;
@@ -203,9 +224,12 @@ static int __cam_cpp_top_process_irq_bh(
 
 static int __cam_cpp_top_irq_top_half(void *priv, void *data)
 {
+	int need_bh = 0, rc;
 	struct cam_cpp_top_data *cpp_top_data = (struct cam_cpp_top_data *)priv;
 	struct cam_pp_irq_th_data *th_data = (struct cam_pp_irq_th_data *)data;
 	struct cam_cpp_top_hw_info *top_hw_info = cpp_top_data->top_hw_info;
+	struct cam_common_rd_bus_th_payload *rd_th_payload;
+	struct cam_common_wr_bus_th_payload *wr_th_payload;
 	struct cam_hw_soc_info *soc_info = cpp_top_data->soc_info;
 
 	/* Read status */
@@ -222,13 +246,27 @@ static int __cam_cpp_top_irq_top_half(void *priv, void *data)
 	if (th_data->top_status & top_hw_info->common_values->top_err_irq_mask)
 		th_data->is_err = true;
 
+	/* Read write status */
 	if ((th_data->top_status & top_hw_info->common_values->top_we_irq_mask) &&
-		(likely(cpp_top_data->dep_handlers.wr_th)))
-		cpp_top_data->dep_handlers.wr_th(&cpp_top_data->dep_handlers.wr_priv, data);
+		(likely(cpp_top_data->dep_handlers.wr_th))) {
+		rc = cpp_top_data->dep_handlers.wr_th(cpp_top_data->dep_handlers.common_bus_wr,
+			(void **)&wr_th_payload);
+		if (!rc) {
+			th_data->wr_th_payload = wr_th_payload;
+			need_bh = 1;
+		}
+	}
 
+	/* Read fetch status */
 	if ((th_data->top_status & top_hw_info->common_values->top_rd_irq_mask)  &&
-		(likely(cpp_top_data->dep_handlers.rd_th)))
-		cpp_top_data->dep_handlers.rd_th(&cpp_top_data->dep_handlers.rd_priv, data);
+		(likely(cpp_top_data->dep_handlers.rd_th))) {
+		rc = cpp_top_data->dep_handlers.rd_th(cpp_top_data->dep_handlers.common_bus_rd,
+			(void **)&rd_th_payload);
+		if (!rc) {
+			th_data->rd_th_payload = rd_th_payload;
+			need_bh = 1;
+		}
+	}
 
 	if ((th_data->top_status & top_hw_info->common_values->top_cpp_irq_mask) &&
 		(likely(cpp_top_data->dep_handlers.mod_th)))
@@ -238,8 +276,12 @@ static int __cam_cpp_top_irq_top_half(void *priv, void *data)
 	cam_io_w_mb(top_hw_info->common_values->global_clear_mask,
 		soc_info->reg_map[0].mem_base + top_hw_info->common_reg->top_irq_cmd);
 
-	CAM_DBG(CAM_PP, "Top status: 0x%x", th_data->top_status);
-	return 0;
+	CAM_DBG(CAM_PP,
+		"Top status: 0x%x mod_status: 0x%x rd_status: 0x%x wr_status: 0x%x need_bh: %s",
+		th_data->top_status, th_data->cpp_status, th_data->rd_status, th_data->wr_status,
+		CAM_BOOL_TO_YESNO(need_bh));
+
+	return need_bh;
 }
 
 static int __cam_cpp_top_process_cmd(void *priv, uint32_t cmd_type,
@@ -313,18 +355,22 @@ int cam_cpp_top_init(struct cam_hw_soc_info *soc_info,
 	cpp_top->hw_ops.process_cmd = __cam_cpp_top_process_cmd;
 	cpp_top->cam_cpp_top_irq_th = __cam_cpp_top_irq_top_half;
 
+
 	if (likely(dependent_handlers->wr_th)) {
 		cpp_top_data->dep_handlers.wr_th = dependent_handlers->wr_th;
-		cpp_top_data->dep_handlers.wr_priv = dependent_handlers->wr_priv;
+		cpp_top_data->dep_handlers.wr_bh = dependent_handlers->wr_bh;
+		cpp_top_data->dep_handlers.common_bus_wr = dependent_handlers->common_bus_wr;
 	}
 
 	if (likely(dependent_handlers->rd_th))  {
 		cpp_top_data->dep_handlers.rd_th = dependent_handlers->rd_th;
-		cpp_top_data->dep_handlers.rd_priv = dependent_handlers->rd_priv;
+		cpp_top_data->dep_handlers.rd_bh = dependent_handlers->rd_bh;
+		cpp_top_data->dep_handlers.common_bus_rd = dependent_handlers->common_bus_rd;
 	}
 
 	if (likely(dependent_handlers->mod_th)) {
 		cpp_top_data->dep_handlers.mod_th = dependent_handlers->mod_th;
+		cpp_top_data->dep_handlers.mod_bh = dependent_handlers->mod_bh;
 		cpp_top_data->dep_handlers.mod_priv = dependent_handlers->mod_priv;
 	}
 

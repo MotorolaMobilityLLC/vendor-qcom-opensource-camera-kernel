@@ -8,6 +8,8 @@
 
 #include "cam_hw_intf.h"
 #include "cam_cpp_module.h"
+#include "cam_common_rd_bus.h"
+#include "cam_common_wr_bus.h"
 
 #define CAM_CPP_NUM_PERF_CNTR_MAX 1
 #define CAM_CPP_NUM_TOP_DBG_REG_MAX 4
@@ -127,6 +129,8 @@ struct cam_cpp_top_reg_offset_cmn {
  * @top_cpp_irq_mask        : Mask for CIP IRQ
  * @top_we_irq_mask         : Mask for write engine IRQ
  * @top_rd_irq_mask         : Mask for read engine IRQ
+ * @top_idle_irq_mask       : Mask for top idle irq
+ * @global_set_mask         : Global set mask
  * @rst_cmd                 : Reset command value
  * @subscribe_irq_mask      : IRQ subscription mask
  * @global_clear_mask       : Global clear mask
@@ -142,6 +146,8 @@ struct cam_cpp_top_reg_values_cmn {
 	uint32_t top_cpp_irq_mask;
 	uint32_t top_we_irq_mask;
 	uint32_t top_rd_irq_mask;
+	uint32_t top_idle_irq_mask;
+	uint32_t global_set_mask;
 	uint32_t rst_cmd;
 	uint32_t subscribe_irq_mask;
 	uint32_t global_clear_mask;
@@ -167,19 +173,27 @@ struct cam_cpp_top_hw_info {
 /*
  * @brief: Holds dependent irq handlers information for CPP top module
  *
- * @wr_th      : Write th handler
- * @wr_priv    : Write th private data
- * @rd_th      : Read th handler
- * @rd_priv    : Read th private data
- * @mod_th     : Module th handler
- * @@mod_bh    : Module bh handler
- * @mod_priv   : Module th private data
+ * @rd_th          : Read th handler
+ * @rd_bh          : Read bh handler
+ * @common_bus_rd  : Read private data
+ * @wr_th          : Write th handler
+ * @wr_bh          : Write bh handler
+ * @common_bus_wr  : Write private data
+ * @mod_th         : Module th handler
+ * @@mod_bh        : Module bh handler
+ * @mod_priv       : Module private data
  */
 struct cam_cpp_top_dependent_irq_handlers {
-	cam_cpp_irq_bus_th wr_th;
-	void *wr_priv;
-	cam_cpp_irq_bus_th rd_th;
-	void *rd_priv;
+	/* Common bus read handlers */
+	CAM_COMMON_RD_BUS_TOP_HALF rd_th;
+	CAM_COMMON_RD_BUS_BOTTOM_HALF rd_bh;
+	void *common_bus_rd;
+
+	/* Common bus write handlers */
+	CAM_COMMON_WR_BUS_TOP_HALF wr_th;
+	CAM_COMMON_WR_BUS_BOTTOM_HALF wr_bh;
+	void *common_bus_wr;
+
 	cam_cpp_irq_module_handler mod_th;
 	cam_cpp_irq_module_handler mod_bh;
 	void *mod_priv;

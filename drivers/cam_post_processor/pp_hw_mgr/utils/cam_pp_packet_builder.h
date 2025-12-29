@@ -62,7 +62,26 @@ struct cam_pp_hw_io_config {
 /**
  * struct cam_pp_hw_cdm_bl_prep_params
  *
- * Consolidated data struct to prepare cdm packet
+ * @caller_id:          Identifier for the caller (used for logging/debugging)
+ * @stream_type:        Type of stream (e.g., real-time or non-real-time)
+ * @nrt_stripes_for_arb:Number of stripes for arbitration in non-real-time streams
+ * @num_passes:         Total number of processing passes required
+ * @num_stripes:        Pointer to array holding number of stripes per pass
+ * @prepare:            Pointer to structure containing prepare update arguments
+ * @kmd_buf_info:       Pointer to kernel-mode driver buffer info for command packets
+ * @pp_config_meta:     Pointer to post-processing configuration cmd buffers
+ * @wr_io_mask:         Bitmask indicating enabled write IO resources
+ * @rd_io_mask:         Bitmask indicating enabled read IO resources
+ * @wr_io_cfg:          Pointer to write IO configuration details
+ * @rd_io_cfg:          Pointer to read IO configuration details
+ * @iommu_hdl:          Handle for IOMMU mapping for post processor HW
+ * @cdm_iommu_hdl:      Handle for IOMMU mapping specific to post processor cdm HW
+ * @cdm_ops:            Pointer to CDM utility operations for command buffer handling
+ * @setting_chk_mask:   Pointer to mask used for validating settings during preparation
+ * @dev_intf:           Pointer to device interface data for hardware interaction
+ * @bus_rd_ctx_hdl:     Pointer to bus read context handle(s) for resource mapping
+ * @bus_wr_ctx_hdl:     Pointer to bus write context handle(s) for resource mapping
+ * @striping_en:        Boolean flag indicating if striping is enabled for processing.
  */
 struct cam_pp_hw_cdm_bl_prep_params {
 	const char *caller_id;
@@ -82,6 +101,9 @@ struct cam_pp_hw_cdm_bl_prep_params {
 	struct cam_cdm_utils_ops *cdm_ops;
 	uint8_t *setting_chk_mask;
 	struct cam_pp_hw_intf_data *dev_intf;
+	uint32_t *bus_rd_ctx_hdl;
+	uint32_t *bus_wr_ctx_hdl;
+	bool striping_en;
 };
 
 /**

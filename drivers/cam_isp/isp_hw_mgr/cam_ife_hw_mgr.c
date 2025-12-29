@@ -6148,6 +6148,8 @@ static inline void cam_ife_mgr_acquire_get_feature_flag_params_v3(
 	in_port->can_use_lite             = in->feature_mask & CAM_ISP_CAN_USE_LITE_MODE;
 	in_port->aeb_mode                 = in->feature_mask & CAM_ISP_AEB_MODE_EN;
 	in_port->dynamic_hdr_switch_en    = in->feature_mask & CAM_ISP_HDR_MODE_DYNAMIC_SWITCH_EN;
+	in_port->qcfa_bin                 = in->feature_mask & CAM_ISP_IFE_FLAG_QCFA_BIN;
+	in_port->horizontal_bin           = in->feature_mask & CAM_ISP_IFE_FLAG_HORIZONTAL_BIN;
 }
 
 static inline void cam_ife_mgr_acquire_get_feature_flag_params(
@@ -9452,6 +9454,11 @@ static int cam_ife_mgr_release_hw(void *hw_mgr_priv,
 		if (rc)
 			CAM_ERR(CAM_ISP, "Failed to update core info to cpas rc:%d, ctx_idx: %u",
 				rc, ctx->ctx_index);
+	}
+
+	if (!ctx->flags.skip_reg_dump_buf_put) {
+		for (i = 0; i < ctx->num_reg_dump_buf; i++)
+			cam_mem_put_cpu_buf(ctx->reg_dump_buf_desc[i].mem_handle);
 	}
 
 	/* reset base info */

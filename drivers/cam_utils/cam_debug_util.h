@@ -18,6 +18,7 @@ extern unsigned int debug_priority;
 extern unsigned int debug_drv;
 extern unsigned int debug_disable_rt_clk_bw_limit;
 extern unsigned int debug_bypass_drivers;
+extern unsigned int debug_common_dcvs;
 
 #define CAM_IS_NULL_TO_STR(ptr) ((ptr) ? "Non-NULL" : "NULL")
 

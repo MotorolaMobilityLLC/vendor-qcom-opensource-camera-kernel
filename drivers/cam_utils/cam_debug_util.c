@@ -2,6 +2,7 @@
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/io.h>
@@ -31,6 +32,9 @@ module_param(debug_disable_rt_clk_bw_limit, uint, 0644);
 
 uint debug_bypass_drivers;
 module_param(debug_bypass_drivers, uint, 0644);
+
+uint debug_common_dcvs;
+module_param(debug_common_dcvs, uint, 0644);
 
 struct camera_debug_settings cam_debug;
 

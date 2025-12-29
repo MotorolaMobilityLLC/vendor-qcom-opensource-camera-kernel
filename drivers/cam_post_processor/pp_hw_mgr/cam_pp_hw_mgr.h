@@ -78,21 +78,6 @@ struct cam_pp_request_work_data {
 };
 
 /**
- * struct cam_pp_result_work_data
- *
- * @type:   Task Type
- * @data:   Private data
- * @req_id: Request Id
- * @err:    error state propagated
- */
-struct cam_pp_result_work_data {
-	uint32_t type;
-	void *data;
-	int64_t req_id;
-	bool err;
-};
-
-/**
  * struct cam_pp_idle_monitor_work_data
  *
  * @type: Task type
@@ -295,6 +280,8 @@ struct cam_pp_ctx_acquire_data {
  * @bitmap:                  Bitmap to find free request slot
  * @bits:                    Size of bitmap
  * @cdm_handle:              Handle associated with the acquired CDM
+ * @bus_wr_hdl:              Handle associated with the acquired write engine instance
+ * @bus_rd_hdl:              Handle associated with the acquired read engine instance
  * @cdm_ops:                 CDM-specific operations obtained post-acquire
  * @ctx_clk_info:            Clock info for this stream/context
  * @acq_inputs:              Specific acquire parameters
@@ -329,6 +316,8 @@ struct cam_pp_hw_ctx_data {
 	void *bitmap;
 	size_t bits;
 	int32_t cdm_handle;
+	uint32_t *bus_wr_hdl;
+	uint32_t *bus_rd_hdl;
 	struct cam_cdm_utils_ops *cdm_ops;
 	struct cam_pp_ctx_clk_bw_info ctx_clk_bw_info;
 	struct cam_pp_ctx_acquire_data acq_inputs;
@@ -378,7 +367,6 @@ struct cam_pp_hw_device_info {
  * @idle_monitor_worker:  IDLE monitoring
  * @irq_bh_worker:        BH worker
  * @request_work:         Work associated with request worker
- * @result_work:          Work associated with result worker
  * @idle_monitor_work:    Work associated with idle_monitor_work worker
  * @irq_bh_work:          Work associated with irq_bh_work worker
  * @free_bh_payload_list: Free BH payload list
@@ -416,7 +404,6 @@ struct cam_pp_hw_mgr {
 	void *idle_monitor_worker;
 	void *irq_bh_worker;
 	struct cam_pp_request_work_data *request_work;
-	struct cam_pp_result_work_data *result_work;
 	struct cam_pp_idle_monitor_work_data *idle_monitor_work;
 	struct cam_pp_irq_bh_work_data *irq_bh_work;
 
