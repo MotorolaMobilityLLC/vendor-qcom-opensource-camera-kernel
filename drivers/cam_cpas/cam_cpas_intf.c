@@ -1348,7 +1348,7 @@ int cam_cpas_query_num_instances(uint32_t core_type, uint32_t *num_inst)
 		*num_inst = cam_top_lut->core_num_2.bits.OFE_NUM;
 		break;
 	case CORE_TYPE_SQPF:
-		*num_inst = cam_top_lut->core_num_4.bits.SQPF_NUM;
+		*num_inst = cam_top_lut->core_num_4.bits.CPP_NUM;
 		break;
 	case CORE_TYPE_JPEG_ENC:
 		*num_inst = cam_top_lut->core_num_3.bits.JPEG_NUM_ENCODER;
