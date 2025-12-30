@@ -10,8 +10,14 @@
 #include <linux/kernel.h>
 #include "cam_icp_hw_intf.h"
 
-#define CAM_COMMON_DCVS_CALC_BASE_CLK(base_clk, budget) \
-	(do_div((base_clk), (budget)))
+#define CAM_COMMON_DCVS_CALC_REQ_BASE_CLK(base_clk, frame_cycles, budget)   \
+({                                                                          \
+	uint64_t temp_cycles;                                                   \
+	uint32_t temp_budget = (uint32_t)budget;                                \
+	(temp_cycles) = (uint64_t)(frame_cycles) * (uint64_t)NSEC_PER_SEC;      \
+	(do_div((temp_cycles), (temp_budget)));                                 \
+	(base_clk) = (temp_cycles);                                             \
+})                                                                          \
 
 /**
  *  common dcvs supported clk rate calculation algo type
@@ -43,12 +49,12 @@ enum cam_common_dcvs_stream_type {
                                     requests that may trigger scaling.
  * @max_pending_srt_req           : represents a threshold for pending srt
                                     requests that may trigger scaling.
- * @pending_req_scaling_factor    : pending factor to decide the clk bump up
+ * @pending_req_scaling_factor    : pending factor to decide the clk bump up if
+ *                                  CAM_COMMON_DCVS_CLK_SCALING is chosen as policy
  * @clk_div_factor                : based on applied clk percentage to decide the clk bump up
  * @soc_info                      : hw soc info
- * @hw_dev_type                   : hw device type
  * @overclocking_threshold        : over clked threshold value
- * @scaling_type                  : type of aloroithm to caluculate dcvs clk
+ * @scaling_type                  : type of algorithm to calculate dcvs clk
  *
  */
 struct cam_common_dcvs_init_info {
@@ -87,7 +93,9 @@ struct cam_common_dcvs_clk_info {
  *
  * @stream_id                         : print the ctxt name
  * @req_id                            : req_id information of each clk update request
- * @curr_ctxt_pending_req_count             : number of pending request of current ctxt
+ * @current_running_clk               : Current running clk for the given device
+ * @requested_base_clk                : Base clk for this request
+ * @curr_ctxt_pending_req_count       : number of pending request of current ctxt
  * @all_ctxts_pending_req_count       : number of all pending request from all ctxt
  * @stream_type                       : stream type(RT/NRT/SRT)
  * @accumulated_base_clk              : adding up all base clock for all context
@@ -104,6 +112,8 @@ struct cam_common_dcvs_clk_info {
 struct cam_common_dcvs_input_param {
 	const char *stream_id;
 	uint64_t req_id;
+	uint32_t current_running_clk;
+	uint32_t requested_base_clk;
 	int curr_ctxt_pending_req_count;
 	int all_ctxts_pending_req_count;
 	uint32_t stream_type;
@@ -157,14 +167,12 @@ int cam_common_dcvs_deregister_device(
  *
  * @dcvs_hdl        : device handle to get the retrieve correct information
  * @input_param     : required input parameter to dcvs framework
- * @device_clk_info : device clk information
  *
  * @return rc
  */
 int cam_common_dcvs_check_update_clk_rate(
 	int dcvs_hdl,
-	struct cam_common_dcvs_input_param *input_param,
-	struct cam_common_dcvs_clk_info *device_clk_info);
+	struct cam_common_dcvs_input_param *input_param);
 
 /**
  * @brief       : API to reset the device info structure

@@ -65,6 +65,7 @@
 
 #include "cam_pp_subdev.h"
 #include "cam_cpp_dev.h"
+#include "cam_common_dcvs_api.h"
 #include "camera_main.h"
 
 #ifndef CAMERA_COMPILE_BY
@@ -323,6 +324,10 @@ static int camera_init(void)
 
 	cam_debugfs_init();
 
+#ifdef CONFIG_SPECTRA_PP
+	cam_common_dcvs_init();
+#endif
+
 	rc = cam_soc_util_create_debugfs();
 	if (rc)
 		CAM_ERR(CAM_UTIL, "Failed to create soc_util debugfs directory");
@@ -355,6 +360,11 @@ end_init:
 static void camera_exit(void)
 {
 	__camera_exit(ARRAY_SIZE(submodule_table), 0);
+
+#ifdef CONFIG_SPECTRA_PP
+	cam_common_dcvs_deinit();
+#endif
+
 	cam_debugfs_deinit();
 
 	CAM_INFO(CAM_UTIL, "Spectra camera driver exited!");

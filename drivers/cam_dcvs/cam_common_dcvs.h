@@ -12,7 +12,7 @@
 #include "cam_common_dcvs_api.h"
 #include "cam_soc_util.h"
 
-#define CAM_COMMON_DCVS_NUM_DEVICES      8
+#define CAM_COMMON_DCVS_NUM_DEVICES      4
 #define CAM_COMMON_DCVS_HDL_IDX_SIZE     8
 
 #define CAM_COMMON_DCVS_HDL_IDX_MASK      ((1 << CAM_COMMON_DCVS_HDL_IDX_SIZE) - 1)
