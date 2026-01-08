@@ -1538,7 +1538,7 @@ static int __cam_pp_hw_mgr_req_clk_update(
 	input_param.current_running_clk = ctx_data->device_info->dev_clk_bw_info->running_clk;
 
 	CAM_DBG(CAM_PP,
-		"%s: Req: %lld frame_cycles: %llu [curr_fc: %llu] budget: %u accum_base_clk: %u required_base_clk: %u pending_req_cnt: %u rt: %s",
+		"%s: Req: %lld frame_cycles: %u [curr_fc: %u] budget: %u accum_base_clk: %u required_base_clk: %u pending_req_cnt: %u rt: %s",
 		ctx_data->ctx_id_string, pp_req->request_id, input_param.frame_cycle_duration,
 		input_param.current_frame_cycle, input_param.clock_budget,
 		input_param.accumulated_base_clk, required_base_clk,

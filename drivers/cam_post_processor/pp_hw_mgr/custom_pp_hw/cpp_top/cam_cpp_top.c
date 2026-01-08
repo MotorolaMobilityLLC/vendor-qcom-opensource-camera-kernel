@@ -247,8 +247,7 @@ static int __cam_cpp_top_irq_top_half(void *priv, void *data)
 		th_data->is_err = true;
 
 	/* Read write status */
-	if ((th_data->top_status & top_hw_info->common_values->top_we_irq_mask) &&
-		(likely(cpp_top_data->dep_handlers.wr_th))) {
+	if (likely(cpp_top_data->dep_handlers.wr_th)) {
 		rc = cpp_top_data->dep_handlers.wr_th(cpp_top_data->dep_handlers.common_bus_wr,
 			(void **)&wr_th_payload);
 		if (!rc) {
@@ -258,8 +257,7 @@ static int __cam_cpp_top_irq_top_half(void *priv, void *data)
 	}
 
 	/* Read fetch status */
-	if ((th_data->top_status & top_hw_info->common_values->top_rd_irq_mask)  &&
-		(likely(cpp_top_data->dep_handlers.rd_th))) {
+	if (likely(cpp_top_data->dep_handlers.rd_th)) {
 		rc = cpp_top_data->dep_handlers.rd_th(cpp_top_data->dep_handlers.common_bus_rd,
 			(void **)&rd_th_payload);
 		if (!rc) {
@@ -268,8 +266,7 @@ static int __cam_cpp_top_irq_top_half(void *priv, void *data)
 		}
 	}
 
-	if ((th_data->top_status & top_hw_info->common_values->top_cpp_irq_mask) &&
-		(likely(cpp_top_data->dep_handlers.mod_th)))
+	if (likely(cpp_top_data->dep_handlers.mod_th))
 		cpp_top_data->dep_handlers.mod_th(cpp_top_data->dep_handlers.mod_priv, data);
 
 	/* Issue global clear */
@@ -277,9 +274,8 @@ static int __cam_cpp_top_irq_top_half(void *priv, void *data)
 		soc_info->reg_map[0].mem_base + top_hw_info->common_reg->top_irq_cmd);
 
 	CAM_DBG(CAM_PP,
-		"Top status: 0x%x mod_status: 0x%x rd_status: 0x%x wr_status: 0x%x need_bh: %s",
-		th_data->top_status, th_data->cpp_status, th_data->rd_status, th_data->wr_status,
-		CAM_BOOL_TO_YESNO(need_bh));
+		"Top status: 0x%x mod_status: 0x%x need_bh: %s",
+		th_data->top_status, th_data->cpp_status, CAM_BOOL_TO_YESNO(need_bh));
 
 	return need_bh;
 }
