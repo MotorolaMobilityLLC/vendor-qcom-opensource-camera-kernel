@@ -4035,6 +4035,7 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 	uint32_t frame_inc = 0, val;
 	uint32_t iova_addr, iova_offset, image_buf_offset = 0, stride, slice_h;
 	dma_addr_t iova;
+	bool ubwc_enabled = false;
 
 	update_buf = (struct cam_isp_hw_get_cmd_update *) cmd_args;
 	bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
@@ -4096,6 +4097,15 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 			cfg = &wm_data->mc_data[hw_cntxt_id].cfg;
 		else
 			cfg = &wm_data->cfg;
+
+		if (wm_data->hw_regs->ubwc_regs && (bus_priv->bus_hw_info->ubwc_clients_mask &
+			BIT_ULL(wm_data->index))) {
+			if (((wm_data->out_rsrc_data->mc_based ||
+				wm_data->out_rsrc_data->cntxt_cfg_except) &&
+				wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data.ubwc_mode_cfg) ||
+				wm_data->ubwc_cfg_data.ubwc_mode_cfg)
+				ubwc_enabled = true;
+		}
 
 		/* Disable frame header in case it was previously enabled */
 		if ((cfg->en_cfg) & (1 << wm_data->common_data->common_reg->frmheader_en_shift))
@@ -4218,10 +4228,7 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 			}
 
 			/* UBWC meta address */
-			if (((wm_data->out_rsrc_data->mc_based ||
-				wm_data->out_rsrc_data->cntxt_cfg_except) &&
-				wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data.ubwc_mode_cfg) ||
-				wm_data->ubwc_cfg_data.ubwc_mode_cfg) {
+			if (ubwc_enabled) {
 				cam_vfe_bus_ver3_update_ubwc_meta_addr(
 					reg_val_pair, &j,
 					wm_data,
@@ -4233,8 +4240,7 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 		}
 
 		frame_inc = stride * slice_h;
-		if (wm_data->hw_regs->ubwc_regs && (bus_priv->bus_hw_info->ubwc_clients_mask &
-			BIT_ULL(wm_data->index))) {
+		if (ubwc_enabled) {
 			frame_inc = ALIGNUP(stride * slice_h, 4096);
 
 			if (!update_buf->use_scratch_cfg) {
@@ -4256,8 +4262,7 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 				reg_val_pair[j-1]);
 		}
 
-		if ((wm_data->hw_regs->ubwc_regs && (bus_priv->bus_hw_info->ubwc_clients_mask &
-			BIT_ULL(wm_data->index))) && (!update_buf->use_scratch_cfg))
+		if (ubwc_enabled && (!update_buf->use_scratch_cfg))
 			image_buf_offset = io_cfg->planes[i].meta_size;
 		else if ((wm_data->wm_mode == CAM_VFE_WM_FRAME_BASED_MODE) ||
 			(wm_data->wm_mode == CAM_VFE_WM_INDEX_BASED_MODE))
