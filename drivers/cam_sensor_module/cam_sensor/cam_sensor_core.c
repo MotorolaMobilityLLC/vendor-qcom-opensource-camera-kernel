@@ -1014,15 +1014,15 @@ int32_t cam_sensor_update_slave_info(void *probe_info,
 
 int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 	struct cam_sensor_ctrl_t *s_ctrl,
-	int32_t cmd_buf_num, uint32_t cmd,
+	int32_t probe_cmd_type, uint32_t cmd,
 	uint32_t cmd_buf_length, size_t remain_len,
 	uint32_t probe_ver, struct cam_cmd_buf_desc *cmd_desc)
 {
 	int32_t rc = 0;
 	size_t required_size = 0;
 
-	switch (cmd_buf_num) {
-	case 0: {
+	switch (probe_cmd_type) {
+	case CAM_PROBE_SENSOR_I2C_CMD: {
 		struct cam_cmd_i2c_info *i2c_info = NULL;
 		void *probe_info;
 
@@ -1053,7 +1053,7 @@ int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 		}
 	}
 		break;
-	case 1: {
+	case CAM_PROBE_SENSOR_POWER_SEQUENCE_CMD: {
 		rc = cam_sensor_update_power_settings(cmd_buf,
 			cmd_buf_length, &s_ctrl->sensordata->power_info,
 			remain_len);
@@ -1065,7 +1065,7 @@ int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 	}
 		break;
 
-	case 2: {
+	case CAM_PROBE_SENSOR_REG_BANK_UNLOCK_CMD: {
 		struct i2c_settings_array *i2c_reg_settings = NULL;
 		struct i2c_data_settings *i2c_data = NULL;
 		struct cam_buf_io_cfg *io_cfg = NULL;
@@ -1083,7 +1083,7 @@ int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 		}
 	}
 		break;
-	case 3: {
+	case CAM_PROBE_SENSOR_REG_BANK_LOCK_CMD: {
 		struct i2c_settings_array *i2c_reg_settings = NULL;
 		struct i2c_data_settings *i2c_data = NULL;
 		struct cam_buf_io_cfg *io_cfg = NULL;
@@ -1103,7 +1103,8 @@ int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 		break;
 
 	default:
-		CAM_ERR(CAM_SENSOR, "Invalid command buffer");
+		CAM_ERR(CAM_SENSOR, "Invalid probe cmd type: %u", probe_cmd_type);
+		rc = -EINVAL;
 		break;
 	}
 	return rc;
@@ -1123,6 +1124,7 @@ int32_t cam_handle_mem_ptr(uint64_t handle, uint32_t cmd,
 	uintptr_t packet = 0;
 	size_t    remain_len = 0;
 	uint32_t  probe_ver = 0;
+	uint32_t  meta_or_index;
 
 	rc = cam_mem_get_cpu_buf(handle,
 		&packet, &len);
@@ -1195,8 +1197,26 @@ int32_t cam_handle_mem_ptr(uint64_t handle, uint32_t cmd,
 		cmd_buf += cmd_desc[i].offset/4;
 		ptr = (void *) cmd_buf;
 
+		/*
+		 * Use meta_data if it's within valid range.
+		 * If it's 0, only accept it if i == 0 (likely intentional).
+		 * Otherwise, fall back to i for backward compatibility.
+		 */
+		if (cmd_desc[i].meta_data < CAM_PROBE_SENSOR_MAX_VALID_CMD &&
+			(cmd_desc[i].meta_data != 0 || i == 0)) {
+			meta_or_index = cmd_desc[i].meta_data;
+			CAM_DBG(CAM_SENSOR, "Using meta_data (%u) for cmd_desc[%d]",
+				meta_or_index,
+				i);
+		} else {
+			meta_or_index = i;
+			CAM_DBG(CAM_SENSOR, "meta_data (%u) invalid or default, using index (%d)",
+				cmd_desc[i].meta_data,
+				i);
+		}
 		rc = cam_handle_cmd_buffers_for_probe(ptr, s_ctrl,
-			i, cmd, cmd_desc[i].length, remain_len, probe_ver, &cmd_desc[i]);
+			meta_or_index, cmd, cmd_desc[i].length,
+			remain_len, probe_ver, &cmd_desc[i]);
 
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR,
