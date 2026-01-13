@@ -40,6 +40,23 @@
 #define CAM_CAMNOC_HW_COMBINED_MASK 0x4
 #define CAM_CAMNOC_HW_TYPE_SHIFT    28
 
+/* ICP HW bit positions */
+#define CAM_CPAS_IPE0_BIT           0x1000
+#define CAM_CPAS_IPE1_BIT           0x2000
+#define CAM_CPAS_BPS_BIT            0x400
+#define CAM_CPAS_ICP_BIT            0x1
+#define CAM_CPAS_ICP1_BIT           0x4
+#define CAM_CPAS_OFE_BIT            0x10
+
+/* Used for targets >= 480 and its variants */
+#define CAM_CPAS_TITAN_IPE0_CAP_BIT 0x800
+
+/* Used for mimas based target  */
+#define CAM_CPAS_MIMAS_ICP_CAP_BIT 0x4
+#define CAM_CPAS_MIMAS_BPS_CAP_BIT 0x8000
+#define CAM_CPAS_MIMAS_IPE_CAP_BIT 0x10000
+
+#define CAM_CPAS_CAP_BIT_INVALID   0xFFFFFFFF
 /**
  *  Secure camera QoS update id - Enum for identify QOS settings update type
  */
@@ -922,6 +939,24 @@ int cam_cpas_get_hw_info(
 	struct cam_cpas_domain_id_caps *domain_id_info);
 
 /**
+ * struct cam_cpas_caps_map - Holds CPAS capability bits for ICP, IPE, BPS, OFE
+ *
+ * @icp0_bit: ICP0 capability bit
+ * @icp1_bit: ICP1 capability bit
+ * @ipe_bit:  IPE capability bit
+ * @bps_bit:  BPS capability bit
+ * @ofe_bit:  OFE capability bit
+ *
+ */
+struct cam_cpas_caps_map {
+	uint32_t icp0_bit;
+	uint32_t icp1_bit;
+	uint32_t ipe_bit;
+	uint32_t bps_bit;
+	uint32_t ofe_bit;
+};
+
+/**
  * cam_cpas_get_cpas_hw_version()
  *
  * @brief: API to get camera cpas hw version
@@ -1271,5 +1306,15 @@ int cam_cpas_query_num_instances(uint32_t core_type, uint32_t *num_inst);
 int cam_cpas_query_all_port_info(uint32_t core_type, uint32_t niu_type,
 	uint32_t num_msf_ports, uint32_t num_instances,
 	struct cam_cpas_msf_port_info *msf_port_info);
+
+/**
+ * @brief : API to retrieve ICP capability bits based on CPAS version.
+ *
+ * @caps_map :  Pointer to a structure populated with capability
+ *              bits for various hardware components supported by CPAS
+ *
+ * @return 0 on success
+ */
+int cam_cpas_get_icp_caps_map(struct cam_cpas_caps_map *caps_map);
 
 #endif /* _CAM_CPAS_API_H_ */

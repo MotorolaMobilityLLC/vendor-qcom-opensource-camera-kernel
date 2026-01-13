@@ -65,7 +65,7 @@ static int cam_icp_vm_send_msg(struct cam_icp_hw_mgr *hw_mgr, uint32_t dest_vm,
 
 static struct cam_icp_hw_mgr *g_icp_hw_mgr[CAM_ICP_SUBDEV_MAX];
 
-uint32_t icp_cpas_mask[CAM_ICP_SUBDEV_MAX] = {CPAS_ICP_BIT, CPAS_ICP1_BIT};
+uint32_t icp_cpas_mask[CAM_ICP_SUBDEV_MAX] = {CAM_CPAS_ICP_BIT, CAM_CPAS_ICP1_BIT};
 
 static void cam_icp_mgr_process_dbg_buf(struct cam_icp_hw_mgr *hw_mgr);
 static int cam_icp_mgr_restart_icp(struct cam_icp_hw_mgr *hw_mgr);
@@ -9614,7 +9614,14 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 	struct cam_hw_intf **alloc_devices = NULL;
 	int rc, i;
 	enum cam_icp_hw_type icp_hw_type;
-	uint32_t num = 0, num_cpas_mask = 0, cpas_hw_mask[MAX_HW_CAPS_MASK] = {0};
+	uint32_t num = 0, num_cpas_mask = 0, cpas_hw_mask[CAM_MAX_HW_CAPS_MASK] = {0};
+	struct cam_cpas_caps_map caps_map = {0};
+
+	rc = cam_cpas_get_icp_caps_map(&caps_map);
+	if (rc) {
+		CAM_ERR(CAM_ICP, "Failed to get ICP caps map");
+		return rc;
+	}
 
 	rc = cam_icp_alloc_processor_devs(np, &icp_hw_type, &alloc_devices, hw_dev_cnt);
 	if (rc) {
@@ -9643,7 +9650,8 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 	devices[icp_hw_type] = alloc_devices;
 	hw_mgr->hw_cap_mask |= BIT(icp_hw_type);
 	num_cpas_mask = max(num_cpas_mask, (uint32_t)(ICP_CAPS_MASK_IDX + 1));
-	cpas_hw_mask[ICP_CAPS_MASK_IDX] |= icp_cpas_mask[hw_mgr->hw_mgr_id];
+	cpas_hw_mask[ICP_CAPS_MASK_IDX] |= (hw_mgr->hw_mgr_id == 0) ?
+		caps_map.icp0_bit : caps_map.icp1_bit;
 
 	rc = of_property_read_u32(np, "num-ipe", &num);
 	if (!rc) {
@@ -9658,7 +9666,7 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 		devices[CAM_ICP_DEV_IPE] = alloc_devices;
 		hw_mgr->hw_cap_mask |= BIT(CAM_ICP_DEV_IPE);
 		num_cpas_mask = max(num_cpas_mask, (uint32_t)(IPE_CAPS_MASK_IDX + 1));
-		cpas_hw_mask[IPE_CAPS_MASK_IDX] |= CPAS_TITAN_IPE0_CAP_BIT;
+		cpas_hw_mask[IPE_CAPS_MASK_IDX] |= caps_map.ipe_bit;
 	}
 
 	rc = of_property_read_u32(np, "num-bps", &num);
@@ -9674,7 +9682,7 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 		devices[CAM_ICP_DEV_BPS] = alloc_devices;
 		hw_mgr->hw_cap_mask |= BIT(CAM_ICP_DEV_BPS);
 		num_cpas_mask = max(num_cpas_mask, (uint32_t)(BPS_CAPS_MASK_IDX + 1));
-		cpas_hw_mask[BPS_CAPS_MASK_IDX] |= CPAS_BPS_BIT;
+		cpas_hw_mask[BPS_CAPS_MASK_IDX] |= caps_map.bps_bit;
 	}
 
 	rc = of_property_read_u32(np, "num-ofe", &num);
@@ -9690,7 +9698,7 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 		devices[CAM_ICP_DEV_OFE] = alloc_devices;
 		hw_mgr->hw_cap_mask |= BIT(CAM_ICP_DEV_OFE);
 		num_cpas_mask = max(num_cpas_mask, (uint32_t)(OFE_CAPS_MASK_IDX + 1));
-		cpas_hw_mask[OFE_CAPS_MASK_IDX] |= CPAS_OFE_BIT;
+		cpas_hw_mask[OFE_CAPS_MASK_IDX] |= caps_map.ofe_bit;
 	}
 
 	rc = cam_icp_mgr_verify_hw_caps(hw_mgr, cpas_hw_mask, num_cpas_mask);

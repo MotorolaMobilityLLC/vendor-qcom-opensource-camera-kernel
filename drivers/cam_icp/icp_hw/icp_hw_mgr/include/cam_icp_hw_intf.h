@@ -34,7 +34,7 @@
 #define OFE_CAPS_MASK_IDX 1
 
 /* max caps mask is max value of all device caps mask index added by 1 */
-#define MAX_HW_CAPS_MASK 2
+#define CAM_MAX_HW_CAPS_MASK 2
 
 /*
  * icp inter vm commnication timeout must be higher,
