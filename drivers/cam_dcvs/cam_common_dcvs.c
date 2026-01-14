@@ -133,6 +133,16 @@ int cam_common_dcvs_register_device(
 	struct cam_common_dcvs_clk_info  *dcvs_clk_info;
 	int32_t idx;
 
+	if (!dcvs_init_info) {
+		CAM_ERR(CAM_PERF, "Invalid args %p", dcvs_init_info);
+		return -EINVAL;
+	}
+
+	if (!dcvs_init_info->soc_info) {
+		CAM_ERR(CAM_PERF, "Invalid args %p", dcvs_init_info->soc_info);
+		return -EINVAL;
+	}
+
 	idx = cam_common_dcvs_get_free_idx();
 	if (idx <= 0) {
 		CAM_ERR(CAM_PERF, "no free idx available");
@@ -164,11 +174,11 @@ int cam_common_dcvs_register_device(
 	dcvs_info->scaling_policy_type = dcvs_init_info->scaling_policy_type;
 
 	CAM_DBG(CAM_PERF,
-		"nrt_ctxt_threshold:%u pendig_req_factor:%u rt_ctxt_threshold:%u srt_ctxt_threshold:%uclk_div_factor:%u over_clk_threshold:%u scaling_type:%d",
+		"nrt_ctxt_threshold:%u pendig_req_factor:%u rt_ctxt_threshold:%u srt_ctxt_threshold:%uclk_div_factor:%u over_clk_threshold:%u scaling_type:%d curr_clk_freq: %u",
 		dcvs_info->max_pending_nrt_req, dcvs_info->pending_req_scaling_factor,
 		dcvs_info->max_pending_rt_req, dcvs_info->max_pending_srt_req,
 		dcvs_info->clk_div_factor, dcvs_info->overclocking_threshold,
-		dcvs_info->scaling_policy_type);
+		dcvs_info->scaling_policy_type, dcvs_clk_info->curr_clk_freq);
 
 	mutex_lock(&d_tbl.client_info[idx].client_lock);
 	d_tbl.client_info[idx].dcvs_init_info = dcvs_info;
@@ -545,12 +555,11 @@ static inline int32_t cam_common_dcvs_get_index(
 
 int cam_common_dcvs_check_update_clk_rate(
 	int32_t dev_hdl,
-	struct cam_common_dcvs_input_param *input_param,
-	struct cam_common_dcvs_clk_info *device_clk_info)
+	struct cam_common_dcvs_input_param *input_param)
 {
 	int32_t idx;
 	struct cam_common_dcvs_clk_info *dcvs_clk_info;
-	struct cam_common_dcvs_init_info *dcvs_int_info;
+	struct cam_common_dcvs_init_info *dcvs_init_info;
 	int rc = 0, curr_ctxt_threshold;
 	bool is_clk_updated = false;
 	char log_buf[CAM_COMMON_DCVS_LOG_BUF_LEN] = {0};
@@ -565,26 +574,23 @@ int cam_common_dcvs_check_update_clk_rate(
 
 	mutex_lock(&d_tbl.client_info[idx].client_lock);
 	dcvs_clk_info = d_tbl.client_info[idx].dcvs_clk_info;
-	dcvs_int_info = d_tbl.client_info[idx].dcvs_init_info;
-
-	CAM_DBG(CAM_PERF, "dcvs_clk_info 0x%x", dcvs_clk_info);
-
-	dcvs_clk_info->base_clk_freq = device_clk_info->base_clk_freq;
-	dcvs_clk_info->curr_clk_freq = device_clk_info->curr_clk_freq;
+	dcvs_init_info = d_tbl.client_info[idx].dcvs_init_info;
+	dcvs_clk_info->base_clk_freq = input_param->requested_base_clk;
 	dcvs_clk_info->accumulated_base_clock = input_param->accumulated_base_clk;
+	dcvs_clk_info->curr_clk_freq = input_param->current_running_clk;
 
 	CAM_DBG(CAM_PERF,
-		"idx = %d pending_req_curr_ctxt:%u curr_clk received:%u base_clk:%u total_base_clk:%u scaling_type:%d",
-		idx, input_param->curr_ctxt_pending_req_count,
-		dcvs_clk_info->curr_clk_freq, device_clk_info->base_clk_freq,
+		"device_idx:%d stream:%s pending_req_curr_ctxt:%u curr_clk received:%u base_clk:%u total_base_clk:%u scaling_type:%d",
+		idx, input_param->stream_id, input_param->curr_ctxt_pending_req_count,
+		dcvs_clk_info->curr_clk_freq, dcvs_clk_info->base_clk_freq,
 		input_param->accumulated_base_clk,
-		dcvs_int_info->scaling_policy_type);
+		dcvs_init_info->scaling_policy_type);
 
-	switch (dcvs_int_info->scaling_policy_type) {
+	switch (dcvs_init_info->scaling_policy_type) {
 	case CAM_COMMON_DCVS_CLK_SCALING: {
 		if (input_param->total_curr_req_clk >
 			(CAM_COMMON_DCVS_COMPUTE_FACTOR(
-			dcvs_int_info->clk_div_factor,
+			dcvs_init_info->clk_div_factor,
 			input_param->applied_clock))) {
 			dcvs_clk_info->is_active = true;
 			CAM_DBG(CAM_PERF, "busy idx:%d", idx);
@@ -655,7 +661,6 @@ int cam_common_dcvs_reset_device_info(int dev_hdl)
 {
 	int32_t idx;
 	struct cam_common_dcvs_clk_info *dcvs_clk_info;
-	struct cam_common_dcvs_init_info *dcvs_init_info;
 
 	mutex_lock(&d_tbl.idx_lock);
 	idx = cam_common_dcvs_get_index(dev_hdl);
@@ -663,17 +668,11 @@ int cam_common_dcvs_reset_device_info(int dev_hdl)
 		mutex_unlock(&d_tbl.idx_lock);
 		return -EINVAL;
 	}
-
 	mutex_unlock(&d_tbl.idx_lock);
 
 	mutex_lock(&d_tbl.client_info[idx].client_lock);
 	dcvs_clk_info = d_tbl.client_info[idx].dcvs_clk_info;
-	memset(dcvs_clk_info, 0,
-		sizeof(struct cam_common_dcvs_clk_info));
-
-	dcvs_init_info = d_tbl.client_info[idx].dcvs_init_info;
-	memset(dcvs_init_info, 0,
-		sizeof(struct cam_common_dcvs_init_info));
+	memset(dcvs_clk_info, 0, sizeof(struct cam_common_dcvs_clk_info));
 	mutex_unlock(&d_tbl.client_info[idx].client_lock);
 
 	return 0;

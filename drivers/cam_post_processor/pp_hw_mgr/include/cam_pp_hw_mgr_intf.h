@@ -64,6 +64,30 @@ enum cam_pp_hw_error_type {
 };
 
 /**
+ * struct cam_pp_suddev_dcvs_params : dcvs init information
+ * @brief                           : PP subdev specific parameters
+ *
+ * @max_pending_rt_req            : represents a threshold for pending rt
+ *                                  requests that may trigger scaling.
+ * @max_pending_nrt_req           : represents a threshold for pending nrt
+ *                                  requests that may trigger scaling.
+ * @max_pending_srt_req           : represents a threshold for pending srt
+ *                                  requests that may trigger scaling.
+ * @pending_req_scaling_factor    : pending factor to decide the clk bump up
+ * @overclocking_threshold        : over clked threshold value
+ * @scaling_type                  : DCVS algo type
+ *
+ */
+struct cam_pp_suddev_dcvs_params {
+	uint32_t max_pending_rt_req;
+	uint32_t max_pending_nrt_req;
+	uint32_t max_pending_srt_req;
+	uint32_t pending_req_scaling_factor;
+	uint32_t overclocking_threshold;
+	uint32_t scaling_type;
+};
+
+/**
  * struct cam_pp_subdev_cfg - Camera PP subdevice driver config
  *
  * @name:                    PP subdev name
@@ -71,6 +95,7 @@ enum cam_pp_hw_error_type {
  * @max_requests_per_stream: Maximum requests per context
  * @max_passes_supported:    Maximum number of passes supported by this HW driver
  * @subdev_type:             Determines the subdev type
+ * @dcvs_params:             DCVS initialization parameters for this HW driver
  * @striping_en:             Determines if striping is enabled for this HW driver
  */
 struct cam_pp_subdev_cfg {
@@ -79,6 +104,7 @@ struct cam_pp_subdev_cfg {
 	int64_t max_requests_per_stream;
 	uint32_t max_passes_supported;
 	enum cam_pp_subdev_type type;
+	struct cam_pp_suddev_dcvs_params dcvs_params;
 	bool striping_en;
 };
 

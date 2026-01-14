@@ -36,7 +36,6 @@
  * Only two vote types are expected: DATA_ALL (write) and DATA_ALL (read)
  */
 #define CAM_PP_MAX_PER_PATH_VOTES  2
-#define CAM_PP_OVERCLK_THRESHOLD   5
 
 #define CAM_PP_IO_CFG_PORT_ID_MASK   0xFFFFFFF
 #define CAM_PP_IO_CFG_PASS_IDX_SHIFT 28
@@ -92,13 +91,11 @@ struct cam_pp_idle_monitor_work_data {
  * struct cam_pp_dev_clk_bw_info
  *
  * @hw_type:                 Post process default, or other
- * @base_clk:                Base clock to process request
- * @curr_clk:                Current clock of hadrware
- * @prev_clk:                Previous clock of hardware
+ * @accum_base_clk:          Accumulated base clock required
+ * @running_clk:             Current running clock of hadrware
+ * @prev_clk:                Previous running clock of hardware
  * @threshold:               Threshold for overclk count
  * @over_clked:              Set if over clocked
- * @uncompressed_bw:         Current bandwidth voting
- * @compressed_bw:           Current compressed bandwidth voting
  * @num_paths:               Number of AXI vote paths
  * @axi_path:                Current per path bw vote info
  * @watch_dog:               watchdog timer handle
@@ -107,13 +104,9 @@ struct cam_pp_idle_monitor_work_data {
  */
 struct cam_pp_dev_clk_bw_info {
 	enum cam_pp_hw_type hw_type;
-	uint32_t base_clk;
-	uint32_t curr_clk;
-	uint32_t prev_clk;
-	uint32_t threshold;
-	uint32_t over_clked;
-	uint64_t uncompressed_bw;
-	uint64_t compressed_bw;
+	uint32_t accum_base_clk;
+	uint32_t running_clk;
+	uint32_t prev_running_clk;
 	uint32_t num_paths;
 	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_PP_MAX_PER_PATH_VOTES];
 	struct cam_req_mgr_timer *watch_dog;
@@ -124,24 +117,18 @@ struct cam_pp_dev_clk_bw_info {
 /**
  * struct cam_pp_ctx_clk_bw_info
  *
- * @curr_fc:         Context latest request frame cycles
- * @rt_flag:         Flag to indicate real time request
- * @base_clk:        Base clock to process the request
- * @uncompressed_bw: Current bandwidth voting
- * @compressed_bw:   Current compressed bandwidth voting
- * @num_paths:       Number of valid AXI paths
- * @clk_rate:        Clk rates for different levels
- * @axi_path:        ctx based per path bw vote
- * @bw_included:     Whether bw of this context is included in overall voting
+ * @ctx_base_clk:      Base clock contribution from this stream
+ * @ctx_curr_fc:       Frame cycle contribution from this stream
+ * @max_dev_clk_rate:  Max clk rate for the device associated with this stream
+ * @num_paths:         Number of valid AXI paths
+ * @axi_path:          ctx based per path bw vote
+ * @bw_included:       Whether bw of this context is included in overall voting
  */
 struct cam_pp_ctx_clk_bw_info {
-	uint32_t curr_fc;
-	uint32_t rt_flag;
-	uint32_t base_clk;
-	uint64_t uncompressed_bw;
-	uint64_t compressed_bw;
+	uint32_t ctx_base_clk;
+	uint32_t ctx_curr_fc;
+	uint64_t max_dev_clk_rate;
 	uint32_t num_paths;
-	uint32_t clk_rate[CAM_MAX_VOTE];
 	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_PP_MAX_PER_PATH_VOTES];
 	bool bw_included;
 };
@@ -331,6 +318,7 @@ struct cam_pp_hw_ctx_data {
  *
  * @num_devices:          Number of instances of this specific device type
  * @active_dev_ctx_count: Number of streams actively using this devices
+ * @dcvs_dev_hdl:         Device handle for common DCVS util
  * @hw_dev_type:          Type of device
  * @caps:                 HW Capability of this device
  * @dev_intf:             Interface to device hardware layer
@@ -340,6 +328,7 @@ struct cam_pp_hw_ctx_data {
 struct cam_pp_hw_device_info {
 	uint32_t num_devices;
 	uint32_t active_ctx_dev_count;
+	int32_t dcvs_dev_hdl;
 	enum cam_pp_hw_type hw_dev_type;
 	struct cam_pp_hw_capability caps;
 	struct cam_pp_hw_intf_data **dev_intf;

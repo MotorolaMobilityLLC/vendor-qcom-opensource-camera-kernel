@@ -28,6 +28,7 @@
 #include "cam_context_utils.h"
 #include "cam_mem_mgr_api.h"
 #include "cam_req_mgr_dev.h"
+#include "cam_common_dcvs_api.h"
 
 static void __cam_pp_subdev_iommu_fault_handler(
 	struct cam_smmu_pf_info *pf_smmu_info)
@@ -301,6 +302,13 @@ static const struct cam_pp_subdev_cfg cpp_subdev_cfg = {
 	.max_passes_supported = 2,
 	.striping_en = false,
 	.type = CAM_CPP_SUBDEV_TYPE,
+	.dcvs_params = {
+		.max_pending_rt_req = 1,
+		.max_pending_nrt_req = 1,
+		.max_pending_srt_req = 1,
+		.overclocking_threshold = 5,
+		.scaling_type = CAM_COMMON_DCVS_REMAINING_REQ_NUM,
+	},
 };
 
 static const struct of_device_id cam_pp_subdev_dt_match[] = {

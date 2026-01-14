@@ -344,13 +344,13 @@ enum cam_cpas_sbm_err_faultin_index {
 	.err_enable = {                                                 \
 		.access_type = CAM_REG_TYPE_READ_WRITE,                 \
 		.enable = true,                                         \
-		.offset = CAM_CPAS_REG_V1_SBM_FLAGOUTSET0_LOW,          \
+		.offset = CAM_CPAS_REG_V1_SBM_FAULT_IN_EN0_LOW,          \
 		.value = 0x1,                                           \
 	},                                                              \
 	.err_status = {                                                 \
 		.access_type = CAM_REG_TYPE_READ,                       \
 		.enable = true,                                         \
-		.offset = CAM_CPAS_REG_V1_SBM_FLAGOUTSTATUS0_LOW,       \
+		.offset = CAM_CPAS_REG_V1_SBM_FAULT_IN_STATUS0_LOW,       \
 	},                                                              \
 	.err_clear = {                                                  \
 		.enable = false, /* CAM_NOC_RT_SBM_FLAGOUTCLR0_LOW */   \
@@ -364,13 +364,13 @@ enum cam_cpas_sbm_err_faultin_index {
 	.err_enable = {                                                 \
 		.access_type = CAM_REG_TYPE_READ_WRITE,                 \
 		.enable = true,                                         \
-		.offset = CAM_CPAS_REG_V1_SBM_FLAGOUTSET0_LOW,          \
+		.offset = CAM_CPAS_REG_V1_SBM_FAULT_IN_EN0_LOW,          \
 		.value = 0xE,                                           \
 	},                                                              \
 	.err_status = {                                                 \
 		.access_type = CAM_REG_TYPE_READ,                       \
 		.enable = true,                                         \
-		.offset = CAM_CPAS_REG_V1_SBM_FLAGOUTSTATUS0_LOW,       \
+		.offset = CAM_CPAS_REG_V1_SBM_FAULT_IN_STATUS0_LOW,       \
 	},                                                              \
 	.err_clear = {                                                  \
 		.access_type = CAM_REG_TYPE_WRITE,                      \
@@ -387,13 +387,13 @@ enum cam_cpas_sbm_err_faultin_index {
 	.err_enable = {                                                 \
 		.access_type = CAM_REG_TYPE_READ_WRITE,                 \
 		.enable = true,                                         \
-		.offset = CAM_CPAS_REG_V1_SBM_FLAGOUTSET0_LOW,          \
+		.offset = CAM_CPAS_REG_V1_SBM_FAULT_IN_EN0_LOW,          \
 		.value = 1,                                     \
 	},                                                              \
 	.err_status = {                                                 \
 		.access_type = CAM_REG_TYPE_READ,                       \
 		.enable = true,                                         \
-		.offset = CAM_CPAS_REG_V1_SBM_FLAGOUTSTATUS0_LOW,       \
+		.offset = CAM_CPAS_REG_V1_SBM_FAULT_IN_STATUS0_LOW,       \
 	},                                                              \
 	.err_clear = {                                                  \
 		.enable = false, /* CAM_NOC_RT_SBM_FLAGOUTCLR0_LOW */   \

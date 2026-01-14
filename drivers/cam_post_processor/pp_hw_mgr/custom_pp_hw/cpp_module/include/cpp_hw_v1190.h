@@ -351,8 +351,7 @@ static struct cam_common_rd_bus_hw_info rd_bus_hw_info = {
 	.client_reg_size = 0x100,
 	.num_in_res = 3,
 	.is_res_sharing = true,
-	/* Remove informational interrupts after driver reaches stable state */
-	.irq_mask = {0xC0000001, 0xF, 0, 0},
+	.irq_mask = {0xC0000000, 0, 0, 0},
 	.core_caps = {
 		.valid_rm_mask = 0xF,
 		.cap_mask = CAM_COMMON_RD_BUS_GO_CMD,
@@ -487,7 +486,7 @@ static struct cam_common_rd_bus_hw_info rd_bus_hw_info = {
 	.shift_mask_info = &rd_bus_shift_masks,
 	.is_hw_query_supported = false,
 	.max_supported_passes = 2,
-	.ubwc_static_ctrl = 0x3f083,
+	.ubwc_static_ctrl = 0xF037,
 };
 
 static struct cam_common_wr_bus_reg_offset_common wr_bus_cmn_offets = {
@@ -654,14 +653,13 @@ static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
 	.core_caps = {
 		.valid_wm_mask = 0xF,
 	},
-	/* Remove informational interrupts after driver reaches stable state */
-	.irq_mask = {0, 0xD0000000, 0XF, 0},
+	.irq_mask = {0, 0xD0000000, 0, 0},
 	.shift_mask_info = &wr_bus_shift_masks,
 	.client_reg_base = 0x1000,
 	.client_reg_size = 0x200,
 	.max_supported_passes = 2,
 	.out_res_base = CAM_CPP_OUT_RES_FULL,
-	.ubwc_static_ctrl = 0x1620F,
+	.ubwc_static_ctrl = 0x1036,
 	.out_hw_info = {
 		{
 			.csl_res = CAM_CPP_OUT_RES_FULL,

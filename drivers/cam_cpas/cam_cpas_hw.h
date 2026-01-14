@@ -128,7 +128,7 @@ static const char * const g_camera_top_core_type_names[] = {
 	"IFE_LITE",        /* 3  */
 	"IPE",             /* 4  */
 	"OFE",             /* 5  */
-	"SQPF",            /* 6  */
+	"CPP",             /* 6  */
 	"JPEG_ENC",        /* 7  */
 	"JPEG_DMA",        /* 8  */
 	"CRE",             /* 9  */
@@ -174,7 +174,7 @@ static const char * const g_camera_top_core_id_names[] = {
 	"JPEC_DMA",          /* 22,*/
 	"IPE",               /* 23,*/
 	"OFE",               /* 24,*/
-	"SQPF",              /* 25,*/
+	"CPP",               /* 25,*/
 	"CRE",               /* 26,*/
 	"RSCC",              /* 27,*/
 	"CAMNOC_RT",         /* 28,*/

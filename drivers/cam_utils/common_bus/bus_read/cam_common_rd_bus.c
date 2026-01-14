@@ -154,11 +154,13 @@ int cam_common_bus_rd_deinit_hw(uint32_t *bus_hdl)
 
 int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 {
+	uint32_t irq_status0 = 0, irq_status1 = 0;
 	struct cam_common_rd_bus *rd_bus = NULL;
 	struct cam_common_rd_bus_hw_info *hw_info = NULL;
 	struct cam_common_rd_bus_th_payload *evnt_param = NULL;
+	unsigned long flags;
 
-	if (!bus_hdl || !th_payload) {
+	if (unlikely(!bus_hdl || !th_payload)) {
 		CAM_ERR(CAM_UTIL,
 			"Invalid argument(s): bus_hdl=%pK, th_payload=%pK",
 			bus_hdl, th_payload);
@@ -168,15 +170,35 @@ int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 	rd_bus = (struct cam_common_rd_bus *)bus_hdl;
 
 	hw_info = rd_bus->hw_info;
-	if (!hw_info || !hw_info->common_reg) {
+	if (unlikely(!hw_info || !hw_info->common_reg)) {
 		CAM_ERR(CAM_UTIL, "Missing HW info or register map");
 		return -EINVAL;
 	}
 
-	spin_lock(&rd_bus->payload_lock);
+	irq_status0 = cam_io_r(hw_info->hw_base +
+			hw_info->rd_bus_base + hw_info->common_reg->irq_status0);
+
+	irq_status1 = cam_io_r(hw_info->hw_base +
+			hw_info->rd_bus_base + hw_info->common_reg->irq_status1);
+
+	/* No relevant bits to handle */
+	if (!((irq_status0 & hw_info->irq_mask[0]) || (irq_status1 & hw_info->irq_mask[1])))
+		return -EAGAIN;
+
+	if (hw_info->common_reg->irq_clr0)
+		cam_io_w(irq_status0,
+			hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_clr0);
+
+	if (hw_info->common_reg->irq_clr1)
+		cam_io_w(irq_status1,
+			hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_clr1);
+
+	cam_io_w(1, hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_cmd);
+
+	spin_lock_irqsave(&rd_bus->payload_lock, flags);
 	if (list_empty(&rd_bus->payload_list)) {
 		*th_payload = NULL;
-		spin_unlock(&rd_bus->payload_lock);
+		spin_unlock_irqrestore(&rd_bus->payload_lock, flags);
 		CAM_ERR(hw_info->log_type, "%d: Payload list empty", hw_info->hw_idx);
 		return -ENOMEM;
 	}
@@ -184,16 +206,11 @@ int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 	evnt_param = list_first_entry(&rd_bus->payload_list,
 			struct cam_common_rd_bus_th_payload, list);
 	list_del_init(&evnt_param->list);
-	spin_unlock(&rd_bus->payload_lock);
+	spin_unlock_irqrestore(&rd_bus->payload_lock, flags);
 	*th_payload = evnt_param;
 
-	if (hw_info->common_reg->irq_status0)
-		evnt_param->irq_status0 = cam_io_r(hw_info->hw_base +
-			hw_info->rd_bus_base + hw_info->common_reg->irq_status0);
-
-	if (hw_info->common_reg->irq_status1)
-		evnt_param->irq_status1 = cam_io_r(hw_info->hw_base +
-			hw_info->rd_bus_base + hw_info->common_reg->irq_status1);
+	evnt_param->irq_status0 = irq_status0;
+	evnt_param->irq_status1 = irq_status1;
 
 	if (hw_info->common_reg->cons_violation_status)
 		evnt_param->cons_violation_status = cam_io_r(hw_info->hw_base +
@@ -203,18 +220,9 @@ int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 		evnt_param->ccif_violation_status = cam_io_r(hw_info->hw_base +
 			hw_info->rd_bus_base + hw_info->common_reg->ccif_violation_status);
 
-	if (hw_info->common_reg->irq_clr0)
-		cam_io_w(evnt_param->irq_status0,
-			hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_clr0);
-
-	if (hw_info->common_reg->irq_clr1)
-		cam_io_w(evnt_param->irq_status1,
-			hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_clr1);
-
-	cam_io_w(1, hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_cmd);
-
 	CAM_DBG(hw_info->log_type, "%d: irq_status0: 0x%x irq_status1: 0x%x",
 		hw_info->hw_idx, evnt_param->irq_status0, evnt_param->irq_status1);
+
 	return 0;
 }
 

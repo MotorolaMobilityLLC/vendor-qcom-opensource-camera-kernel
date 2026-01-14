@@ -87,11 +87,11 @@ union CAMERA_TOP_CORE_NUM_3 {
 
 /*
  * @CRE_NUM  :  Number of CRE's
- * @SQPF_NUM  :  Number of SQPF's
+ * @CPP_NUM  :  Number of CPP's
  */
 struct _camera_top_core_num_4 {
 	unsigned CRE_NUM   : 4;   //3:0
-	unsigned SQPF_NUM  : 4;   //7:4
+	unsigned CPP_NUM  : 4;   //7:4
 	unsigned UNUSED0   : 24;  //31:8
 } __attribute((aligned(4)));
 

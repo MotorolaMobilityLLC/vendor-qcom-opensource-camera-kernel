@@ -3023,9 +3023,9 @@ static void cam_cpas_util_dump_hw_query(struct cam_hw_info *cpas_hw)
 			cam_top_query->cam_top_lut.core_num_3.bits.CCI_I2C_NUM,
 			cam_top_query->cam_top_lut.core_num_3.bits.ASC_NUM);
 
-		CAM_DBG(CAM_CPAS, "cre_num: %d sqpf_num: %d",
+		CAM_DBG(CAM_CPAS, "cre_num: %d cpp_num: %d",
 			cam_top_query->cam_top_lut.core_num_4.bits.CRE_NUM,
-			cam_top_query->cam_top_lut.core_num_4.bits.SQPF_NUM);
+			cam_top_query->cam_top_lut.core_num_4.bits.CPP_NUM);
 
 		CAM_DBG(CAM_CPAS,
 			"features: nrt_drv: %d rt_drv: %d i3c: %d titan_pwr_rail_mm: %d titan_pwer_rail_cx: %d]",
