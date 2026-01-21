@@ -4954,7 +4954,7 @@ static int cam_req_mgr_cb_notify_trigger(
 			/* Early apply is disabled when deferred cdm meta might be applied */
 			if (in_q->slot[next_idx].status == CRM_SLOT_STATUS_NO_REQ) {
 				spin_unlock_bh(&link->req.reset_link_spin_lock);
-				CAM_WARN(CAM_CRM,
+				CAM_DBG(CAM_CRM,
 					"There's no request in next link slot, deferred cdm meta might be triggered, postpone it to EPOCH0 apply, next_idx: %d, link hdl: 0x%x",
 					next_idx, link->link_hdl);
 				goto end;
