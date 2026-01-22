@@ -515,7 +515,9 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 	s_ctrl->is_res_info_updated = false;
 
 	i2c_data = &(s_ctrl->i2c_data);
-	CAM_DBG(CAM_SENSOR, "Header OpCode: %d", csl_packet->header.op_code);
+	CAM_DBG(CAM_SENSOR, "%s:%d Header OpCode: %d",
+		s_ctrl->sensor_name, s_ctrl->soc_info.index,
+		csl_packet->header.op_code);
 	switch (csl_packet->header.op_code & 0xFFFFFF) {
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_INITIAL_CONFIG: {
 		i2c_reg_settings = &i2c_data->init_settings;
@@ -1911,6 +1913,10 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			}
 		}
 
+		CAM_DBG(CAM_SENSOR, "%s:%d stream_off_on_flush:%d sensor_state:%d",
+			s_ctrl->sensor_name, s_ctrl->soc_info.index,
+			s_ctrl->stream_off_on_flush, s_ctrl->sensor_state);
+
 		if ((s_ctrl->stream_off_on_flush) && (s_ctrl->sensor_state == CAM_SENSOR_CONFIG)) {
 			rc = cam_sensor_notify_msg_req_mgr(
 				CAM_REQ_MGR_MSG_NOTIFY_FOR_SYNCED_RESUME, s_ctrl);
@@ -2528,9 +2534,22 @@ int32_t cam_sensor_flush_request(struct cam_req_mgr_flush_request *flush_req)
 		return -EINVAL;
 	}
 
+	CAM_DBG(CAM_SENSOR, "%s:%d sensor_state:%d last reqest to flush is %lld",
+		s_ctrl->sensor_name, s_ctrl->soc_info.index,
+		s_ctrl->sensor_state, flush_req->req_id);
+
 	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	if ((s_ctrl->sensor_state != CAM_SENSOR_START) &&
 		(s_ctrl->sensor_state != CAM_SENSOR_CONFIG)) {
+		/*
+		 * In new vfps arch, userland will do flush then switch to main role in same
+		 * pipeline. But the sensor state is ACQUIRE now, we need to set below flag
+		 * for resume notification.
+		 */
+		if (flush_req->enable_sensor_standby) {
+			s_ctrl->sensor_state = CAM_SENSOR_STANDBY;
+			s_ctrl->stream_off_on_flush = true;
+		}
 		mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 		return rc;
 	}
@@ -2555,7 +2574,8 @@ int32_t cam_sensor_flush_request(struct cam_req_mgr_flush_request *flush_req)
 
 	if (flush_req->type == CAM_REQ_MGR_FLUSH_TYPE_ALL) {
 		s_ctrl->last_flush_req = flush_req->req_id;
-		CAM_DBG(CAM_SENSOR, "last reqest to flush is %lld",
+		CAM_DBG(CAM_SENSOR, "%s:%d last reqest to flush is %lld",
+			s_ctrl->sensor_name, s_ctrl->soc_info.index,
 			flush_req->req_id);
 
 		if (s_ctrl->stream_off_after_eof || flush_req->enable_sensor_standby) {
