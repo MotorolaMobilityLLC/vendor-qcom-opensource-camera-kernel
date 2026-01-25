@@ -480,14 +480,6 @@ int32_t cam_common_rd_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t
 
 	switch (format) {
 	case CAM_FORMAT_PLAIN128:
-	/* If ubwc detiling is enabled, configure unpacker to bypass */
-	case CAM_FORMAT_UBWC_TP10:
-	case CAM_FORMAT_UBWC_P010:
-	case CAM_FORMAT_UBWC_P210:
-	case CAM_FORMAT_UBWC_NV12:
-	case CAM_FORMAT_UBWC_NV12_4R:
-	case CAM_FORMAT_GBR_UBWC_TP10:
-	case CAM_FORMAT_BAYER_UBWC_TP10:
 		unpacker_cfg = CAM_COMMON_BUS_RD_UNPACKER_FMT_PLAIN128;
 		break;
 	case CAM_FORMAT_PLAIN8_10:
@@ -508,7 +500,9 @@ int32_t cam_common_rd_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t
 		break;
 	case CAM_FORMAT_PD10:
 	case CAM_FORMAT_YUV422_10:
+	case CAM_FORMAT_UBWC_P210:
 	case CAM_FORMAT_PLAIN16_10:
+	case CAM_FORMAT_UBWC_P010:
 		unpacker_cfg = CAM_COMMON_BUS_RD_UNPACKER_FMT_PLAIN16_10;
 		break;
 	case CAM_FORMAT_PLAIN16_12:
@@ -542,6 +536,7 @@ int32_t cam_common_rd_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t
 		break;
 	case CAM_FORMAT_GBR_TP10:
 	case CAM_FORMAT_TP10:
+	case CAM_FORMAT_UBWC_TP10:
 		unpacker_cfg = CAM_COMMON_BUS_RD_UNPACKER_FMT_TP10;
 		break;
 
@@ -706,8 +701,73 @@ int cam_common_rd_bus_syscache_update(uint32_t *bus_ctx_hdl,
 	return 0;
 }
 
+
+/*
+ * TP10 packs 10-bit pixels into bytes -
+ * Every 3 pixels (30 bits) occupy 4 bytes (32 bits), leaving 2 bits unused
+ * Alignment matters due to leftover pixels and h_init offset - refer bus programming guide
+ */
+static inline size_t cam_common_bus_rd_buf_width_tp10(
+	uint64_t log_type, uint32_t pxls, uint32_t h_init)
+{
+	uint32_t rem;
+	uint32_t base_bytes, extra_bytes;
+
+	if (h_init >= 0xffff) {
+		CAM_WARN(log_type,
+			"h_init value 0x%x exceeds expected range clamping", h_init);
+		h_init = h_init % 3;
+	}
+
+	rem = pxls % 3;
+
+	/* Base byte calculation - full groups of 3 pixels -> 4 bytes each */
+	switch (rem) {
+	case 0: {
+		if (pxls / 3 > U32_MAX / 4) {
+			CAM_ERR(log_type, "pixel count %u too large potential overflow", pxls);
+			return 0;
+		}
+
+		base_bytes = ((pxls / 3) * 4);
+		/* +1 byte if h_init % 3 != 0 */
+		extra_bytes = (h_init % 3 == 0) ? 0 : 1;
+	}
+		break;
+	case 1: {
+		if ((pxls - 1) / 3 > U32_MAX / 4) {
+			CAM_ERR(log_type, "pixel count %u too large potential overflow", pxls);
+			return 0;
+		}
+
+		base_bytes = (((pxls - 1) / 3) * 4);
+		/* One leftover pixel -> +2 bytes */
+		extra_bytes = 2;
+	}
+		break;
+	case 2: {
+		if ((pxls - 2) / 3 > U32_MAX / 4) {
+			CAM_ERR(log_type, "pixel count %u too large potential overflow", pxls);
+			return 0;
+		}
+
+		base_bytes = (((pxls - 2) / 3) * 4);
+		/* Two leftover pixels -> +3 bytes, and +1 if h_init % 3 == 2 */
+		extra_bytes = 3 + ((h_init % 3 == 2) ? 1 : 0);
+	}
+		break;
+	default:
+		/* Not reachable */
+		base_bytes = ((pxls / 3) * 4);
+		extra_bytes = 0;
+		break;
+	}
+
+	return base_bytes + extra_bytes;
+}
+
 static inline void cam_common_rd_get_width_in_bytes(uint32_t fmt,
-	uint32_t pxls, uint32_t *bytes, uint64_t log_type)
+	uint32_t h_init, uint32_t pxls, uint32_t *bytes, uint64_t log_type)
 {
 	switch (fmt) {
 	case CAM_COMMON_BUS_RD_UNPACKER_FMT_PLAIN128:
@@ -737,7 +797,7 @@ static inline void cam_common_rd_get_width_in_bytes(uint32_t fmt,
 		*bytes = pxls;
 		break;
 	case CAM_COMMON_BUS_RD_UNPACKER_FMT_TP10:
-		*bytes = ALIGN((pxls * 4 / 3), 3);
+		*bytes = cam_common_bus_rd_buf_width_tp10(log_type, pxls, h_init);
 		break;
 	default:
 		CAM_WARN(log_type, "Format: %u not supported", fmt);
@@ -819,15 +879,10 @@ int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 		unpacker_fmt = cam_common_rd_get_unpacker_fmt(stream_cfg->stream_cfg[i].format, i,
 			ctx->bus_hdl->hw_info->log_type);
 
-		/*
-		 * Width - for ubwc detiling usermode provides width in bytes; otherwise width is
-		 * specified in pixels
-		 */
-		width_in_bytes = stream_cfg->stream_cfg[i].width;
-		if (!ubwc_fmt_enabled)
-			cam_common_rd_get_width_in_bytes(unpacker_fmt,
-				stream_cfg->stream_cfg[i].width, &width_in_bytes,
-				ctx->bus_hdl->hw_info->log_type);
+		cam_common_rd_get_width_in_bytes(unpacker_fmt,
+			stream_cfg->stream_cfg[i].h_init,
+			stream_cfg->stream_cfg[i].width, &width_in_bytes,
+			ctx->bus_hdl->hw_info->log_type);
 
 		CAM_RD_BUS_ADD_REG_VAL_PAIR(reg_val_info->reg_val_pair,
 			MAX_REG_VAL_PAIR_SIZE, j,
@@ -846,8 +901,13 @@ int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 			client_base + client_reg->stride,
 			stream_cfg->stream_cfg[i].stride);
 
-		/* Unpacker configuration */
 		val = 0;
+		/*
+		 * Unpacker configuration - if ubwc detiling is enabled, set unpacker to bypass
+		 */
+		if (ubwc_fmt_enabled)
+			unpacker_fmt = CAM_COMMON_BUS_RD_UNPACKER_FMT_PLAIN128;
+
 		val = unpacker_fmt;
 		if (cam_common_rd_get_unpacker_alignment(format, ctx->bus_hdl->hw_info->log_type))
 			val |= BIT(shift_mask_info->alignment_bit);
