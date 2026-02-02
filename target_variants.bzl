@@ -1,6 +1,7 @@
 targets = [
     # keep sorted
     "art",
+    "art16k",
     "canoe",
     "gen3auto",
     "sun",

@@ -197,6 +197,10 @@ config_setting(
     flag_values = {":project_name": "art"},
 )
 config_setting(
+    name = "art16k",
+    flag_values = {":project_name": "art16k"},
+)
+config_setting(
     name = "chora",
     flag_values = {":project_name": "chora"},
 )
