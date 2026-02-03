@@ -49,6 +49,7 @@
 #define CAM_SENSOR_GENERIC_BLOB_FRAME_INFO               1
 #define CAM_SENSOR_GENERIC_BLOB_QUERY_LAST_APPLIED_INFO  2
 #define CAM_SENSOR_GENERIC_BLOB_POWER_STATUS             3
+#define CAM_SENSOR_GENERIC_BLOB_EXPECTED_STREAMON_INFO   4
 
 #define CAM_OIS_FWINFO_VERSION_1  1
 #define CAM_OIS_FWINFO_VERSION_2  2
@@ -490,6 +491,28 @@ struct cam_sensor_power_state {
 	__u32 is_hw_standby;
 	__u32 num_valid_params;
 	__u32 valid_param_mask;
+	__u64 params[4];
+} __attribute__((packed));
+
+/**
+ * struct cam_sensor_expected_streamon_info - Contains sensor expected stream on info
+ *
+ * @version                : Version info
+ * @num_valid_params       : Number of valid params
+ * @valid_param_mask       : Valid param mask
+ * @expected_streamon_time : Expected stream on time
+ * @additional_defer_time  : Additional defer time in case current time is greater than expected
+ *                           stream on time
+ * @startup_exp_time       : Sensor MIPI wakeup and initialization time before stream on
+ * @params                 : params
+ */
+struct cam_sensor_expected_streamon_info {
+	__u32 version;
+	__u16 num_valid_params;
+	__u16 valid_param_mask;
+	__u64 expected_streamon_time;
+	__u64 additional_defer_time;
+	__u64 startup_exp_time;
 	__u64 params[4];
 } __attribute__((packed));
 
