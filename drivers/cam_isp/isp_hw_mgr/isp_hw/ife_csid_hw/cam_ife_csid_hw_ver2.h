@@ -264,7 +264,8 @@ struct cam_ife_csid_ver2_rup_aup_mask {
  * @qcfa_bin    :           qcfa binning enable/disable on path
  * @hor_ver_bin :           horizontal vertical binning enable/disable on path
  * @num_bytes_out:          Number of bytes out
- * @irq_handle:             IRQ handle
+ * @high_pri_irq_handle:    High priority IRQ handle
+ * @low_pri_irq_handle:     Low priority IRQ handle
  * @err_irq_handle:         Error IRQ handle
  * @discard_irq_handle:     IRQ handle for SOF when discarding initial frames
  * @irq_reg_idx:            IRQ Reg index
@@ -314,7 +315,8 @@ struct cam_ife_csid_ver2_path_cfg {
 	uint32_t                             hor_ver_bin;
 	uint32_t                             num_bytes_out;
 	uint32_t                             top_irq_handle;
-	uint32_t                             irq_handle;
+	uint32_t                             high_pri_irq_handle;
+	uint32_t                             low_pri_irq_handle;
 	uint32_t                             err_irq_handle;
 	uint32_t                             discard_irq_handle;
 	uint32_t                             irq_reg_idx;

@@ -296,7 +296,7 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 	for (i = CAM_IFE_PIX_PATH_RES_RDI_0; i < CAM_IFE_PIX_PATH_RES_MAX; i++) {
 		res = &csid_hw->path_res[i];
 		path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
-		if (!path_data || !path_data->path_cfg.irq_handle)
+		if (!path_data || !path_data->path_cfg.low_pri_irq_handle)
 			continue;
 
 		switch (res->res_id) {
@@ -639,14 +639,14 @@ static int cam_ife_csid_ver2_sof_irq_debug(
 		res = &csid_hw->path_res[i];
 		path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
 
-		if (!path_data || !path_data->path_cfg.irq_handle)
+		if (!path_data || !path_data->path_cfg.low_pri_irq_handle)
 			continue;
 
 		/* Assuming controller has only 1 register set */
 		irq_mask = IFE_CSID_VER2_PATH_INFO_INPUT_SOF;
 		cam_irq_controller_update_irq(
 			csid_hw->path_irq_controller[res->res_id],
-			path_data->path_cfg.irq_handle,
+			path_data->path_cfg.low_pri_irq_handle,
 			sof_irq_enable, &irq_mask);
 	}
 
@@ -707,8 +707,23 @@ static int cam_ife_csid_ver2_eof_irq_enable(
 	for (i = CAM_IFE_PIX_PATH_RES_RDI_0; i < CAM_IFE_PIX_PATH_RES_MAX; i++) {
 		res = &csid_hw->path_res[i];
 		path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
-		if (!path_data || !path_data->path_cfg.irq_handle)
+
+		if (!path_data)
 			continue;
+
+		CAM_DBG(CAM_ISP, "CSID[%u] res_id:%d:%s low_pri_irq_handle:%d top_mc_irq_handle:%d",
+			csid_hw->hw_intf->hw_idx,
+			res->res_id, res->res_name,
+			path_data->path_cfg.low_pri_irq_handle,
+			csid_hw->top_mc_irq_handle);
+
+		if (res->res_id == CAM_IFE_PIX_PATH_RES_IPP) {
+			if (!path_data->path_cfg.low_pri_irq_handle || !csid_hw->top_mc_irq_handle)
+				continue;
+		} else {
+			if (!path_data->path_cfg.low_pri_irq_handle)
+				continue;
+		}
 
 		switch (res->res_id) {
 		case CAM_IFE_PIX_PATH_RES_IPP:
@@ -719,7 +734,7 @@ static int cam_ife_csid_ver2_eof_irq_enable(
 					CAM_IFE_CSID_TOP_IRQ_STATUS_REG0];
 			} else {
 				irq_masks[0] = path_data->reg_offsets->eof_irq_mask;
-				irq_handle = path_data->path_cfg.irq_handle;
+				irq_handle = path_data->path_cfg.low_pri_irq_handle;
 				irq_controller = csid_hw->path_irq_controller[res->res_id];
 			}
 			break;
@@ -728,7 +743,7 @@ static int cam_ife_csid_ver2_eof_irq_enable(
 				continue;
 
 			irq_masks[0] = path_data->reg_offsets->eof_irq_mask;
-			irq_handle = path_data->path_cfg.irq_handle;
+			irq_handle = path_data->path_cfg.low_pri_irq_handle;
 			irq_controller = csid_hw->path_irq_controller[res->res_id];
 			break;
 		case CAM_IFE_PIX_PATH_RES_RDI_1:
@@ -740,7 +755,7 @@ static int cam_ife_csid_ver2_eof_irq_enable(
 					continue;
 
 			irq_masks[0] = path_data->reg_offsets->eof_irq_mask;
-			irq_handle = path_data->path_cfg.irq_handle;
+			irq_handle = path_data->path_cfg.low_pri_irq_handle;
 			irq_controller = csid_hw->path_irq_controller[res->res_id];
 			break;
 		default:
@@ -749,18 +764,20 @@ static int cam_ife_csid_ver2_eof_irq_enable(
 
 		rc = cam_irq_controller_update_irq(
 			irq_controller, irq_handle, eof_irq_enable, irq_masks);
-		if (rc) {
+		if (rc)
 			CAM_ERR(CAM_ISP, "CSID[%u] Failed at EOF IRQ %s, res_id: %d",
 				csid_hw->hw_intf->hw_idx,
 				(eof_irq_enable) ? "enable" : "disable",
 				res->res_id);
-			return rc;
-		}
+		else
+			/* Just need to update the irq once for EOF */
+			break;
 	}
 
 	csid_hw->flags.eof_irq_triggered = eof_irq_enable;
-	CAM_DBG(CAM_ISP, "CSID[%u] EOF IRQ %s",
-		csid_hw->hw_intf->hw_idx, (eof_irq_enable) ? "enabled" : "disabled");
+	CAM_DBG(CAM_ISP, "CSID[%u] EOF IRQ %s, rc:%d",
+		csid_hw->hw_intf->hw_idx,
+		(eof_irq_enable) ? "enabled" : "disabled", rc);
 
 	return rc;
 }
@@ -4151,16 +4168,28 @@ static inline void cam_ife_csid_ver2_maskout_path_irqs(
 		path_data->path_cfg.err_irq_handle = 0;
 	}
 
-	if (path_data->path_cfg.irq_handle) {
+	if (path_data->path_cfg.high_pri_irq_handle) {
 		rc = cam_irq_controller_unsubscribe_irq(
 			csid_hw->path_irq_controller[res_id],
-			path_data->path_cfg.irq_handle);
+			path_data->path_cfg.high_pri_irq_handle);
 		if (rc)
 			CAM_WARN(CAM_ISP,
 				"Failed to unsubscribe path info irq CSID:%u rc: %d",
 				csid_hw->hw_intf->hw_idx, rc);
 
-		path_data->path_cfg.irq_handle = 0;
+		path_data->path_cfg.high_pri_irq_handle = 0;
+	}
+
+	if (path_data->path_cfg.low_pri_irq_handle) {
+		rc = cam_irq_controller_unsubscribe_irq(
+			csid_hw->path_irq_controller[res_id],
+			path_data->path_cfg.low_pri_irq_handle);
+		if (rc)
+			CAM_WARN(CAM_ISP,
+				"Failed to unsubscribe path info irq CSID:%u rc: %d",
+				csid_hw->hw_intf->hw_idx, rc);
+
+		path_data->path_cfg.low_pri_irq_handle = 0;
 	}
 
 	if (path_data->path_cfg.discard_irq_handle) {
@@ -4215,16 +4244,28 @@ static inline void cam_ife_csid_ver2_disable_path_irqs_evts(
 		path_data->path_cfg.err_irq_handle = 0;
 	}
 
-	if (path_data->path_cfg.irq_handle) {
+	if (path_data->path_cfg.high_pri_irq_handle) {
 		rc = cam_irq_controller_unsubscribe_irq_evt(
 			csid_hw->path_irq_controller[res_id],
-			path_data->path_cfg.irq_handle);
+			path_data->path_cfg.high_pri_irq_handle);
 		if (rc)
 			CAM_WARN(CAM_ISP,
 				"Failed to unsubscribe path info irq evt CSID:%u rc: %d",
 				csid_hw->hw_intf->hw_idx, rc);
 
-		path_data->path_cfg.irq_handle = 0;
+		path_data->path_cfg.high_pri_irq_handle = 0;
+	}
+
+	if (path_data->path_cfg.low_pri_irq_handle) {
+		rc = cam_irq_controller_unsubscribe_irq_evt(
+			csid_hw->path_irq_controller[res_id],
+			path_data->path_cfg.low_pri_irq_handle);
+		if (rc)
+			CAM_WARN(CAM_ISP,
+				"Failed to unsubscribe path info irq evt CSID:%u rc: %d",
+				csid_hw->hw_intf->hw_idx, rc);
+
+		path_data->path_cfg.low_pri_irq_handle = 0;
 	}
 
 	if (path_data->path_cfg.discard_irq_handle) {
@@ -5500,7 +5541,7 @@ static int cam_ife_csid_ver2_mc_irq_subscribe(struct cam_ife_csid_ver2_hw  *csid
 
 	csid_hw->top_mc_irq_handle = cam_irq_controller_subscribe_irq(
 		csid_hw->top_irq_controller[top_index],
-		CAM_IRQ_PRIORITY_0,
+		CAM_IRQ_PRIORITY_1,
 		&tmp_mask,
 		res,
 		cam_ife_csid_ver2_mc_top_half,
@@ -5521,7 +5562,8 @@ static int cam_ife_csid_ver2_mc_irq_subscribe(struct cam_ife_csid_ver2_hw  *csid
 static int cam_ife_csid_ver2_path_irq_subscribe(
 	struct cam_ife_csid_ver2_hw  *csid_hw,
 	struct cam_isp_resource_node *res,
-	uint32_t dbg_frm_irq_mask, uint32_t err_irq_mask)
+	uint32_t high_pri_irq_mask, uint32_t low_pri_irq_mask,
+	uint32_t err_irq_mask)
 {
 	uint32_t num_register = 0;
 	uint32_t *top_irq_mask = NULL;
@@ -5555,14 +5597,14 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 	/* We read values for perf counter at input eof, hence enabling for given path */
 	if (csid_hw->debug_info.is_csid_perf_cnt_enabled &&
 		(csid_hw->debug_info.perf_cnt_res_id == res->res_id)) {
-		dbg_frm_irq_mask |= IFE_CSID_VER2_PATH_INFO_INPUT_EOF;
+		low_pri_irq_mask |= IFE_CSID_VER2_PATH_INFO_INPUT_EOF;
 		CAM_INFO(CAM_ISP, "CSID[%u] Enabling input EOF for res: %s for perf counter usage",
 			csid_hw->hw_intf->hw_idx, res->res_name);
 	}
 
-	CAM_DBG(CAM_ISP, "Path IRQ masks for CSID[%u] %s, dbg: 0x%x, err: 0x%x",
-		csid_hw->hw_intf->hw_idx, res->res_name, dbg_frm_irq_mask,
-		err_irq_mask);
+	CAM_DBG(CAM_ISP, "Path IRQ masks for CSID[%u] %s, high: 0x%x low: 0x%x, err: 0x%x",
+		csid_hw->hw_intf->hw_idx, res->res_name, high_pri_irq_mask,
+		low_pri_irq_mask, err_irq_mask);
 
 	if ((res->res_id == CAM_IFE_PIX_PATH_RES_IPP) &&
 		csid_reg->path_reg[res->res_id]->capabilities &
@@ -5596,21 +5638,38 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 	if (rc)
 		goto unsub_top;
 
-	path_data->path_cfg.irq_handle = cam_irq_controller_subscribe_irq(
+	path_data->path_cfg.high_pri_irq_handle = cam_irq_controller_subscribe_irq(
 		csid_hw->path_irq_controller[res->res_id],
-		CAM_IRQ_PRIORITY_1,
-		&dbg_frm_irq_mask,
+		CAM_IRQ_PRIORITY_0,
+		&high_pri_irq_mask,
 		res,
 		cam_ife_csid_ver2_path_top_half,
 		cam_ife_csid_ver2_get_path_bh(res->res_id),
 		csid_hw->worker_ctx,
 		CAM_IRQ_EVT_GROUP_0);
 
-	if (path_data->path_cfg.irq_handle < 1) {
+	if (path_data->path_cfg.high_pri_irq_handle < 1) {
 		CAM_ERR(CAM_ISP, "CSID[%u] subscribe path irq fail %s",
 			csid_hw->hw_intf->hw_idx, res->res_name);
 		rc = -EINVAL;
-		goto unreg_path;
+		goto unreg_path_high_pri;
+	}
+
+	path_data->path_cfg.low_pri_irq_handle = cam_irq_controller_subscribe_irq(
+		csid_hw->path_irq_controller[res->res_id],
+		CAM_IRQ_PRIORITY_1,
+		&low_pri_irq_mask,
+		res,
+		cam_ife_csid_ver2_path_top_half,
+		cam_ife_csid_ver2_get_path_bh(res->res_id),
+		csid_hw->worker_ctx,
+		CAM_IRQ_EVT_GROUP_0);
+
+	if (path_data->path_cfg.low_pri_irq_handle < 1) {
+		CAM_ERR(CAM_ISP, "CSID[%u] subscribe path irq fail %s",
+			csid_hw->hw_intf->hw_idx, res->res_name);
+		rc = -EINVAL;
+		goto unreg_path_low_pri;
 	}
 
 	path_data->path_cfg.err_irq_handle = cam_irq_controller_subscribe_irq(
@@ -5633,10 +5692,20 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 	return 0;
 
 unsub_path:
-	cam_irq_controller_unsubscribe_irq(csid_hw->path_irq_controller[res->res_id],
-			path_data->path_cfg.irq_handle);
-	path_data->path_cfg.irq_handle = 0;
-unreg_path:
+	if (path_data->path_cfg.low_pri_irq_handle) {
+		cam_irq_controller_unsubscribe_irq(
+			csid_hw->path_irq_controller[res->res_id],
+			path_data->path_cfg.low_pri_irq_handle);
+		path_data->path_cfg.low_pri_irq_handle = 0;
+	}
+unreg_path_low_pri:
+	if (path_data->path_cfg.high_pri_irq_handle) {
+		cam_irq_controller_unsubscribe_irq(
+			csid_hw->path_irq_controller[res->res_id],
+			path_data->path_cfg.high_pri_irq_handle);
+		path_data->path_cfg.high_pri_irq_handle = 0;
+	}
+unreg_path_high_pri:
 	cam_irq_controller_unregister_dependent(csid_hw->top_irq_controller[top_index],
 		csid_hw->path_irq_controller[res->res_id]);
 unsub_top:
@@ -5683,7 +5752,7 @@ static int cam_ife_csid_ver2_program_rdi_path(
 	struct cam_hw_soc_info                   *soc_info;
 	struct cam_ife_csid_ver2_path_reg_info *path_reg;
 	void __iomem *mem_base;
-	uint32_t dbg_frm_irq_mask = 0;
+	uint32_t high_pri_irq_mask = 0, low_pri_irq_mask = 0;
 	uint32_t err_irq_mask = 0;
 	struct cam_ife_csid_ver2_path_data *path_data;
 
@@ -5730,36 +5799,36 @@ static int cam_ife_csid_ver2_program_rdi_path(
 			path_data->reg_offsets->epoch_irq_cfg_addr);
 	}
 
-	dbg_frm_irq_mask = csid_hw->debug_info.path_mask;
+	low_pri_irq_mask = csid_hw->debug_info.path_mask;
 
 	if (res->is_rdi_primary_res) {
-		dbg_frm_irq_mask |= path_data->reg_offsets->rup_irq_mask;
+		high_pri_irq_mask |= path_data->reg_offsets->rup_irq_mask;
 		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_RUP_MISS)
-			dbg_frm_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
+			high_pri_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
 
 		if (path_data->path_cfg.handle_camif_irq) {
-			dbg_frm_irq_mask |= path_data->reg_offsets->eof_irq_mask |
+			low_pri_irq_mask |= path_data->reg_offsets->eof_irq_mask |
 				path_data->reg_offsets->epoch0_irq_mask;
 
 			if (!csid_hw->flags.dyn_eof_enabled)
-				dbg_frm_irq_mask |= path_data->reg_offsets->eof_irq_mask;
+				low_pri_irq_mask |= path_data->reg_offsets->eof_irq_mask;
 
 			if (csid_hw->flags.early_apply_enabled)
-				dbg_frm_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
+				low_pri_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
 		}
 
 		if ((csid_hw->debug_info.debug_val & CAM_IFE_CSID_DEBUG_ENABLE_CAMIF_SOF_IRQ) &&
 			path_data->path_cfg.handle_camif_irq)
-			dbg_frm_irq_mask |= path_data->reg_offsets->sof_irq_mask;
+			low_pri_irq_mask |= path_data->reg_offsets->sof_irq_mask;
 	}
 
 	/* Enable secondary events dictated by HW mgr for RDI paths */
 	if (path_data->path_cfg.sec_evt_config.en_secondary_evt) {
 		if (path_data->path_cfg.sec_evt_config.evt_type & CAM_IFE_CSID_EVT_SOF)
-			dbg_frm_irq_mask |= path_data->reg_offsets->sof_irq_mask;
+			low_pri_irq_mask |= path_data->reg_offsets->sof_irq_mask;
 
 		if (path_data->path_cfg.sec_evt_config.evt_type & CAM_IFE_CSID_EVT_EPOCH)
-			dbg_frm_irq_mask |= path_data->reg_offsets->epoch0_irq_mask;
+			low_pri_irq_mask |= path_data->reg_offsets->epoch0_irq_mask;
 
 		CAM_DBG(CAM_ISP,
 			"CSID:%u Enable camif: %d evt irq for res: %s",
@@ -5769,10 +5838,10 @@ static int cam_ife_csid_ver2_program_rdi_path(
 
 	if ((csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_MULTI_CTXT) &&
 		path_data->path_cfg.is_aeb_en && (res->res_id > CAM_IFE_PIX_PATH_RES_RDI_0)) {
-		dbg_frm_irq_mask |= path_data->reg_offsets->epoch0_irq_mask;
+		low_pri_irq_mask |= path_data->reg_offsets->epoch0_irq_mask;
 
 		if (!csid_hw->flags.dyn_eof_enabled)
-			dbg_frm_irq_mask |= path_data->reg_offsets->eof_irq_mask;
+			low_pri_irq_mask |= path_data->reg_offsets->eof_irq_mask;
 	}
 
 	res->res_state = CAM_ISP_RESOURCE_STATE_STREAMING;
@@ -5788,7 +5857,8 @@ static int cam_ife_csid_ver2_program_rdi_path(
 
 	err_irq_mask = path_data->reg_offsets->fatal_err_mask |
 		path_data->reg_offsets->non_fatal_err_mask;
-	rc = cam_ife_csid_ver2_path_irq_subscribe(csid_hw, res, dbg_frm_irq_mask, err_irq_mask);
+	rc = cam_ife_csid_ver2_path_irq_subscribe(csid_hw, res, high_pri_irq_mask,
+		low_pri_irq_mask, err_irq_mask);
 	if (rc)
 		return rc;
 	cam_ife_csid_ver2_path_rup_aup(csid_hw, res, rup_aup_mask);
@@ -5804,7 +5874,8 @@ static int cam_ife_csid_ver2_program_ipp_path(
 	struct cam_ife_csid_ver2_reg_info *csid_reg;
 	struct cam_hw_soc_info                   *soc_info;
 	struct cam_ife_csid_ver2_path_reg_info *path_reg = NULL;
-	uint32_t start_mode_val = 0, err_irq_mask = 0, dbg_frm_irq_mask = 0;
+	uint32_t start_mode_val = 0, err_irq_mask = 0;
+	uint32_t high_pri_irq_mask = 0, low_pri_irq_mask = 0;
 	void __iomem *mem_base;
 	struct cam_ife_csid_ver2_path_data *path_data;
 
@@ -5848,39 +5919,39 @@ static int cam_ife_csid_ver2_program_ipp_path(
 
 	path_data->path_cfg.irq_reg_idx = cam_ife_csid_convert_res_to_irq_reg(res->res_id);
 
-	dbg_frm_irq_mask = csid_hw->debug_info.path_mask;
+	low_pri_irq_mask = csid_hw->debug_info.path_mask;
 
 	if (!(csid_reg->path_reg[res->res_id]->capabilities & CAM_IFE_CSID_CAP_MULTI_CTXT) &&
 		(path_data->path_cfg.sync_mode == CAM_ISP_HW_SYNC_NONE ||
 			path_data->path_cfg.sync_mode == CAM_ISP_HW_SYNC_MASTER)) {
-		dbg_frm_irq_mask |= path_data->reg_offsets->rup_irq_mask;
+		high_pri_irq_mask |= path_data->reg_offsets->rup_irq_mask;
 		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_RUP_MISS)
-			dbg_frm_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
+			high_pri_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
 
 		if (path_data->path_cfg.handle_camif_irq) {
-			dbg_frm_irq_mask |= path_data->reg_offsets->epoch0_irq_mask;
+			low_pri_irq_mask |= path_data->reg_offsets->epoch0_irq_mask;
 
 			if (!csid_hw->flags.dyn_eof_enabled)
-				dbg_frm_irq_mask |= path_data->reg_offsets->eof_irq_mask;
+				low_pri_irq_mask |= path_data->reg_offsets->eof_irq_mask;
 
 			if (csid_hw->flags.early_apply_enabled)
-				dbg_frm_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
+				low_pri_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
 		}
 	}
 
 	if ((csid_hw->debug_info.debug_val & CAM_IFE_CSID_DEBUG_ENABLE_CAMIF_SOF_IRQ) &&
 		path_data->path_cfg.handle_camif_irq)
-		dbg_frm_irq_mask |= path_data->reg_offsets->sof_irq_mask;
+		low_pri_irq_mask |= path_data->reg_offsets->sof_irq_mask;
 
 	/* For multi context cases, listen to leading exposure sof and rup done */
 	if ((res->res_id == CAM_IFE_PIX_PATH_RES_IPP) &&
 		(csid_reg->path_reg[res->res_id]->capabilities & CAM_IFE_CSID_CAP_MULTI_CTXT)) {
-		dbg_frm_irq_mask |= path_data->reg_offsets->rup_irq_mask;
+		high_pri_irq_mask |= path_data->reg_offsets->rup_irq_mask;
 		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_RUP_MISS)
-			dbg_frm_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
+			high_pri_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
 
 		if (csid_hw->flags.early_apply_enabled)
-			dbg_frm_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
+			low_pri_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
 	}
 
 	err_irq_mask = path_data->reg_offsets->fatal_err_mask |
@@ -5894,7 +5965,8 @@ static int cam_ife_csid_ver2_program_ipp_path(
 			return rc;
 	}
 
-	rc = cam_ife_csid_ver2_path_irq_subscribe(csid_hw, res, dbg_frm_irq_mask, err_irq_mask);
+	rc = cam_ife_csid_ver2_path_irq_subscribe(csid_hw, res, high_pri_irq_mask,
+		low_pri_irq_mask, err_irq_mask);
 	if (rc)
 		return rc;
 
@@ -6100,7 +6172,7 @@ static int cam_ife_csid_ver2_program_ppp_path(
 
 	irq_mask = path_data->reg_offsets->fatal_err_mask |
 		path_data->reg_offsets->non_fatal_err_mask;
-	rc = cam_ife_csid_ver2_path_irq_subscribe(csid_hw, res, val, irq_mask);
+	rc = cam_ife_csid_ver2_path_irq_subscribe(csid_hw, res, 0, val, irq_mask);
 	if (rc)
 		return rc;
 
