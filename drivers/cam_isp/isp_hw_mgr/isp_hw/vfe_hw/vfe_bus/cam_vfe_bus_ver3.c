@@ -5529,7 +5529,7 @@ static int cam_vfe_bus_ver3_read_rst_perf_cntrs(struct cam_vfe_bus_ver3_priv *bu
 	bool print = false;
 	uint32_t val, status;
 	size_t len = 0;
-	uint8_t log_buf[256];
+	uint8_t log_buf[512];
 	struct cam_vfe_bus_ver3_common_data *common_data = &bus_priv->common_data;
 
 	if (!common_data->perf_cnt_en)
@@ -5550,7 +5550,7 @@ static int cam_vfe_bus_ver3_read_rst_perf_cntrs(struct cam_vfe_bus_ver3_priv *bu
 		cam_io_w_mb(common_data->perf_cnt_cfg[i],
 			common_data->mem_base + common_data->bus_wr_base +
 			common_data->common_reg->perf_cnt_reg[i].perf_cnt_cfg);
-		CAM_INFO_BUF(CAM_ISP, log_buf, 256, &len, "cnt%d: 0x%x ", i, val);
+		CAM_INFO_BUF(CAM_ISP, log_buf, 512, &len, "cnt%d: 0x%x ", i, val);
 		print = true;
 	}
 
