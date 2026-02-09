@@ -20556,7 +20556,7 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 	worker_wrapper_init_para.name = "cam_ife_worker";
 	worker_wrapper_init_para.num_tasks = 10;
 	worker_wrapper_init_para.max_active = 0;
-	worker_wrapper_init_para.in_irq = WORKER_USAGE_NON_IRQ;
+	worker_wrapper_init_para.in_irq = WORKER_USAGE_IRQ;
 	worker_wrapper_init_para.flag = 0;
 	worker_wrapper_init_para.priv_data = NULL;
 	worker_wrapper_init_para.index = 0;
