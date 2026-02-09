@@ -9086,13 +9086,14 @@ static int cam_ife_csid_ver2_drv_config(
 
 	/* Configure DRV RUP EN for init request, one time */
 	if (drv_config->is_init_config) {
-		if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP].res_state >=
-			CAM_ISP_RESOURCE_STATE_RESERVED) {
-			cfg1_val = csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_IPP];
-		} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_RDI_0].res_state >=
+		if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_RDI_0].res_state >=
 			CAM_ISP_RESOURCE_STATE_RESERVED) {
 			cfg1_val =
 				csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_RDI_0];
+		} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP].res_state >=
+			CAM_ISP_RESOURCE_STATE_RESERVED) {
+			cfg1_val =
+				csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_IPP];
 		} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_state >=
 			CAM_ISP_RESOURCE_STATE_RESERVED) {
 			cfg1_val = csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_PPP];
