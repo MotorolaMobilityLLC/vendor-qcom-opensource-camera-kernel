@@ -35,6 +35,9 @@ project_configs = select({
     ":canoe": dependency_config + [
         "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
     ],
+    ":alor-le": dependency_config + [
+        "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
+    ],
     ":art": [
         "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
         "CONFIG_SPECTRA_PP=y",

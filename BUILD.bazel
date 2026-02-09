@@ -204,3 +204,7 @@ config_setting(
     name = "chora",
     flag_values = {":project_name": "chora"},
 )
+config_setting(
+    name = "alor-le",
+    flag_values = {":project_name": "alor-le"},
+)
