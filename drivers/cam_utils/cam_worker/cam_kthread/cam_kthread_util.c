@@ -519,7 +519,7 @@ int cam_kthread_create(char *name, int32_t num_tasks,
 				cam_kthread->worker_name, g_cam_kthread_info.result);
 	}
 
-	CAM_INFO(CAM_WORKER,
+	CAM_DBG(CAM_WORKER,
 		"Kthread creation succeed, kthread name: %s, num_tasks: %d, irq context: %u, is_prop_valid: %s, policy: %s, priority: %u, nice: %d, affinity: 0x%x",
 		cam_kthread->worker_name, num_tasks, in_irq,
 		CAM_BOOL_TO_YESNO(g_cam_kthread_info.is_prop_valid),
