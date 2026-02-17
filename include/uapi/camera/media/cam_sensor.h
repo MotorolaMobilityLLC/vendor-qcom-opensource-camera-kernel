@@ -370,6 +370,7 @@ struct cam_cmd_i2c_info {
  */
 #define CAM_SENSOR_FEATURE_MASK                    BIT(0)
 #define CAM_SENSOR_NUM_BATCHED_FRAMES              BIT(1)
+#define CAM_SENSOR_PIPELINE_DELAY_UPDATE           BIT(2)
 
 /* Below macro definition is the sub definition for CAM_SENSOR_FEATURE_MASK */
 #define CAM_SENSOR_FEATURE_NONE                         0

@@ -204,7 +204,7 @@ static int cam_sensor_handle_res_info(struct cam_sensor_res_info *res_info,
 	struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int rc = 0;
-	uint32_t idx = 0;
+	uint32_t idx = 0, new_pipeline_delay = 0;
 
 	if (!s_ctrl || !res_info) {
 		CAM_ERR(CAM_SENSOR, "Invalid params: res_info: %s, s_ctrl: %s",
@@ -239,18 +239,34 @@ static int cam_sensor_handle_res_info(struct cam_sensor_res_info *res_info,
 
 		if (res_info->valid_param_mask & CAM_SENSOR_NUM_BATCHED_FRAMES)
 			s_ctrl->num_batched_frames = res_info->params[1];
+
+		if (res_info->valid_param_mask & CAM_SENSOR_PIPELINE_DELAY_UPDATE) {
+			new_pipeline_delay = res_info->params[2];
+
+			if ((new_pipeline_delay >= s_ctrl->modeswitch_delay) &&
+				(new_pipeline_delay > CAM_PIPELINE_DELAY_0) &&
+				(new_pipeline_delay <= CAM_PIPELINE_DELAY_MAX)) {
+				s_ctrl->pipeline_delay = new_pipeline_delay;
+			} else {
+				CAM_ERR(CAM_SENSOR,
+					"Rejecting invalid pipeline delay %d (modeswitch_delay: %d)",
+					new_pipeline_delay, s_ctrl->modeswitch_delay);
+				rc = -EINVAL;
+			}
+		}
 	}
 
 	s_ctrl->is_res_info_updated = true;
 
 	/* If request id is 0, it will be during an initial config/acquire */
 	CAM_INFO(CAM_SENSOR,
-		"Sensor[%s-%d] Feature: 0x%x updated for request id: %lu, res index: %u, width: %d, height: %d, capability: %s, fps: %u",
+		"Sensor[%s-%d] Feature: 0x%x updated for request id: %lu, res index: %u, width: %d, height: %d, capability: %s, fps: %u, pipeline delay: %d ",
 		s_ctrl->sensor_name, s_ctrl->soc_info.index,
 		s_ctrl->sensor_res[idx].feature_mask,
 		s_ctrl->sensor_res[idx].request_id, s_ctrl->sensor_res[idx].res_index,
 		s_ctrl->sensor_res[idx].width, s_ctrl->sensor_res[idx].height,
-		s_ctrl->sensor_res[idx].caps, s_ctrl->sensor_res[idx].fps);
+		s_ctrl->sensor_res[idx].caps, s_ctrl->sensor_res[idx].fps,
+		s_ctrl->pipeline_delay);
 
 	return rc;
 }
