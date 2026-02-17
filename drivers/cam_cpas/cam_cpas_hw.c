@@ -5800,7 +5800,7 @@ static void cam_cpas_util_override_query_info(struct cam_cpas *cpas_core)
 		cpas_core->hw_info->query_override_lut.cpastop.lut &&
 		cpas_core->hw_info->query_override_lut.cpastop.size) {
 		src_query_lut = &cpas_core->hw_info->query_override_lut.cpastop;
-		dst_query_lut = (uint32_t *)cpas_core->cam_top_query;
+		dst_query_lut = (uint32_t *)&cpas_core->cam_top_query->cam_top_lut;
 		cam_common_update_lut(src_query_lut, dst_query_lut);
 	}
 
