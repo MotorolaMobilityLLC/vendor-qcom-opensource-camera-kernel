@@ -1214,9 +1214,9 @@ struct cam_vfe_top_ver4_query_dmi_reg_info tfe_common_reg_v1_top_query_reg = {
 };
 
 struct cam_vfe_bus_ver3_query_dmi_reg_info tfe_common_reg_v1_bus_query_reg = {
-	    .dmi_cfg                     = 0x14,
-	    .dmi_lut_cfg                 = 0x18,
-	    .dmi_data                    = 0x1C,
+	    .dmi_cfg                     = 0xD80,
+	    .dmi_lut_cfg                 = 0xD84,
+	    .dmi_data                    = 0xD88,
 	    .query_sel_val               = 1,
 };
 

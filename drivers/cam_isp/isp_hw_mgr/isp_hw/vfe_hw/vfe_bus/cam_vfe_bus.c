@@ -25,7 +25,7 @@ int cam_vfe_bus_read_hw_query(struct cam_hw_soc_info *soc_info,
 
 	/*Update the params in hw info from HW Query*/
 	if (hw_info->bus_version == CAM_VFE_BUS_VER_3_0) {
-		rc = cam_vfe_bus_ver3_read_hw_query(soc_info, hw_info->bus_hw_info);
+		rc = cam_vfe_bus_ver3_read_hw_query(soc_info, hw_info);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "Update bus query failed rc %d", rc);
 			return rc;

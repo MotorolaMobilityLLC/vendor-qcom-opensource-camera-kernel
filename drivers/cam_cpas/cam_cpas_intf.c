@@ -1478,6 +1478,41 @@ int cam_cpas_query_all_port_info(uint32_t core_type, uint32_t niu_type,
 }
 EXPORT_SYMBOL(cam_cpas_query_all_port_info);
 
+int cam_cpas_query_core_info(uint32_t core_id,
+	struct CAMERA_TOP_CORE *core_info)
+{
+	struct cam_hw_info *cpas_hw = NULL;
+	struct cam_cpas *cpas_core;
+	struct CAMERA_TOP_QUERY *cam_top_lut;
+
+	if (!CAM_CPAS_INTF_INITIALIZED()) {
+		CAM_ERR(CAM_CPAS, "cpas intf not initialized");
+		return -ENODEV;
+	}
+
+	cpas_hw = (struct cam_hw_info *) g_cpas_intf->hw_intf->hw_priv;
+	cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+
+	if (!core_info) {
+		CAM_ERR(CAM_CPAS, "Invalid port info");
+		return -EINVAL;
+	}
+
+	if (!cpas_core->cam_top_query) {
+		CAM_ERR(CAM_CPAS, "camera top query not available");
+		return -ENODEV;
+	}
+
+	if (core_id >= MAX_NUM_CAMERA_TOP_CORE)
+		return -EINVAL;
+
+	cam_top_lut = &cpas_core->cam_top_query->cam_top_lut;
+	memcpy(core_info, &cam_top_lut->core[core_id], sizeof(struct CAMERA_TOP_CORE));
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(cam_cpas_query_core_info);
+
 #ifdef ITRUSTEDCAMERADRIVER_OP_DYNAMICCONFIGUREFDPORT
 static int cam_cpas_handle_fd_port_config(uint32_t is_secure)
 {

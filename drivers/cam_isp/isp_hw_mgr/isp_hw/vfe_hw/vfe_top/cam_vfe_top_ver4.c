@@ -3001,6 +3001,51 @@ int cam_vfe_res_mux_deinit(
 	return 0;
 }
 
+static int cam_vfe_top_ver4_get_core_id(struct cam_hw_soc_info *soc_info,
+		struct cam_vfe_soc_private *soc_priv,
+		int *core_id)
+{
+	*core_id = -1;
+
+	if (soc_priv->is_ife_lite) {
+		switch (soc_info->index) {
+		case 0:
+			*core_id = CORE_ID_IFE_LITE_0;
+			break;
+		case 1:
+			*core_id = CORE_ID_IFE_LITE_1;
+			break;
+		default:
+			break;
+		}
+	} else {
+		switch (soc_info->index) {
+		case 0:
+			*core_id = CORE_ID_TFE_0;
+			break;
+		case 1:
+			*core_id = CORE_ID_TFE_1;
+			break;
+		case 2:
+			*core_id = CORE_ID_TFE_2;
+			break;
+		default:
+			break;
+		}
+	}
+
+	if (*core_id == -1) {
+		/* Should never reach here due to the index check above */
+		CAM_ERR(CAM_ISP, "Unexpected TFE index: %d, is_ife_lite: %d",
+				soc_info->index, soc_priv->is_ife_lite);
+		return -EINVAL;
+	}
+
+	CAM_DBG(CAM_ISP, "TFE core: is_ife_lite=%d, index=%d, core_id=%d",
+			soc_priv->is_ife_lite, soc_info->index, *core_id);
+	return 0;
+}
+
 static uint64_t cam_vfe_top_ver4_read_reg_base_query(void __iomem *base,
 	struct cam_vfe_top_ver4_query_dmi_reg_info *query_reg,
 	uint32_t id, uint32_t type)
@@ -3034,11 +3079,24 @@ int cam_vfe_top_ver4_read_hw_query(struct cam_hw_soc_info *soc_info,
 {
 	void __iomem                               *base        =  NULL;
 	struct cam_vfe_top_ver4_query_dmi_reg_info *query_reg   = NULL;
-	struct cam_vfe_hw_info                 *vfe_hw_info = NULL;
-	struct cam_vfe_top_ver4_hw_info        *hw_info = top_hw_info;
+	struct cam_vfe_top_ver4_hw_info            *hw_info = top_hw_info;
+	uint32_t                                    non_secure_offset = 0;
+	struct CAMERA_TOP_CORE                      core_info = {0};
+	struct cam_vfe_soc_private                 *soc_priv = soc_info->soc_private;
+	int core_id = -1;
+	int rc = 0;
 
-	vfe_hw_info = (struct cam_vfe_hw_info *)
-			container_of(top_hw_info, struct cam_vfe_hw_info, top_hw_info);
+	rc = cam_vfe_top_ver4_get_core_id(soc_info, soc_priv, &core_id);
+	if (rc)
+		return rc;
+
+	rc = cam_cpas_query_core_info(core_id, &core_info);
+	if (rc) {
+		CAM_ERR(CAM_ISP, "Failed to query core info for core_id %d, rc=%d", core_id, rc);
+		return rc;
+	}
+
+	non_secure_offset = core_info.core_nonsecure_base_addr_offset - core_info.core_base_addr;
 
 	base = soc_info->reg_map[VFE_CORE_BASE_IDX].mem_base;
 	query_reg = hw_info->query_reg;
@@ -3050,20 +3108,36 @@ int cam_vfe_top_ver4_read_hw_query(struct cam_hw_soc_info *soc_info,
 	hw_info->top_hm_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
 		query_reg->hm_id_top, CAM_QUERY_TYPE_HM);
 
-	if (hw_info->bayer_hm_supported)
+	/* calculation to make offsets relative core start address */
+	hw_info->top_hm_base -= non_secure_offset;
+
+	if (hw_info->bayer_hm_supported) {
 		hw_info->bayer_hm_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
 			query_reg->hm_id_bayer, CAM_QUERY_TYPE_HM);
+		hw_info->bayer_hm_base -= non_secure_offset;
+	}
 
-	if (query_reg->clc_id_haf)
+	if (query_reg->clc_id_haf) {
 		hw_info->haf_clc_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
 			query_reg->clc_id_haf, CAM_QUERY_TYPE_CLC);
+		hw_info->haf_clc_base -= non_secure_offset;
+	}
 
-	if (query_reg->clc_id_fcg)
+	if (query_reg->clc_id_fcg) {
 		hw_info->fcg_clc_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
 			query_reg->clc_id_fcg, CAM_QUERY_TYPE_CLC);
+		hw_info->fcg_clc_base -= non_secure_offset;
+	}
 
 	hw_info->bus_wr_base = cam_vfe_top_ver4_read_reg_base_query(base, query_reg,
 		query_reg->clc_id_bus_wr, CAM_QUERY_TYPE_CLC);
+
+	/* calculation to make offsets relative core start address */
+	hw_info->bus_wr_base -= non_secure_offset;
+
+	CAM_DBG(CAM_ISP, "base:0x%x, hw_id:0x%x, dev_name:%s, top hm base:0x%x, bus_wr_base:0x%x",
+		base, soc_info->hw_id, soc_info->dev_name,
+		hw_info->top_hm_base, hw_info->bus_wr_base);
 
 	return 0;
 }

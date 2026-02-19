@@ -1004,6 +1004,8 @@ int cam_common_wr_bus_read_hw_query(void __iomem *base,
 	cam_common_read_lut_util(lut, base, buff, num_entries);
 
 	/* Read NUM_MSF */
+	lut_entry_offset = offsetof(struct cam_wr_bus_hw_query_info_v1, num_msf_ports) / 4;
+	cam_io_w(lut_entry_offset, base + lut->dmi_cfg);
 	buff = (uint32_t *)&query_ptr->num_msf_ports;
 	*buff = cam_io_r(base + lut->dmi_data);
 
@@ -1013,6 +1015,8 @@ int cam_common_wr_bus_read_hw_query(void __iomem *base,
 	cam_common_read_lut_util(lut, base, buff, num_entries);
 
 	/* Read ADDR width */
+	lut_entry_offset = offsetof(struct cam_wr_bus_hw_query_info_v1, msf_cfg_addr_width) / 4;
+	cam_io_w(lut_entry_offset, base + lut->dmi_cfg);
 	buff = (uint32_t *)&query_ptr->msf_cfg_addr_width;
 	*buff = cam_io_r(base + lut->dmi_data);
 
@@ -1030,8 +1034,8 @@ int cam_common_wr_bus_read_hw_query(void __iomem *base,
 
 	/* Read Valid Client information */
 	lut_entry_offset = offsetof(struct cam_wr_bus_hw_query_info_v1, client)/4;
-	num_entries = (fls(query_ptr->client_present_0) + fls(query_ptr->client_present_1)) *
-		(sizeof(struct cam_bus_wr_client) / 4);
+	num_entries = (fls(query_ptr->client_present_0) +
+		fls(query_ptr->client_present_1)) * (sizeof(struct cam_bus_wr_client) / 4);
 	buff = (uint32_t *)query_ptr->client;
 	cam_io_w(lut_entry_offset, base + lut->dmi_cfg);
 	cam_common_read_lut_util(lut, base, buff, num_entries);
