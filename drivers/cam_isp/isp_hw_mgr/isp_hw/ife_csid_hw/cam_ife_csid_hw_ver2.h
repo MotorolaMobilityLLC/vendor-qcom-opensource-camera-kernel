@@ -264,7 +264,8 @@ struct cam_ife_csid_ver2_rup_aup_mask {
  * @qcfa_bin    :           qcfa binning enable/disable on path
  * @hor_ver_bin :           horizontal vertical binning enable/disable on path
  * @num_bytes_out:          Number of bytes out
- * @irq_handle:             IRQ handle
+ * @high_pri_irq_handle:    High priority IRQ handle
+ * @low_pri_irq_handle:     Low priority IRQ handle
  * @err_irq_handle:         Error IRQ handle
  * @discard_irq_handle:     IRQ handle for SOF when discarding initial frames
  * @irq_reg_idx:            IRQ Reg index
@@ -314,7 +315,8 @@ struct cam_ife_csid_ver2_path_cfg {
 	uint32_t                             hor_ver_bin;
 	uint32_t                             num_bytes_out;
 	uint32_t                             top_irq_handle;
-	uint32_t                             irq_handle;
+	uint32_t                             high_pri_irq_handle;
+	uint32_t                             low_pri_irq_handle;
 	uint32_t                             err_irq_handle;
 	uint32_t                             discard_irq_handle;
 	uint32_t                             irq_reg_idx;
@@ -728,33 +730,6 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t decode_format_payload_only;
 	uint32_t capabilities;
 	uint32_t sync_reset_ctrl_testbus_val;
-};
-
-/**
- * struct cam_ife_csid_secure_info: Contains all relevant info to be
- *                                  programmed for targets supporting
- *                                  this feature
- * @phy_sel:          Intermediate value for this mask. CSID passes
- *                    phy_sel.This variable's position at the top is to
- *                    be left unchanged, to have it be used correctly
- *                    in the cam_subdev_notify_message callback for
- *                    csiphy
- * @lane_cfg:         This value is similar to lane_assign in the PHY
- *                    driver, and is used to identify the particular
- *                    PHY instance with which this IFE session is
- *                    connected to.
- * @vc_mask:          Virtual channel masks (Unused for mobile usecase)
- * @csid_hw_idx_mask: Bit position denoting CSID(s) in use for secure
- *                    session
- * @cdm_hw_idx_mask:  Bit position denoting CDM in use for secure
- *                    session
- */
-struct cam_ife_csid_secure_info {
-	uint32_t phy_sel;
-	uint32_t lane_cfg;
-	uint64_t vc_mask;
-	uint32_t csid_hw_idx_mask;
-	uint32_t cdm_hw_idx_mask;
 };
 
 struct cam_ife_csid_ver2_reg_info {

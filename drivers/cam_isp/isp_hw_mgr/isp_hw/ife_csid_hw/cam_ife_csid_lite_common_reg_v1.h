@@ -970,7 +970,6 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.aup_mask                            = 0x200,
 		.rup_aup_set_mask                    = 0x1,
 		.top_irq_mask                        = {0x20000,},
-		.top_irq_mask                        = {0x200,},
 		.base                                = 0x3200,
 };
 

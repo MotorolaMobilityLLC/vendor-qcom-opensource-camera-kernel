@@ -674,6 +674,7 @@ static struct cam_camnoc_info cpas_camnoc_info_nrt = {
 	.ubwc_dec_mask = 0x3C,
 	.niu_present_mask = 0x700f03f,
 	.enable_sbm_irq_flag = cam_cpas_enable_sbm_irq_flag,
+	.dcd_div_offset = 0x6B08,
 };
 
 static struct cam_camnoc_info cpas_camnoc_info_pdx = {

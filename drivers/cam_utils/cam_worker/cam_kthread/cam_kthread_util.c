@@ -113,7 +113,6 @@ inline void cam_kthread_flush(struct cam_core_kthread *kthread)
 static void cam_kthread_process_task(struct cam_kthread_task *task)
 {
 	task->process_cb(task->priv, task->payload);
-	cam_kthread_put_task(task);
 }
 
 void cam_kthread_process(struct kthread_work *w)
@@ -159,6 +158,7 @@ void cam_kthread_process(struct kthread_work *w)
 
 			if (!unlikely(atomic_read(&worker_kthread->flush_in_process)))
 				cam_kthread_process_task(task);
+			cam_kthread_put_task(task);
 
 			cam_common_util_thread_switch_delay_detect(
 				worker_kthread->worker_name, "kthread execution",
@@ -519,7 +519,7 @@ int cam_kthread_create(char *name, int32_t num_tasks,
 				cam_kthread->worker_name, g_cam_kthread_info.result);
 	}
 
-	CAM_INFO(CAM_WORKER,
+	CAM_DBG(CAM_WORKER,
 		"Kthread creation succeed, kthread name: %s, num_tasks: %d, irq context: %u, is_prop_valid: %s, policy: %s, priority: %u, nice: %d, affinity: 0x%x",
 		cam_kthread->worker_name, num_tasks, in_irq,
 		CAM_BOOL_TO_YESNO(g_cam_kthread_info.is_prop_valid),
@@ -552,6 +552,7 @@ void cam_kthread_destroy(struct cam_core_kthread **cam_kthread)
 	struct cam_core_kthread *kthread;
 	struct cam_kthread_data *kthread_data, *tmp_kthread_data;
 	struct kthread_worker   *job = NULL;
+	struct cam_kthread_task *pool;
 	int                      i;
 
 	if (!cam_kthread || !*cam_kthread) {
@@ -568,12 +569,10 @@ void cam_kthread_destroy(struct cam_core_kthread **cam_kthread)
 	if (kthread->job) {
 		job = kthread->job;
 		kthread->job = NULL;
-		KTHREAD_RELEASE_LOCK(kthread, flags);
-		kthread_destroy_worker(job);
-		KTHREAD_ACQUIRE_LOCK(kthread, flags);
 	}
 
-	CAM_MEM_FREE(kthread->task.pool);
+	pool = kthread->task.pool;
+	kthread->task.pool = NULL;
 
 	/* Leave lists in stable state after freeing pool */
 	INIT_LIST_HEAD(&kthread->task.empty_head);
@@ -581,6 +580,7 @@ void cam_kthread_destroy(struct cam_core_kthread **cam_kthread)
 		INIT_LIST_HEAD(&kthread->task.process_head[i]);
 	*cam_kthread = NULL;
 	KTHREAD_RELEASE_LOCK(kthread, flags);
+
 	if (!kthread->in_irq)
 		mutex_destroy(&kthread->mutex_lock);
 
@@ -596,6 +596,12 @@ void cam_kthread_destroy(struct cam_core_kthread **cam_kthread)
 		}
 		mutex_unlock(&g_cam_kthread_info.kthread_list_mutex);
 	}
+
+	if (job)
+		kthread_destroy_worker(job);
+	if (pool)
+		CAM_MEM_FREE(pool);
+
 	CAM_MEM_FREE(kthread);
 }
 

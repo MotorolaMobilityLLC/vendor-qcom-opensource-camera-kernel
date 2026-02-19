@@ -1542,12 +1542,12 @@ static void cam_cpastop_save_camnoc_buff_fill_info_v2(
 			for (niu_index = 0, j = 0;
 				niu_index < CAM_CPAS_NIU_INDEX_MAX; niu_index++) {
 				niu_qos = camnoc_data->niu_qos[niu_index];
-				if (!niu_qos &&
+				if (!niu_qos ||
 					!(camnoc_info->niu_present_mask & BIT(niu_index)))
 					continue;
 
 				if (j >= CAM_CAMNOC_FILL_LVL_REG_INFO_MAX) {
-					CAM_WARN(CAM_CPAS,
+					CAM_WARN_RATE_LIMIT(CAM_CPAS,
 						"CPAS monitor reg info buffer full, max : %d",
 						j);
 					break;
@@ -1949,7 +1949,7 @@ static inline int32_t cam_cpastop_write_niu_qos_values(
 	uint32_t num_niu_multiplier, value;
 	struct cam_camnoc_xrt_reg_offset *reg_offset = NULL;
 
-	CAM_INFO(CAM_CPAS,
+	CAM_DBG(CAM_CPAS,
 		"Reading QoS settings port name: %s",
 		niu_qos->node_name);
 	reg_offset = curr_camnoc_info->reg_offset;

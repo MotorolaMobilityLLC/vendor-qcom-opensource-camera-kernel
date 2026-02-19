@@ -21,7 +21,9 @@
 #endif
 
 #define LED_CURRENT_TO_BRIGHTNESS(current, max_current) \
-	(((max_current) > 0) ? (int)((current) * LED_FULL)/(max_current) : LED_OFF)
+	(((max_current) > 0) ? \
+	(int)DIV_ROUND_UP(((uint64_t)(current) * LED_FULL), \
+	(uint64_t)(max_current)) : LED_OFF)
 
 int cam_flash_led_prepare(struct led_trigger *trigger, int options,
 	int *max_current, bool is_wled)

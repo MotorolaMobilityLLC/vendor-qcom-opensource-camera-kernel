@@ -2315,12 +2315,6 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		goto end;
 
 	if (trigger == CAM_TRIGGER_POINT_SOF) {
-		if (slot->status == CRM_SLOT_STATUS_NO_REQ) {
-			CAM_DBG(CAM_CRM, "No Pending req");
-			rc = 0;
-			__cam_req_mgr_notify_frame_skip(link, trigger);
-			goto end;
-		}
 
 		/*
 		 * Update the timestamp in session lock protection
@@ -2328,6 +2322,13 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		 */
 		link->prev_sof_timestamp = link->sof_timestamp;
 		link->sof_timestamp = trigger_data->sof_timestamp_val;
+
+		if (slot->status == CRM_SLOT_STATUS_NO_REQ) {
+			CAM_DBG(CAM_CRM, "No Pending req");
+			rc = 0;
+			__cam_req_mgr_notify_frame_skip(link, trigger);
+			goto end;
+		}
 
 		/* Use half frame interval to detect the work congestion */
 		work_sched_timeout = CAM_REQ_MGR_HALF_FRAME_DURATION(link->sof_timestamp -
@@ -4954,7 +4955,7 @@ static int cam_req_mgr_cb_notify_trigger(
 			/* Early apply is disabled when deferred cdm meta might be applied */
 			if (in_q->slot[next_idx].status == CRM_SLOT_STATUS_NO_REQ) {
 				spin_unlock_bh(&link->req.reset_link_spin_lock);
-				CAM_WARN(CAM_CRM,
+				CAM_DBG(CAM_CRM,
 					"There's no request in next link slot, deferred cdm meta might be triggered, postpone it to EPOCH0 apply, next_idx: %d, link hdl: 0x%x",
 					next_idx, link->link_hdl);
 				goto end;

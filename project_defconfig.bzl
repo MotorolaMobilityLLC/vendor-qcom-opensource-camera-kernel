@@ -35,14 +35,19 @@ project_configs = select({
     ":canoe": dependency_config + [
         "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
     ],
-    ":art": [
+    ":alor-le": dependency_config + [
+        "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
+    ],
+    ":art": dependency_config + [
         "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
         "CONFIG_SPECTRA_PP=y",
-        "CONFIG_TARGET_SYNX_ENABLE=y",
-        "CONFIG_SPECTRA_DOMAIN_ID_SECURE_CAMERA=y",
-        "CONFIG_SPECTRA_SECURE_CAMERA_25=y",
         "CONFIG_NRT_MAP_WORKER_KTHREAD=y",
     ],
+    ":art16k": dependency_config + [
+        "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
+        "CONFIG_SPECTRA_PP=y",
+        "CONFIG_NRT_MAP_WORKER_KTHREAD=y",
+     ],
     ":chora": [
         "CONFIG_SPECTRA_CRE=y",
         "CONFIG_SPECTRA_SECURE_CAMERA_25=y",
