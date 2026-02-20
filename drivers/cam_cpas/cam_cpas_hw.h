@@ -722,6 +722,7 @@ struct camnoc_query_port_hash_map {
  * @monitor_head: Monitor array head
  * @monitor_entries: cpas monitor array
  * @camnoc_rt_idx: index to real time camnoc info array
+ * @disable_dcd_div_program: Whether to explicitly disable dcd div programming
  * @full_state_dump: Whether to enable full cpas state dump or not
  * @smart_qos_dump: Whether to dump smart qos information on update
  * @slave_err_irq_en: Whether slave error irq is enabled to detect memory
@@ -771,6 +772,7 @@ struct cam_cpas {
 	atomic64_t  monitor_head;
 	struct cam_cpas_monitor monitor_entries[CAM_CPAS_MONITOR_MAX_ENTRIES];
 	int8_t camnoc_rt_idx;
+	bool disable_dcd_div_program;
 	bool full_state_dump;
 	bool smart_qos_dump;
 	bool slave_err_irq_en[CAM_CAMNOC_HW_TYPE_MAX];

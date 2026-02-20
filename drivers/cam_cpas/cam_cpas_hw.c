@@ -5396,6 +5396,9 @@ static int cam_cpas_util_create_debugfs(struct cam_cpas *cpas_core)
 	/* Store parent inode for cleanup in caller */
 	cpas_core->dentry = dbgfileptr;
 
+	debugfs_create_bool("disable_dcd_div_program", 0644,
+		cpas_core->dentry, &cpas_core->disable_dcd_div_program);
+
 	debugfs_create_bool("ahb_bus_scaling_disable", 0644,
 		cpas_core->dentry, &cpas_core->ahb_bus_scaling_disable);
 
@@ -6034,6 +6037,7 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_core->cpas_header_dump = false;
 	cpas_core->cpas_query_dump = false;
 	cpas_core->force_core_secure = false;
+	cpas_core->disable_dcd_div_program = false;
 
 	atomic64_set(&cpas_core->monitor_head, -1);
 

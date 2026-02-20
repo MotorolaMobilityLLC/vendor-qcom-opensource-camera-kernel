@@ -842,7 +842,7 @@ static int cam_cpastop_handle_ubwc_enc_err(enum cam_camnoc_hw_type camnoc_type,
 			curr_camnoc_info->irq_err[i].err_status.offset);
 
 	/* Let clients handle the UBWC errors */
-	CAM_DBG(CAM_CPAS,
+	CAM_INFO_RATE_LIMIT(CAM_CPAS,
 		"[%s] ubwc enc err [%d]: offset[0x%x] value[0x%x]",
 		g_camnoc_names[camnoc_type], i,
 		curr_camnoc_info->irq_err[i].err_status.offset,
@@ -863,7 +863,7 @@ static int cam_cpastop_handle_ubwc_dec_err(enum cam_camnoc_hw_type camnoc_type,
 		curr_camnoc_info->irq_err[i].err_status.offset);
 
 	/* Let clients handle the UBWC errors */
-	CAM_DBG(CAM_CPAS,
+	CAM_INFO_RATE_LIMIT(CAM_CPAS,
 		"[%s] ubwc dec err status [%d]: offset[0x%x] value[0x%x] thr_err=%d, fcl_err=%d, len_md_err=%d, format_err=%d",
 		g_camnoc_names[camnoc_type], i,
 		curr_camnoc_info->irq_err[i].err_status.offset, dec_err->decerr_status.value,
@@ -2186,6 +2186,10 @@ static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw)
 
 	if (!soc_private->enable_secure_qos_update) {
 		for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
+			/* No QoS programming for camnoc PDX */
+			if (i == CAM_CAMNOC_HW_PDX)
+				continue;
+
 			curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
 			hw_info_version = cpas_core->hw_info->hw_info_version;
 			CAM_DBG(CAM_CPAS, "camnoc_info[%d]: %p hw_version: %d ",
@@ -2243,7 +2247,8 @@ static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw)
 	}
 
 	curr_camnoc_info = cpas_core->hw_info->camnoc_info[CAM_CAMNOC_HW_NRT];
-	if (curr_camnoc_info && curr_camnoc_info->dcd_div_offset) {
+	if (curr_camnoc_info && curr_camnoc_info->dcd_div_offset &&
+		!cpas_core->disable_dcd_div_program) {
 		index = cpas_core->regbase_index[CAM_CPAS_REG_CAMNOC_NRT];
 
 		CAM_DBG(CAM_CPAS, "Writing DCD Div factor 0x4, offset 0x%x",
