@@ -86,7 +86,10 @@ static void __cam_pp_hw_mgr_cleanup_req(
 
 	idx = pp_req->list_entry_idx;
 
-	/* Check if anything else needs cleaning up */
+	/* Performs necessary request cleanup */
+	if (pp_req->merged_ip_fence > 0)
+		cam_sync_destroy(pp_req->merged_ip_fence);
+
 	cam_mem_put_cpu_buf(pp_req->kmd_cmd_buf_info.handle);
 	pp_req->state = CAM_PP_REQ_INVALID_STATE;
 	CAM_MEM_FREE(pp_req->cdm_cmd);
@@ -1499,6 +1502,21 @@ static int __cam_pp_hw_mgr_calc_accumulated_base_clk(
 	return 0;
 }
 
+static inline int __cam_pp_hw_mgr_get_dcvs_stream_type(
+	uint32_t stream_type)
+{
+	switch (stream_type) {
+	case CAM_PP_STREAM_TYPE_RT:
+		return CAM_COMMON_DCVS_RT_STREAM;
+	case CAM_PP_STREAM_TYPE_SRT:
+		return CAM_COMMON_DCVS_SRT_STREAM;
+	case CAM_PP_STREAM_TYPE_NRT:
+		return CAM_COMMON_DCVS_NRT_STREAM;
+	default:
+		return 0;
+	}
+}
+
 static int __cam_pp_hw_mgr_req_clk_update(
 	struct cam_pp_hw_mgr_ctx_request *pp_req,
 	struct cam_pp_hw_ctx_data *ctx_data)
@@ -1536,6 +1554,7 @@ static int __cam_pp_hw_mgr_req_clk_update(
 	input_param.current_frame_cycle = ctx_data->ctx_clk_bw_info.ctx_curr_fc;
 	input_param.requested_base_clk = required_base_clk;
 	input_param.current_running_clk = ctx_data->device_info->dev_clk_bw_info->running_clk;
+	input_param.stream_type = __cam_pp_hw_mgr_get_dcvs_stream_type(ctx_data->stream_type);
 
 	CAM_DBG(CAM_PP,
 		"%s: Req: %lld frame_cycles: %u [curr_fc: %u] budget: %u accum_base_clk: %u required_base_clk: %u pending_req_cnt: %u rt: %s",
@@ -1748,7 +1767,8 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 	ctx_data = prepare->ctxt_to_hw_map;
 	switch (blob_type) {
 	case CAM_COMMON_BUS_RD_CFG_BLOB: {
-		struct cam_common_bus_rd_blob_config *rd_blob_config;
+		struct cam_common_bus_rd_blob_config *rd_blob_config, *rd_blob_config_u;
+		size_t blob_upd_size;
 
 		if (blob_size < sizeof(struct cam_common_bus_rd_blob_config)) {
 			CAM_ERR(CAM_PP, "%s: Invalid blob size: %u",
@@ -1756,24 +1776,29 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 			return -EINVAL;
 		}
 
-		rd_blob_config = (struct cam_common_bus_rd_blob_config *)blob_data;
+		rd_blob_config_u = (struct cam_common_bus_rd_blob_config *)blob_data;
 
-		if ((!rd_blob_config->num_ports) ||
-			(rd_blob_config->num_ports == 0xffffffff)) {
+		if ((!rd_blob_config_u->num_ports) ||
+			(rd_blob_config_u->num_ports == 0xffffffff)) {
 			CAM_ERR(CAM_PP, "%s: Invalid num_ports %u in rd config blob",
-				ctx_data->ctx_id_string, rd_blob_config->num_ports);
+				ctx_data->ctx_id_string, rd_blob_config_u->num_ports);
 			return -EINVAL;
 		}
 
-		if (blob_size < (sizeof(struct cam_common_bus_rd_blob_config) +
-			(rd_blob_config->num_ports) *
-			sizeof(struct cam_common_bus_rd_port_config))) {
+		blob_upd_size = (sizeof(struct cam_common_bus_rd_blob_config) +
+			(rd_blob_config_u->num_ports) *
+			sizeof(struct cam_common_bus_rd_port_config));
+		if (blob_size < blob_upd_size) {
 			CAM_ERR(CAM_PP, "%s: Invalid blob size [expected %lu actual %lu]",
-				ctx_data->ctx_id_string, blob_size,
-				sizeof(struct cam_common_bus_rd_blob_config) +
-				(rd_blob_config->num_ports) *
-				sizeof(struct cam_common_bus_rd_port_config));
+				ctx_data->ctx_id_string, blob_upd_size, blob_size);
 			return -EINVAL;
+		}
+
+		rc = cam_common_mem_kdup((void **)&rd_blob_config,
+			rd_blob_config_u, blob_upd_size);
+		if (rc) {
+			CAM_ERR(CAM_PP, "Failed to allocate & copy rd blob info rc: %d", rc);
+			return rc;
 		}
 
 		rc = __cam_pp_handle_blob_read_config_update(blob_info->pp_req, ctx_data,
@@ -1781,10 +1806,12 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 		if (rc)
 			CAM_ERR(CAM_PP, "Read blob config update failed on ctx: %s rc: %d",
 				ctx_data->ctx_id_string, rc);
+		cam_common_mem_free(rd_blob_config);
 	}
 		break;
 	case CAM_COMMON_BUS_WR_CFG_BLOB: {
-		struct cam_common_bus_wr_blob_config *wr_blob_config;
+		struct cam_common_bus_wr_blob_config *wr_blob_config, *wr_blob_config_u;
+		size_t blob_upd_size;
 
 		if (blob_size < sizeof(struct cam_common_bus_wr_blob_config)) {
 			CAM_ERR(CAM_PP, "%s: Invalid blob size: %u",
@@ -1792,24 +1819,29 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 			return -EINVAL;
 		}
 
-		wr_blob_config = (struct cam_common_bus_wr_blob_config *)blob_data;
+		wr_blob_config_u = (struct cam_common_bus_wr_blob_config *)blob_data;
 
-		if ((!wr_blob_config->num_ports) ||
-			(wr_blob_config->num_ports == 0xffffffff)) {
+		if ((!wr_blob_config_u->num_ports) ||
+			(wr_blob_config_u->num_ports == 0xffffffff)) {
 			CAM_ERR(CAM_PP, "%s: Invalid num_ports %u in wr config blob",
-				ctx_data->ctx_id_string, wr_blob_config->num_ports);
+				ctx_data->ctx_id_string, wr_blob_config_u->num_ports);
 			return -EINVAL;
 		}
 
-		if (blob_size < (sizeof(struct cam_common_bus_wr_blob_config) +
-			(wr_blob_config->num_ports) *
-			sizeof(struct cam_common_bus_wr_port_cfg))) {
+		blob_upd_size = (sizeof(struct cam_common_bus_wr_blob_config) +
+			(wr_blob_config_u->num_ports) *
+			sizeof(struct cam_common_bus_wr_port_cfg));
+		if (blob_size < blob_upd_size) {
 			CAM_ERR(CAM_PP, "%s: Invalid blob size [expected %lu actual %lu]",
-				ctx_data->ctx_id_string, blob_size,
-				sizeof(struct cam_common_bus_wr_blob_config) +
-				(wr_blob_config->num_ports) *
-				sizeof(struct cam_common_bus_wr_port_cfg));
+				ctx_data->ctx_id_string, blob_upd_size, blob_size);
 			return -EINVAL;
+		}
+
+		rc = cam_common_mem_kdup((void **)&wr_blob_config,
+			wr_blob_config_u, blob_upd_size);
+		if (rc) {
+			CAM_ERR(CAM_PP, "Failed to allocate & copy wr blob info rc: %d", rc);
+			return rc;
 		}
 
 		rc = __cam_pp_handle_blob_write_config_update(blob_info->pp_req, ctx_data,
@@ -1817,10 +1849,11 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 		if (rc)
 			CAM_ERR(CAM_PP, "Write blob config update failed on ctx: %s rc: %d",
 				ctx_data->ctx_id_string, rc);
+		 cam_common_mem_free(wr_blob_config);
 	}
 		break;
 	case CAM_PP_GENERIC_BLOB_TYPE_CLK_BW_INFO: {
-		struct cam_pp_clk_bw_update *clk_bw_update_blob;
+		struct cam_pp_clk_bw_update *clk_bw_update_blob, *clk_bw_update_blob_u;
 		struct cam_pp_hw_mgr_clk_bw_update *clk_bw_update;
 		struct cam_pp_hw_mgr_ctx_request *pp_req = blob_info->pp_req;
 		size_t blob_upd_size;
@@ -1831,20 +1864,27 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 			return -EINVAL;
 		}
 
-		clk_bw_update_blob = (struct cam_pp_clk_bw_update *)blob_data;
-		if ((clk_bw_update_blob->num_paths == 0) ||
-			(clk_bw_update_blob->num_paths > CAM_PP_MAX_PER_PATH_VOTES)) {
+		clk_bw_update_blob_u = (struct cam_pp_clk_bw_update *)blob_data;
+		if ((clk_bw_update_blob_u->num_paths == 0) ||
+			(clk_bw_update_blob_u->num_paths > CAM_PP_MAX_PER_PATH_VOTES)) {
 			CAM_ERR(CAM_PP, "Invalid number of paths: %u",
-				clk_bw_update_blob->num_paths);
+				clk_bw_update_blob_u->num_paths);
 			return -EINVAL;
 		}
 
 		blob_upd_size = sizeof(struct cam_pp_clk_bw_update) +
-			(clk_bw_update_blob->num_paths *
-			sizeof(struct cam_pp_clk_bw_update));
+			(clk_bw_update_blob_u->num_paths *
+			sizeof(struct cam_axi_per_path_bw_vote));
 		if (blob_size < blob_upd_size) {
 			CAM_ERR(CAM_PP, "Invalid blob size: %u", blob_size);
 			return -EINVAL;
+		}
+
+		rc = cam_common_mem_kdup((void **)&clk_bw_update_blob,
+			clk_bw_update_blob_u, blob_upd_size);
+		if (rc) {
+			CAM_ERR(CAM_PP, "Failed to allocate & copy bw info rc: %d", rc);
+			return rc;
 		}
 
 		clk_bw_update = &pp_req->clk_bw_update;
@@ -1872,6 +1912,7 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 			ctx_data->ctx_id_string, pp_req->request_id,
 			clk_bw_update_blob->budget_ns, clk_bw_update_blob->frame_cycles,
 			clk_bw_update_blob->rt_flag);
+		 cam_common_mem_free(clk_bw_update_blob);
 	}
 		break;
 	default:
@@ -1994,11 +2035,10 @@ static int __cam_pp_hw_mgr_process_cmd_buf_desc(
 	int rc = -EINVAL, i;
 	uintptr_t cpu_addr;
 	size_t len;
-	struct cam_pp_config_meta *pp_config_meta;
+	struct cam_pp_config_meta *pp_config_meta, *pp_config_meta_u;
 	struct cam_cmd_buf_desc *cmd_desc = (struct cam_cmd_buf_desc *)
 		((uint32_t *)&pkt->payload_flex + pkt->cmd_buf_offset / 4);
 
-	pp_req->cmd_buf_mem_hdl = -1;
 	for (i = 0; i < pkt->num_cmd_buf; i++) {
 		rc = cam_packet_util_validate_cmd_desc(&cmd_desc[i]);
 		if (rc)
@@ -2008,11 +2048,10 @@ static int __cam_pp_hw_mgr_process_cmd_buf_desc(
 		case CAM_PP_PKT_META_CONFIG_TYPE: {
 			size_t exp_size = 0;
 
-			if (pp_req->cmd_buf_mem_hdl >= 0) {
+			if (pp_req->config_meta) {
 				CAM_ERR(CAM_PP,
-					"Meta: %u already configured for req: %llu ctx: %s",
-					cmd_desc[i].meta_data, pp_req->request_id,
-					ctx_data->ctx_id_string);
+					"Config meta already configured for req: %llu ctx: %s",
+					pp_req->request_id, ctx_data->ctx_id_string);
 				return -EINVAL;
 			}
 
@@ -2034,28 +2073,40 @@ static int __cam_pp_hw_mgr_process_cmd_buf_desc(
 					cmd_desc[i].mem_handle, pp_req->request_id,
 					ctx_data->ctx_id_string);
 				rc = -EINVAL;
-				goto put_buf;
+				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				goto end;
 			}
 
-			pp_config_meta = (struct cam_pp_config_meta *)cpu_addr;
+			pp_config_meta_u = (struct cam_pp_config_meta *)
+				(((uint8_t *)cpu_addr) + cmd_desc[i].offset);
 
-			exp_size = __cam_pp_hw_mgr_compute_meta_config_size(pp_config_meta);
+			exp_size = __cam_pp_hw_mgr_compute_meta_config_size(pp_config_meta_u);
 			if (len < exp_size) {
 				CAM_ERR(CAM_PP,
 					"Size mismatch exp: %zu actual: %zu for req: %llu ctx: %s",
 					exp_size, len, pp_req->request_id,
 					ctx_data->ctx_id_string);
 				rc = -EINVAL;
-				goto put_buf;
+				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				goto end;
 			}
 
-			rc = __cam_pp_hw_mgr_validate_pp_config_meta(pp_config_meta, ctx_data,
+			rc = __cam_pp_hw_mgr_validate_pp_config_meta(pp_config_meta_u, ctx_data,
 				pp_req);
-			if (rc)
-				goto put_buf;
+			if (rc) {
+				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				goto end;
+			}
 
+			rc = cam_common_mem_kdup((void **)&pp_config_meta,
+				pp_config_meta_u, exp_size);
+			if (rc) {
+				CAM_ERR(CAM_PP, "Failed to allocate & copy config meta rc: %d", rc);
+				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				goto end;
+			}
+			pp_req->config_meta = pp_config_meta;
 			cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
-			pp_req->cmd_buf_mem_hdl = cmd_desc[i].mem_handle;
 		}
 			break;
 		case CAM_PP_PKT_META_BLOB_TYPE: {
@@ -2074,10 +2125,14 @@ static int __cam_pp_hw_mgr_process_cmd_buf_desc(
 		}
 	}
 
-	return rc;
+	if (!pp_req->config_meta) {
+		CAM_ERR(CAM_PP,
+			"No config meta provided for req: %llu on ctx: %s",
+			pp_req->request_id, ctx_data->ctx_id_string);
+		rc = -EINVAL;
+	}
 
-put_buf:
-	cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+end:
 	return rc;
 }
 
@@ -2243,17 +2298,20 @@ static int __cam_pp_hw_mgr_process_io_config(
 
 			prepare_args->in_map_entries[0].sync_id = merged_sync_in_obj;
 			prepare_args->num_in_map_entries = 1;
+			pp_req->merged_ip_fence = merged_sync_in_obj;
 			CAM_DBG(CAM_REQ|CAM_PP, "%s: req_id: %llu merged input sync obj: %d",
 				ctx_data->ctx_id_string, packet->header.request_id,
 				merged_sync_in_obj);
 		} else if (prepare_args->num_in_map_entries == 1) {
 			prepare_args->in_map_entries[0].sync_id = sync_in_obj[0];
 			prepare_args->num_in_map_entries = 1;
+			pp_req->merged_ip_fence = -1;
 		}
 	} else {
 		CAM_DBG(CAM_PP, "%s: No input fences for req id: %llu",
 			ctx_data->ctx_id_string, packet->header.request_id);
 		prepare_args->num_in_map_entries = 0;
+		pp_req->merged_ip_fence = -1;
 	}
 
 	CAM_MEM_FREE(sync_in_obj);
@@ -2509,24 +2567,15 @@ static int __cam_pp_hw_mgr_prepare_cdm_packet(
 {
 	int rc;
 	char buffer[256];
-	uintptr_t cpu_addr;
-	size_t len;
 	struct cam_pp_hw_mgr *hw_mgr = (struct cam_pp_hw_mgr *)ctx_data->hw_mgr_priv;
 	struct cam_pp_hw_cdm_bl_prep_params bl_prep_params = {0};
-
-	rc = cam_mem_get_cpu_buf(pp_req->cmd_buf_mem_hdl, &cpu_addr, &len);
-	if (rc || !cpu_addr) {
-		CAM_ERR(CAM_PP, "Failed to get cpu addr for cmd buf hdl 0x%x",
-			pp_req->cmd_buf_mem_hdl);
-		return -EINVAL;
-	}
 
 	snprintf(buffer, sizeof(buffer), "%s Req: %llu", ctx_data->ctx_id_string,
 		pp_req->request_id);
 	bl_prep_params.caller_id = (const char *)buffer;
 	bl_prep_params.nrt_stripes_for_arb = ctx_data->acq_inputs.nrt_stripes_arb;
 	bl_prep_params.stream_type = ctx_data->stream_type;
-	bl_prep_params.pp_config_meta = (struct cam_pp_config_meta *)cpu_addr;
+	bl_prep_params.pp_config_meta = pp_req->config_meta;
 	bl_prep_params.rd_io_mask = pp_req->rd_io_mask;
 	bl_prep_params.wr_io_mask = pp_req->wr_io_mask;
 	bl_prep_params.rd_io_cfg = &pp_req->rd_io_cfg[0];
@@ -2549,7 +2598,6 @@ static int __cam_pp_hw_mgr_prepare_cdm_packet(
 		CAM_ERR(CAM_PP, "Failed to prep cdm packet req: %llu ctx: %s rc: %d",
 			pp_req->request_id, ctx_data->ctx_id_string, rc);
 
-	cam_mem_put_cpu_buf(pp_req->cmd_buf_mem_hdl);
 	return rc;
 }
 
@@ -2683,6 +2731,8 @@ static int __cam_pp_hw_mgr_prepare_update(void *hw_mgr_priv,
 	pp_req = ctx_data->req_list[request_idx];
 	pp_req->request_id = packet->header.request_id;
 	pp_req->list_entry_idx = request_idx;
+	pp_req->config_meta = NULL;
+	pp_req->merged_ip_fence = -1;
 
 	rc = __cam_pp_hw_mgr_allocate_for_passes(hw_mgr->device_cfg->striping_en,
 		hw_mgr->device_cfg->max_passes_supported, pp_req);
@@ -2733,16 +2783,16 @@ static int __cam_pp_hw_mgr_prepare_update(void *hw_mgr_priv,
 		CAM_ERR(CAM_PP,
 			"Req: %d failed in parsing cmd buffer desc ctx: %s rc: %d",
 			packet->header.request_id, ctx_data->ctx_id_string, rc);
-		goto put_kmd_buf;
+		goto put_cmd_buf;
 	}
 
 	rc = __cam_pp_hw_mgr_prepare_cdm_packet(prepare_args, ctx_data, pp_req);
 	if (rc)
-		goto put_kmd_buf;
+		goto put_cmd_buf;
 
 	rc = __cam_pp_hw_mgr_allocate_cdm_cmd(&pp_req->cdm_cmd);
 	if (rc)
-		goto put_kmd_buf;
+		goto put_cmd_buf;
 
 	CAM_DBG(CAM_PP, "Req: %llu prepared for stream: %s",
 		pp_req->request_id, ctx_data->ctx_id_string);
@@ -2754,11 +2804,23 @@ static int __cam_pp_hw_mgr_prepare_update(void *hw_mgr_priv,
 	if (cam_presil_mode_enabled())
 		pp_req->packet = packet;
 
+	if (pp_req->config_meta) {
+		cam_common_mem_free(pp_req->config_meta);
+		pp_req->config_meta = NULL;
+	}
+
 	mutex_unlock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
 	return rc;
+put_cmd_buf:
+	if (pp_req->config_meta) {
+		cam_common_mem_free(pp_req->config_meta);
+		pp_req->config_meta = NULL;
+	}
 put_kmd_buf:
 	cam_mem_put_cpu_buf(pp_req->kmd_cmd_buf_info.handle);
 free_req:
+	if (pp_req->merged_ip_fence > 0)
+		cam_sync_destroy(pp_req->merged_ip_fence);
 	__cam_pp_hw_mgr_free_pass_info(pp_req);
 free_req_holder:
 	CAM_MEM_FREE(ctx_data->req_list[request_idx]);

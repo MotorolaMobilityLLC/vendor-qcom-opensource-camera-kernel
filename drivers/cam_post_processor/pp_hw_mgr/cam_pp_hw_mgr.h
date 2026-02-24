@@ -196,7 +196,8 @@ struct cam_pp_hw_mgr_clk_bw_update {
  *                     using a bitmask
  * @wr_io_cfg:         Write IO config associated with this request
  * @rd_io_cfg:         Read IO config associated with this request
- * @cmd_buf_mem_hdl:   Mem handle corresponding to the post processor config meta
+ * @merged_ip_fence:   Merged input fence if any associated with this request
+ * @config_meta:       Primary config meta cmd buffer associated with this request
  * @packet:            Packet data structure for presil infra
  * @clk_bw_update:     Clock & BW update for this request
  */
@@ -219,7 +220,8 @@ struct cam_pp_hw_mgr_ctx_request {
 		wr_io_cfg[CAM_PP_HW_MGR_CTX_MAX_RES];
 	struct cam_pp_hw_io_config
 		rd_io_cfg[CAM_PP_HW_MGR_CTX_MAX_RES];
-	int32_t cmd_buf_mem_hdl;
+	int merged_ip_fence;
+	struct cam_pp_config_meta *config_meta;
 	void *packet;
 	struct cam_pp_hw_mgr_clk_bw_update clk_bw_update;
 };
