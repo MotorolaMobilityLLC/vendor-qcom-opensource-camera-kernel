@@ -1919,6 +1919,9 @@ parse_ahb_table:
 	soc_private->enable_smart_qos = of_property_read_bool(of_node,
 			"enable-smart-qos");
 
+	soc_private->enable_nrt_qos = of_property_read_bool(of_node,
+		"enable-nrt-qos");
+
 	rc = cam_cpastop_populate_smart_qos(soc_private, of_node);
 	if (rc) {
 		CAM_ERR(CAM_CPAS, "Unable to populate Smart QOS, rc: %d", rc);

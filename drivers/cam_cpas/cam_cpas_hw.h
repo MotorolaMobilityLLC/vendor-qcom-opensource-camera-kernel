@@ -731,6 +731,7 @@ struct camnoc_query_port_hash_map {
  * @force_hlos_drv: Whether to force disable DRV voting
  * @force_cesta_sw_client: Whether to force voting through cesta sw client
  * @force_core_secure: Whether to force ife and cdm core to secure access mode
+ * @enable_nrt_qos: Whether NRT QoS modulation is enabled or disabled
  * @hlos_axi_floor_lvl: Determined hlos axi floor level across all clients
  * @hlos_full_tree_axi_clk_lvl: Determined/applied hlos full tree axi clk level
  * @hlos_rt_tree_axi_clk_lvl: Determined/applied hlos axi RT clk rate
@@ -780,6 +781,7 @@ struct cam_cpas {
 	bool force_hlos_drv;
 	bool force_cesta_sw_client;
 	bool force_core_secure;
+	bool enable_nrt_qos;
 	enum cam_vote_level hlos_axi_floor_lvl;
 	enum cam_vote_level hlos_full_tree_axi_clk_lvl;
 	int64_t             hlos_rt_tree_axi_clk_rate;

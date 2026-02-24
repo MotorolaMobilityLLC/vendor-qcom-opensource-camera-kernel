@@ -987,6 +987,15 @@ bool cam_cpas_is_feature_supported(uint32_t flag, uint32_t hw_map,
 	uint32_t *fuse_val);
 
 /**
+ * cam_cpas_is_nrt_qos_modulation_enabled()
+ *
+ * @brief: API to check whether nrt qos modulation is enabled or not
+ *
+ * @return True if feature is enabled
+ */
+bool cam_cpas_is_nrt_qos_modulation_enabled(void);
+
+/**
  * cam_cpas_axi_util_path_type_to_string()
  *
  * @brief: API to get string for given path type

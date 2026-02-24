@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2019, 2021 The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _HFI_DEFS_H_
@@ -91,6 +91,11 @@
 #define CAMERAICP_HFI_ERR_MESSAGE_SIZE 1001
 #define CAMERAICP_HFI_QUEUE_EMPTY      1002
 #define CAMERAICP_HFI_QUEUE_FULL       1003
+
+/* HFI Specified cores */
+#define HFI_HW_CORE_IPE 0
+#define HFI_HW_CORE_OFE 1
+#define HFI_HW_CORE_BPS 2
 
 /* Core level commands */
 /* IPE/BPS core Commands */
@@ -217,6 +222,7 @@
 #define HFI_PROP_SYS_ICP_RAMDUMP_MODE      (HFI_PROPERTY_ICP_COMMON_START + 0xb)
 #define HFI_PROP_SYS_OFE_PC                (HFI_PROPERTY_ICP_COMMON_START + 0xc)
 #define HFI_PROP_SYS_MEM_REGIONS           (HFI_PROPERTY_ICP_COMMON_START + 0xe)
+#define HFI_PROPERTY_QOS_PARAMS            (HFI_PROPERTY_ICP_COMMON_START + 0x10)
 
 /* Capabilities reported at sys init */
 #define HFI_CAPS_PLACEHOLDER_1         (HFI_COMMON_BASE + 0x1)
@@ -422,6 +428,31 @@ struct hfi_cmd_prop {
 		uint32_t prop_data[1];
 		__DECLARE_FLEX_ARRAY(uint32_t, prop_data_flex);
 	};
+} __packed;
+
+/**
+ * struct hfi_session_qos_params
+ *
+ * @fw_handle                : FW handle id for the session
+ * @target_completion_cycles : Target completion cycles considering concurrent sessions workload
+ */
+struct hfi_session_qos_params {
+	uint32_t     fw_handle;
+	uint32_t     target_completion_cycles;
+} __packed;
+
+/**
+ * struct hfi_cmd_qos_params - HFI cmd to set NRT QoS modulation registers
+ *
+ * @core_id      : Hardware ID for QoS parameters
+ * @num_sessions : Number of active sessions for QoS parameters array
+ * @qos_params   : QoS parameters array per session
+ * @HFI_PROPERTY_QOS_PARAMS
+ */
+struct hfi_cmd_qos_params {
+	uint32_t                      core_id;
+	uint32_t                      num_sessions;
+	struct hfi_session_qos_params qos_params[];
 } __packed;
 
 /**

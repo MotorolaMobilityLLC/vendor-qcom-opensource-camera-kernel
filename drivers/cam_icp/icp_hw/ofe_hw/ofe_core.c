@@ -392,7 +392,7 @@ int cam_ofe_process_cmd(void *device_priv, uint32_t cmd_type,
 		uint32_t clk_rate = clk_upd_cmd->curr_clk_rate;
 		int32_t clk_level = 0, err = 0;
 
-		CAM_DBG(CAM_PERF|CAM_ICP, "ofe_src_clk rate = %d", (int)clk_rate);
+		CAM_DBG(CAM_PERF|CAM_ICP, "ofe_src_clk rate = %u", clk_rate);
 
 		if (!core_info->clk_enable) {
 			if (clk_upd_cmd->dev_pc_enable) {
@@ -412,15 +412,14 @@ int cam_ofe_process_cmd(void *device_priv, uint32_t cmd_type,
 					CAM_ERR(CAM_ICP, "OFE resume failed");
 			}
 		}
-		CAM_DBG(CAM_PERF|CAM_ICP, "clock rate %d", clk_rate);
+		CAM_DBG(CAM_PERF|CAM_ICP, "clock rate %u", clk_rate);
 		rc = cam_ofe_update_clk_rate(soc_info, clk_rate);
 		if (rc)
-			CAM_ERR(CAM_PERF, "Failed to update clk %d", clk_rate);
+			CAM_ERR(CAM_PERF, "Failed to update clk %u", clk_rate);
 
 		err = cam_soc_util_get_clk_level(soc_info,
 			clk_rate, soc_info->src_clk_idx,
 			&clk_level);
-
 		if (!err) {
 			clk_upd_cmd->clk_level = clk_level;
 			ahb_vote.type = CAM_VOTE_ABSOLUTE;

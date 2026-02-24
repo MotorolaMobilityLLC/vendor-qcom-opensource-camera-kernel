@@ -435,6 +435,23 @@ end:
 }
 EXPORT_SYMBOL(cam_cpas_is_feature_supported);
 
+bool cam_cpas_is_nrt_qos_modulation_enabled(void)
+{
+	struct cam_hw_info *cpas_hw;
+	struct cam_cpas    *cpas_core;
+
+	if (!CAM_CPAS_INTF_INITIALIZED()) {
+		CAM_ERR(CAM_CPAS, "CPAS intf not initialized");
+		return false;
+	}
+
+	cpas_hw = (struct cam_hw_info *)g_cpas_intf->hw_intf->hw_priv;
+	cpas_core = (struct cam_cpas *)cpas_hw->core_info;
+
+	return cpas_core->enable_nrt_qos;
+}
+EXPORT_SYMBOL_GPL(cam_cpas_is_nrt_qos_modulation_enabled);
+
 int cam_cpas_get_icp_caps_map(struct cam_cpas_caps_map *cpas_map)
 {
 	struct cam_hw_info *cpas_hw = NULL;

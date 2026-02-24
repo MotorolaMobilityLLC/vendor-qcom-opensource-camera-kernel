@@ -5423,6 +5423,9 @@ static int cam_cpas_util_create_debugfs(struct cam_cpas *cpas_core)
 	debugfs_create_bool("cpas_query_dump", 0644,
 		cpas_core->dentry, &cpas_core->cpas_query_dump);
 
+	debugfs_create_bool("enable_nrt_qos", 0644,
+		cpas_core->dentry, &cpas_core->enable_nrt_qos);
+
 end:
 	return rc;
 }
@@ -6109,6 +6112,8 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 
 	soc_private = (struct cam_cpas_private_soc *)
 		cpas_hw->soc_info.soc_private;
+
+	cpas_core->enable_nrt_qos = soc_private->enable_nrt_qos;
 
 	rc = cam_cpas_create_sysfs(cpas_hw);
 	if (rc) {
