@@ -584,4 +584,21 @@ void cam_common_read_lut_util(struct cam_common_lut_info *lut, void __iomem *bas
  */
 int32_t  cam_common_update_lut(struct cam_common_query_data *data,
 	uint32_t *ptr);
+
+/**
+ * cam_common_dump_reg_pairs_to_buf()
+ *
+ * @reg_pair  : Pointer to an array of register offset/value pairs.
+ *              The array must contain @num_dwords 32-bit entries.
+ * @num_dwords: Number of 32-bit words to dump (must be even).
+ * @buf       : Pointer to the current dump buffer write pointer.
+ *              Updated on success to point past the written data.
+ * @buf_size  : Pointer to the remaining size of the dump buffer in bytes.
+ *              Updated on success to reflect consumed space.
+ *
+ */
+int cam_common_dump_reg_pairs_to_buf(
+	const uint32_t *reg_pair, size_t num_dwords,
+	uint32_t **buf, size_t *buf_size);
+
 #endif /* _CAM_COMMON_UTIL_H_ */

@@ -1925,16 +1925,6 @@ static int __cam_pp_hw_mgr_generic_blob_handler(void *user_data,
 	return rc;
 }
 
-static inline void  __cam_pp_hw_mgr_populate_hangdump_buf_info(
-	struct cam_pp_cmd_buf_info *pp_cmd_buf,
-	struct cam_pp_hw_mgr_ctx_request *pp_req)
-{
-	pp_req->hangdump_buf.mem_handle = pp_cmd_buf->mem_handle;
-	pp_req->hangdump_buf.offset = pp_cmd_buf->offset;
-	pp_req->hangdump_buf.len = pp_cmd_buf->size;
-	pp_req->hangdump_buf.is_valid = true;
-}
-
 static int __cam_pp_hw_mgr_validate_pp_config_meta(
 	struct cam_pp_config_meta *pp_config_meta,
 	struct cam_pp_hw_ctx_data *ctx_data,
@@ -1989,14 +1979,8 @@ static int __cam_pp_hw_mgr_validate_pp_config_meta(
 					BIT(CAM_PP_CMD_BUF_FOR_STRIPE);
 				break;
 			case CAM_PP_CMD_BUF_FOR_DUMP:
-				/* Common for all frames */
-				if (pp_req->hangdump_buf.is_valid) {
-					CAM_ERR(CAM_PP,
-						"Multiple hang dump buffers provided on req: %llu ctx: %s",
-						pp_req->request_id, ctx_data->ctx_id_string);
-					return -EINVAL;
-				}
-				__cam_pp_hw_mgr_populate_hangdump_buf_info(pp_cmd_buf, pp_req);
+				pp_req->setting_chk_mask[frame_idx] |=
+					BIT(CAM_PP_CMD_BUF_FOR_DUMP);
 				break;
 			default:
 				CAM_ERR(CAM_PP, "Unsupported cmd buf scope: %u req: %llu ctx: %s",
@@ -2256,10 +2240,9 @@ static int __cam_pp_hw_mgr_process_io_config(
 			/*
 			 * Interpass buffers do not require fencing
 			 */
-			if (io_cfg_ptr[i].fence != CAM_SYNC_INVALID_OBJ) {
+			if (io_cfg_ptr[i].fence != CAM_SYNC_INVALID_OBJ)
 				sync_in_obj[num_input++] = io_cfg_ptr[i].fence;
-				prepare_args->num_in_map_entries++;
-			}
+
 		} else if (io_cfg_ptr[i].direction == CAM_BUF_OUTPUT) {
 			wr_io_cfg = &pp_req->wr_io_cfg[res_type % out_base];
 			wr_io_cfg->res_type = res_type;
@@ -2302,7 +2285,7 @@ static int __cam_pp_hw_mgr_process_io_config(
 			CAM_DBG(CAM_REQ|CAM_PP, "%s: req_id: %llu merged input sync obj: %d",
 				ctx_data->ctx_id_string, packet->header.request_id,
 				merged_sync_in_obj);
-		} else if (prepare_args->num_in_map_entries == 1) {
+		} else {
 			prepare_args->in_map_entries[0].sync_id = sync_in_obj[0];
 			prepare_args->num_in_map_entries = 1;
 			pp_req->merged_ip_fence = -1;
@@ -2597,7 +2580,6 @@ static int __cam_pp_hw_mgr_prepare_cdm_packet(
 	if (rc)
 		CAM_ERR(CAM_PP, "Failed to prep cdm packet req: %llu ctx: %s rc: %d",
 			pp_req->request_id, ctx_data->ctx_id_string, rc);
-
 	return rc;
 }
 

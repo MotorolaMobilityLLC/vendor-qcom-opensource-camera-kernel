@@ -1042,3 +1042,37 @@ int cam_common_wr_bus_read_hw_query(void __iomem *base,
 
 	return 0;
 }
+
+int cam_common_dump_reg_pairs_to_buf(
+	const uint32_t *reg_pair, size_t num_dwords,
+	uint32_t **buf, size_t *buf_size)
+{
+	size_t bytes_required;
+
+	if (!reg_pair || !buf || !*buf || !buf_size) {
+		CAM_ERR(CAM_UTIL, "Invalid params");
+		return -EINVAL;
+	}
+
+	/* reg pairs must be offset,value pairs even number of entries */
+	if (unlikely((num_dwords == 0) || (num_dwords & 0x1))) {
+		CAM_ERR(CAM_UTIL, "num_dwords: %zu not even", num_dwords);
+		return -EINVAL;
+	}
+
+	bytes_required = num_dwords * sizeof(*reg_pair);
+	if (*buf_size < bytes_required) {
+		CAM_ERR(CAM_UTIL,
+			"Insufficient size required: %zu available: %zu",
+			bytes_required, *buf_size);
+		return -ENOSPC;
+	}
+
+	/* Copy as-is offset,value,offset,value... */
+	memcpy(*buf, reg_pair, bytes_required);
+
+	/* Advance output pointer and remaining space */
+	*buf += num_dwords;
+	*buf_size -= bytes_required;
+	return 0;
+}
