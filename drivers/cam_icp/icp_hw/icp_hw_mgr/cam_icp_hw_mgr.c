@@ -9296,7 +9296,7 @@ static int cam_icp_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 		 * in terms of acquire API version and the port security configuration.
 		 */
 		CAM_DBG(CAM_ICP, "%s: number of existing secure contexts = %d",
-			hw_mgr->num_secure_contexts[hw_dev_type]);
+			ctx_data->ctx_id_string, hw_mgr->num_secure_contexts[hw_dev_type]);
 		if (hw_mgr->num_secure_contexts[hw_dev_type]) {
 			rc = cam_icp_validate_secure_port_config (hw_mgr, ctx_data);
 			if (rc)

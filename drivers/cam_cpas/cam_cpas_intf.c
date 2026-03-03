@@ -1714,6 +1714,8 @@ static int cam_cpas_get_scm_port_info(struct cam_cpas_cp_mapping_config_info *co
 			/* Add support for more ports as per the requirements */
 			if (config->port_ids[i] == CAM_CPAS_IPE_OUTPUT_IMAGE_DISPLAY) {
 				port_info->port_id[port_info->num_ports++] = IPE_DISP_C;
+				port_info->port_id[port_info->num_ports++] = IPE_DISP_C1;
+				port_info->port_id[port_info->num_ports++] = IPE_DISP_C2;
 				port_info->port_id[port_info->num_ports++] = IPE_DISP_Y;
 			} else {
 				CAM_ERR(CAM_CPAS,
