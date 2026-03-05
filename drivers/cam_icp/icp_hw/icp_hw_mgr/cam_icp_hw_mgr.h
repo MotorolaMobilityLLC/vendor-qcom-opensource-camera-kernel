@@ -465,6 +465,7 @@ struct cam_icp_hw_ctx_data {
  * @num_dev_info: number of device info for available device for the hw mgr
  * @dev_info_idx: map hw dev type to index for device info array indexing
  * @icp_dev_intf: ICP device interface
+ * @icp_proc_dev_intf: Pointer to ICP processor devices array for cleanup
  * @ctx_mutex: Mutex for all possbile ctx data
  * @ctx_data: Array of pointers to ctx data
  * @mini_dump_cb: Mini dump cb
@@ -532,6 +533,7 @@ struct cam_icp_hw_mgr {
 	uint32_t num_dev_info;
 	int8_t dev_info_idx[CAM_ICP_HW_MAX];
 	struct cam_hw_intf *icp_dev_intf;
+	struct cam_hw_intf **icp_proc_dev_intf;
 	struct mutex *ctx_mutex;
 	struct cam_icp_hw_ctx_data **ctx_data;
 	cam_icp_mini_dump_cb mini_dump_cb;

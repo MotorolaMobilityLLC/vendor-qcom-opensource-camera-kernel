@@ -9771,6 +9771,10 @@ static void cam_icp_mgr_free_hw_devs(struct cam_icp_hw_mgr *hw_mgr)
 {
 	int i;
 
+	/* Free ICP processor devices array */
+	CAM_MEM_FREE(hw_mgr->icp_proc_dev_intf);
+	hw_mgr->icp_proc_dev_intf = NULL;
+
 	for (i = 0; i < hw_mgr->num_dev_info; i++)
 		CAM_MEM_FREE(hw_mgr->dev_info[i].dev_intf);
 
@@ -9837,7 +9841,6 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 		CAM_ERR(CAM_ICP, "[%s] Invalid hw dev type: %u",
 			hw_mgr->hw_mgr_name, icp_hw_type);
 		rc = -EINVAL;
-		CAM_MEM_FREE(devices);
 		CAM_MEM_FREE(alloc_devices);
 		return rc;
 	}
@@ -9922,7 +9925,6 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 	return 0;
 
 free_devs:
-	CAM_MEM_FREE(alloc_devices);
 	for (i = 0; i < CAM_ICP_HW_MAX; i++)
 		CAM_MEM_FREE(devices[i]);
 
@@ -9958,6 +9960,14 @@ static int cam_icp_mgr_set_up_dev_info(struct cam_icp_hw_mgr *hw_mgr,
 			hw_mgr->hw_mgr_name);
 		return -EINVAL;
 	}
+
+	/* Store ICP processor devices array for cleanup */
+	if (devices[CAM_ICP_HW_ICP_V1])
+		hw_mgr->icp_proc_dev_intf = devices[CAM_ICP_HW_ICP_V1];
+	else if (devices[CAM_ICP_HW_ICP_V2])
+		hw_mgr->icp_proc_dev_intf = devices[CAM_ICP_HW_ICP_V2];
+	else
+		hw_mgr->icp_proc_dev_intf = NULL;
 
 	for (i = CAM_ICP_DEV_START_IDX; i < CAM_ICP_HW_MAX; i++) {
 		if (hw_dev_cnt[i] > 0)
