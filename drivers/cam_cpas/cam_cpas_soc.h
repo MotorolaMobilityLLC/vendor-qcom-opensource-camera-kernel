@@ -224,6 +224,21 @@ struct cam_cpas_domain_id_support_clks {
 };
 
 /**
+ * struct cam_cpas_tracenoc_support_clks : Stores all information
+ *                                          related to clocks
+ *                                          needed to turn on SWIs
+ *                                          for domain id programming
+ * @clk_names:   Clock names as declared in DT
+ * @clk_idx:     Corresponding clk index as declared in DT
+ * @number_clks: Number of clocks declared to turn all CSIDs
+ */
+struct cam_cpas_tracenoc_support_clks {
+	const char *clk_names[CAM_SOC_MAX_OPT_CLK];
+	int32_t clk_idx[CAM_SOC_MAX_OPT_CLK];
+	int number_clks;
+};
+
+/**
  * struct cam_cpas_soc_irq_data: irq data to be passed in irq handler from ISR
  *
  * @cpas_hw: cpas hw info
@@ -294,6 +309,7 @@ struct cam_cpas_sysfs_info {
  * @irq_data: array of data for each irq line to be passed in irq handler
  * @camnoc_qos_node: Parent node holding the list of NIU nodes per RT and NRT
  * @niu_node: DT node pointer
+ * @tracenoc_clks: All clock related information for tracenoc qchannel handshake
  */
 struct cam_cpas_private_soc {
 	const char *arch_compat;
@@ -332,6 +348,7 @@ struct cam_cpas_private_soc {
 	struct cam_cpas_soc_irq_data *irq_data;
 	struct device_node *camnoc_qos_node[CAM_CAMNOC_HW_TYPE_MAX];
 	struct device_node *niu_node[CAM_CPAS_NIU_INDEX_MAX];
+	struct cam_cpas_tracenoc_support_clks *tracenoc_clks;
 };
 
 void cam_cpas_dump_tree_vote_info(struct cam_hw_info *cpas_hw,
@@ -363,4 +380,6 @@ int cam_cpas_soc_disable_irq(struct cam_hw_soc_info *soc_info);
 int cam_cpas_vmrm_callback_handler(void *cb_data, void *msg, uint32_t size);
 int cam_cpastop_populate_smart_qos(struct cam_cpas_private_soc *soc_private,
 	struct device_node *of_node);
+int cam_cpas_get_tracenoc_support_clks(struct cam_hw_info *cpas_hw);
+int cam_cpas_put_tracenoc_support_clks(struct cam_hw_soc_info *soc_info);
 #endif /* _CAM_CPAS_SOC_H_ */

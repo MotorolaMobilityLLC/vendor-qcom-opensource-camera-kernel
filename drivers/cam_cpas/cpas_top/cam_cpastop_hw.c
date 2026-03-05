@@ -69,6 +69,7 @@ const char * const g_camnoc_names[] = {
 	"CAMNOC_RT",           /* 1 : CAM_CAMNOC_HW_RT       */
 	"CAMNOC_NRT",          /* 2 : CAM_CAMNOC_HW_NRT      */
 	"CAMNOC_PDX",          /* 3 : CAM_CAMNOC_HW_PDX      */
+	"CAMNOC_TRACENOC",     /* 4 : CAM_CAMNOC_HW_TRACENOC      */
 	"NOC NOT DEFINED",     /* 4 : CAM_CAMNOC_HW_TYPE_MAX */
 };
 
@@ -548,6 +549,8 @@ static int cam_cpastop_setup_regbase_indices(struct cam_hw_soc_info *soc_info,
 			rc, index, num_reg_map);
 		regbase_index[CAM_CPAS_REG_CAMNOC_PDX] = -1;
 	}
+
+	regbase_index[CAM_CPAS_REG_CAMNOC_TRACENOC] = -1;
 
 	/* optional - rpmh register map */
 	rc = cam_common_util_get_string_index(soc_info->mem_block_name,
@@ -1220,6 +1223,11 @@ static irqreturn_t cam_cpastop_handle_irq(int irq_num, void *data)
 	curr_camnoc_info = cpas_core->hw_info->camnoc_info[camnoc_type];
 
 	if (curr_camnoc_info->reg_base == CAM_CPAS_REG_CAMNOC_PDX) {
+		CAM_INFO(CAM_CPAS, "Unexpected IRQ from Noc = %d", camnoc_type);
+		goto done;
+	}
+
+	if (curr_camnoc_info->reg_base == CAM_CPAS_REG_CAMNOC_TRACENOC) {
 		CAM_INFO(CAM_CPAS, "Unexpected IRQ from Noc = %d", camnoc_type);
 		goto done;
 	}
@@ -2180,7 +2188,8 @@ static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw)
 
 	for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
 		curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
-		if (curr_camnoc_info && (curr_camnoc_info->reg_base != CAM_CPAS_REG_CAMNOC_PDX))
+		if (curr_camnoc_info && ((curr_camnoc_info->reg_base != CAM_CPAS_REG_CAMNOC_PDX)
+			&& (curr_camnoc_info->reg_base != CAM_CPAS_REG_CAMNOC_TRACENOC)))
 			cam_cpastop_reset_irq(0x0, cpas_hw, i);
 	}
 
@@ -2327,9 +2336,16 @@ static int cam_cpastop_qchannel_handshake(struct cam_hw_info *cpas_hw,
 	if (reg_indx == -1)
 		return -EINVAL;
 
+	CAM_DBG(CAM_CPAS, "number of qchannel %d", cpas_core->hw_info->cpas_info->num_qchannel);
 	for (i = 0; i < cpas_core->hw_info->cpas_info->num_qchannel; i++) {
 		qchannel_info = cpas_core->hw_info->cpas_info->qchannel_info[i];
 		curr_camnoc_info = qchannel_info->camnoc_info;
+		if (!cpas_core->enable_tracenoc_qchannel &&
+			(curr_camnoc_info->camnoc_type == CAM_CAMNOC_HW_TRACENOC)) {
+			CAM_INFO(CAM_CPAS, "Tracenoc qchannel handshake status = %d camnoc_type:%d",
+				cpas_core->enable_tracenoc_qchannel, curr_camnoc_info->camnoc_type);
+			continue;
+		}
 
 		if (!icp_clk_enabled) {
 			errata_wa_list = curr_camnoc_info->errata_wa_list;
@@ -2387,10 +2403,11 @@ static int cam_cpastop_qchannel_handshake(struct cam_hw_info *cpas_hw,
 				CAM_CPAS_POLL_MIN_USECS, CAM_CPAS_POLL_MAX_USECS);
 		if (rc) {
 			CAM_ERR(CAM_CPAS,
-			"CPAS_%s %s idle sequence failed, qstat 0x%x",
+			"CPAS_%s %s idle sequence failed, qstat 0x%x offset: status-0x%x, ctrl-0x%x",
 			power_on ? "START" : "STOP", g_camnoc_names[curr_camnoc_info->camnoc_type],
 			cam_io_r(soc_info->reg_map[reg_indx].mem_base +
-				qchannel_info->qchannel_status));
+				qchannel_info->qchannel_status),
+				qchannel_info->qchannel_status, qchannel_info->qchannel_ctrl);
 			ret = rc;
 			/* Do not return error, passthrough */
 		}
@@ -2428,7 +2445,8 @@ static int cam_cpastop_setup_camnoc_info(struct cam_cpas *cpas_core)
 		if (cpas_core->hw_info->camnoc_info[i]) {
 			curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
 
-			if (cpas_core->regbase_index[curr_camnoc_info->reg_base] == -1) {
+			if ((i != CAM_CAMNOC_HW_TRACENOC) &&
+				(cpas_core->regbase_index[curr_camnoc_info->reg_base] == -1)) {
 				CAM_ERR(CAM_CPAS, "Regbase not set up for %s",
 					g_camnoc_names[i]);
 				return -EINVAL;

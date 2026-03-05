@@ -3047,6 +3047,82 @@ static void cam_cpas_util_dump_hw_query(struct cam_hw_info *cpas_hw)
 		cam_cpas_dump_camnoc_common_query(cpas_core, CAM_CAMNOC_HW_NRT);
 }
 
+static int cam_cpas_hw_set_tracenoc_clks(struct cam_hw_info *cpas_hw,
+	bool enable)
+{
+	int rc = 0, i;
+	struct cam_cpas_private_soc *soc_private =
+		(struct cam_cpas_private_soc *) cpas_hw->soc_info.soc_private;
+	struct cam_cpas_tracenoc_support_clks *tracenoc_clks =
+		soc_private->tracenoc_clks;
+
+	if (enable) {
+		for (i = 0; i < tracenoc_clks->number_clks; i++) {
+			rc = cam_soc_util_clk_enable(&cpas_hw->soc_info, CAM_CLK_SW_CLIENT_IDX,
+				true, tracenoc_clks->clk_idx[i], 0);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "tracenoc clk %s enable failed, i: %d rc: %d",
+					tracenoc_clks->clk_names[i], i, rc);
+				goto clean_up;
+			}
+		}
+		CAM_DBG(CAM_CPAS, "tracenoc clks enable success");
+	} else {
+		for (i = 0; i < tracenoc_clks->number_clks; i++) {
+			rc = cam_soc_util_clk_disable(&cpas_hw->soc_info, CAM_CLK_SW_CLIENT_IDX,
+				true, tracenoc_clks->clk_idx[i]);
+			if (rc)
+				CAM_WARN(CAM_CPAS, "tracenoc clk %s disable failed, rc: %d",
+					tracenoc_clks->clk_names[i], rc);
+		}
+		CAM_DBG(CAM_CPAS, "tracenoc clks disable success");
+	}
+
+	return rc;
+
+clean_up:
+	for (--i; i >= 0; i--)
+		cam_soc_util_clk_disable(&cpas_hw->soc_info, CAM_CLK_SW_CLIENT_IDX, true,
+			tracenoc_clks->clk_idx[i]);
+
+	return rc;
+}
+
+static int cam_cpas_hw_tracenoc_clk_set(struct cam_hw_info *cpas_hw,
+	bool enable)
+{
+	int rc;
+	struct cam_cpas_private_soc *soc_private =
+		(struct cam_cpas_private_soc *) cpas_hw->soc_info.soc_private;
+
+	if (enable && !soc_private->tracenoc_clks) {
+		rc = cam_cpas_get_tracenoc_support_clks(cpas_hw);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "getting tracnoc option clk failed, rc=%d",
+				rc);
+			return rc;
+		}
+	}
+
+	if (soc_private->tracenoc_clks) {
+		rc = cam_cpas_hw_set_tracenoc_clks(cpas_hw, enable);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "clk rate setting failed for tracenoc, rc=%d",
+				rc);
+			cam_cpas_put_tracenoc_support_clks(&cpas_hw->soc_info);
+			return rc;
+		}
+	} else {
+		CAM_ERR(CAM_CPAS, "tracenoc clks not populated, enable=%d", enable);
+		return -EINVAL;
+	}
+
+	if (!enable)
+		cam_cpas_put_tracenoc_support_clks(&cpas_hw->soc_info);
+
+	return rc;
+}
+
 static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 	uint32_t arg_size)
 {
@@ -3202,6 +3278,22 @@ static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 			atomic_set(&cpas_core->soc_access_count, 0);
 			CAM_ERR(CAM_CPAS, "enable_resorce failed, rc=%d", rc);
 			goto remove_ahb_vote;
+		}
+
+		if(strnstr(cpas_client->data.identifier, "cam-tracenoc",
+			strlen(cpas_client->data.identifier))) {
+			rc = cam_cpas_hw_tracenoc_clk_set(cpas_hw, true);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "tracenoc option clks enable failed rc:%d",
+					rc);
+				goto remove_ahb_vote;
+			}
+
+			CAM_DBG(CAM_CPAS, "tracenoc optional clks enable success");
+			cpas_core->enable_tracenoc_qchannel = true;
+
+			CAM_INFO(CAM_CPAS, "enabling tracenoc qchannel handshake:%d",
+				cpas_core->enable_tracenoc_qchannel);
 		}
 
 		if (cpas_core->internal_ops.qchannel_handshake) {
@@ -3482,6 +3574,17 @@ static int cam_cpas_hw_stop(void *hw_priv, void *stop_args,
 
 		CAM_DBG(CAM_CPAS, "hlos axi floor lvl: %d, hlos axi clk lvl: %d",
 			cpas_core->hlos_axi_floor_lvl, cpas_core->hlos_full_tree_axi_clk_lvl);
+
+		if(strnstr(cpas_client->data.identifier, "cam-tracenoc",
+			strlen(cpas_client->data.identifier))) {
+			cpas_core->enable_tracenoc_qchannel = false;
+			CAM_INFO(CAM_CPAS, "disabling tracenoc qchannel handshake:%d",
+				cpas_core->enable_tracenoc_qchannel);
+			rc = cam_cpas_hw_tracenoc_clk_set(cpas_hw, false);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "disabling tracenoc optional clks failed:%d", rc);
+			}
+		}
 
 		cpas_hw->hw_state = CAM_HW_STATE_POWER_DOWN;
 	}

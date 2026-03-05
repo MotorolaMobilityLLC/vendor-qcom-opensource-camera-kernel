@@ -1483,6 +1483,100 @@ err:
 	return rc;
 }
 
+int cam_cpas_put_tracenoc_support_clks(struct cam_hw_soc_info *soc_info)
+{
+	struct cam_cpas_private_soc *soc_private = NULL;
+	struct cam_cpas_tracenoc_support_clks *tracenoc_clks = NULL;
+	int i;
+
+	soc_private = soc_info->soc_private;
+	tracenoc_clks = soc_private->tracenoc_clks;
+
+	if (!tracenoc_clks) {
+		CAM_ERR(CAM_CPAS, "tracenoc clks not populated");
+		return -EINVAL;
+	}
+
+	for (i = 0; i < tracenoc_clks->number_clks; i++) {
+		cam_soc_util_put_optional_clk(soc_info, tracenoc_clks->clk_idx[i]);
+	}
+
+	CAM_MEM_FREE(soc_private->tracenoc_clks);
+	soc_private->tracenoc_clks = NULL;
+
+	return 0;
+}
+
+
+int cam_cpas_get_tracenoc_support_clks(struct cam_hw_info *cpas_hw)
+{
+	int rc = 0, count, i;
+	struct cam_cpas_private_soc *soc_private = NULL;
+	struct cam_hw_soc_info *soc_info = NULL;
+	struct device_node *of_node = NULL;
+	struct cam_cpas_tracenoc_support_clks *tracenoc_clks;
+
+	soc_info = &(cpas_hw->soc_info);
+	soc_private = (struct cam_cpas_private_soc *) soc_info->soc_private;
+	of_node = soc_info->pdev->dev.of_node;
+	soc_private->tracenoc_clks = CAM_MEM_ZALLOC(sizeof(struct cam_cpas_tracenoc_support_clks),
+		GFP_KERNEL);
+	if (!soc_private->tracenoc_clks) {
+		CAM_ERR(CAM_CPAS, "Failed in allocating memory for tracenoc_clks");
+		return -ENOMEM;
+	}
+
+	tracenoc_clks = soc_private->tracenoc_clks;
+
+	count = of_property_count_strings(of_node, "tracenoc-support-clks");
+	CAM_DBG(CAM_CPAS, "Tracenoc clk count: %d", count);
+	if (count > CAM_SOC_MAX_OPT_CLK) {
+		CAM_ERR(CAM_CPAS, "Invalid cnt of clocks, count: %d", count);
+		rc  = -EINVAL;
+		goto err;
+	}
+	if (count <= 0) {
+		CAM_ERR(CAM_CPAS, "No tracenocclk found");
+		rc = -EINVAL;
+		goto err;
+	}
+
+	tracenoc_clks->number_clks = count;
+
+	for (i = 0; i < count; i++) {
+		rc = of_property_read_string_index(of_node, "tracenoc-support-clks",
+			i, &tracenoc_clks->clk_names[i]);
+		if (rc) {
+			CAM_ERR(CAM_CPAS,
+				"Failed reading tracenoc clk name at i: %d, total clks: %d",
+				i, count);
+			rc = -EINVAL;
+			goto err;
+		}
+
+		rc = cam_soc_util_get_option_clk_by_name(soc_info, tracenoc_clks->clk_names[i],
+			&tracenoc_clks->clk_idx[i]);
+		if (rc) {
+			CAM_ERR(CAM_CPAS,
+				"Failed reading tracenoc clk %s at i: %d, total clks; %d",
+					tracenoc_clks->clk_names[i], i, count);
+			rc = -EINVAL;
+			goto err;
+		}
+
+		CAM_DBG(CAM_CPAS, "traenoc %s with clk index %d",
+			tracenoc_clks->clk_names[i], tracenoc_clks->clk_idx[i]);
+
+	}
+
+	return rc;
+
+err:
+	CAM_MEM_FREE(tracenoc_clks);
+	soc_private->tracenoc_clks = NULL;
+	return rc;
+}
+
 int cam_cpastop_populate_smart_qos(struct cam_cpas_private_soc *soc_private,
 	struct device_node *of_node)
 {
@@ -2187,6 +2281,9 @@ int cam_cpas_soc_deinit_resources(struct cam_hw_soc_info *soc_info)
 	CAM_MEM_FREE(soc_private->domain_id_info.domain_id_entries);
 
 	CAM_MEM_FREE(soc_private->domain_id_clks);
+
+	if (soc_private->tracenoc_clks)
+		cam_cpas_put_tracenoc_support_clks(soc_info);
 
 	rc = cam_soc_util_release_platform_resource(soc_info);
 	if (rc)

@@ -74,7 +74,7 @@
 #define CAM_CPAS_DUMP_NUM_WORDS_VCD_CURR_LVL      2
 
 /* MAX number of qchannel*/
-#define CAM_CAMNOC_QCHANNEL_MAX      3
+#define CAM_CAMNOC_QCHANNEL_MAX      4
 
 #define CAM_CPAS_LOG_BUF_LEN         512
 
@@ -249,6 +249,7 @@ enum cam_cpas_hw_info_version {
  * @CAM_CAMNOC_HW_COMBINED: refer to legacy camnoc info that combines RT/NRT HW
  * @CAM_CAMNOC_HW_RT: type for camnoc RT info
  * @CAM_CAMNOC_HW_NRT: type for camnoc NRT info
+ * @CAM_CAMNOC_HW_TRACENOC: type for tracenoc info
  * @CAM_CAMNOC_HW_TYPE_MAX: camnoc info maximum type
  */
 enum cam_camnoc_hw_type {
@@ -256,6 +257,7 @@ enum cam_camnoc_hw_type {
 	CAM_CAMNOC_HW_RT,
 	CAM_CAMNOC_HW_NRT,
 	CAM_CAMNOC_HW_PDX,
+	CAM_CAMNOC_HW_TRACENOC,
 	CAM_CAMNOC_HW_TYPE_MAX,
 };
 
@@ -743,6 +745,8 @@ struct camnoc_query_port_hash_map {
  * @camnoc_query: data structure to hold CAMNOC Query params
  * @query_spin_lock: Synchronize multiple clients query initid from cpas
  * @query_hash_map: Hash map for holding ports and initid info
+ * @enable_tracenoc_qchannel: based on debufs this varibale will be enbale and disable to device 
+                              tracenoc qchannel handshae is needed or not
  */
 struct cam_cpas {
 	struct cam_cpas_hw_info *hw_info;
@@ -793,6 +797,7 @@ struct cam_cpas {
 	struct camnoc_xrt_query_info   *camnoc_query[CAM_CAMNOC_HW_TYPE_MAX];
 	spinlock_t   query_spin_lock;
 	struct hlist_head query_hash_map[1 << CPAS_HASHTABLE_BITS];
+	bool enable_tracenoc_qchannel;
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);
