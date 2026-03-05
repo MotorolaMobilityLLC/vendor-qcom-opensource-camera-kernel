@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_sync_synx.h"
@@ -757,7 +757,7 @@ err:
 	return rc;
 }
 
-int __cam_synx_init_session(void)
+static int __cam_synx_init_session(void)
 {
 	struct synx_queue_desc queue_desc;
 	struct synx_initialization_params params;

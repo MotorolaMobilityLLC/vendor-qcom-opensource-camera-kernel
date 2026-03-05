@@ -254,7 +254,7 @@ static int cam_vfe_top_get_data(
 	return -EINVAL;
 }
 
-int cam_vfe_top_get_hw_caps(void *device_priv,
+static int cam_vfe_top_get_hw_caps(void *device_priv,
 	void *args, uint32_t arg_size)
 {
 	struct cam_vfe_hw_get_hw_cap *vfe_cap_info = NULL;

@@ -170,7 +170,7 @@ int cam_common_bus_wr_deinit_hw(uint32_t *bus_hdl)
 	return rc;
 }
 
-int cam_common_bus_wr_top_half(uint32_t *bus_hdl, void **th_payload)
+static int cam_common_bus_wr_top_half(uint32_t *bus_hdl, void **th_payload)
 {
 	unsigned long flags;
 	uint32_t irq_status0 = 0, irq_status1 = 0, irq_status2 = 0;
@@ -249,7 +249,7 @@ int cam_common_bus_wr_top_half(uint32_t *bus_hdl, void **th_payload)
 	return 0;
 }
 
-int cam_common_bus_wr_bottom_half(uint32_t *bus_hdl, void *th_payload,
+static int cam_common_bus_wr_bottom_half(uint32_t *bus_hdl, void *th_payload,
 	struct cam_common_wr_bus_irq_status *irq_info)
 {
 	int rc = 0;
@@ -590,7 +590,7 @@ end:
 	return rc;
 }
 
-bool cam_common_wr_get_unpacker_alignment(uint32_t format, uint32_t log_type)
+static bool cam_common_wr_get_unpacker_alignment(uint32_t format, uint32_t log_type)
 {
 	bool alignment = false;
 
@@ -607,7 +607,7 @@ bool cam_common_wr_get_unpacker_alignment(uint32_t format, uint32_t log_type)
 	return alignment;
 }
 
-uint32_t cam_common_wr_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t log_type)
+static uint32_t cam_common_wr_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t log_type)
 {
 	uint32_t unpacker_cfg = 0;
 
@@ -690,7 +690,7 @@ uint32_t cam_common_wr_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_
 	return unpacker_cfg;
 }
 
-void *cam_common_bus_wr_get_usr_ptr(struct cam_common_buf_cfg *buf_cfg,
+static void *cam_common_bus_wr_get_usr_ptr(struct cam_common_buf_cfg *buf_cfg,
 	size_t expected_size, uint64_t log_type)
 {
 	void *usr_ptr = NULL;
@@ -754,7 +754,7 @@ out:
 	return usr_ptr;
 }
 
-int cam_common_wr_bus_syscache_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_syscache_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *syscache_cfg_buf,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_wr_bus_res_hw_info *wr_hw_info)
@@ -832,7 +832,7 @@ int cam_common_wr_bus_syscache_update(uint32_t *bus_ctx_hdl,
 	return 0;
 }
 
-int cam_common_bus_wr_get_mode(uint32_t mode,
+static int cam_common_bus_wr_get_mode(uint32_t mode,
 	uint64_t log_type)
 {
 	switch (mode) {
@@ -849,7 +849,7 @@ int cam_common_bus_wr_get_mode(uint32_t mode,
 	}
 }
 
-int cam_common_wr_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *stream_cfg_buf,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_wr_bus_res_hw_info *wr_hw_info)
@@ -965,7 +965,7 @@ end:
 	return rc;
 }
 
-int cam_common_wr_bus_stripe_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_stripe_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *stripe_cfg_buf,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_wr_bus_res_hw_info *wr_hw_info)
@@ -1067,7 +1067,7 @@ err_cleanup:
 	return rc;
 }
 
-int cam_common_wr_bus_ubwc_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_ubwc_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *ubwc_cfg_buf,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_wr_bus_res_hw_info *wr_hw_info)
@@ -1315,7 +1315,7 @@ int cam_common_wr_bus_disable_all_wm(uint32_t *bus_ctx_hdl,
 	return 0;
 }
 
-int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_bus_wr_port_cfg *port_cfg)
 {
 	int i, rc = 0;
@@ -1418,7 +1418,7 @@ int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
 	return rc;
 }
 
-int cam_common_wr_bus_validate_config(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_validate_config(uint32_t *bus_ctx_hdl,
 		struct cam_common_wr_bus_config *update)
 {
 	int ret = 0, i;

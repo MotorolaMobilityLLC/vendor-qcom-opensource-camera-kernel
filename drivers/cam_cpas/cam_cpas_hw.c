@@ -5560,7 +5560,7 @@ void cam_cpas_cleanup_hw_query_mem(struct cam_cpas *cpas_core)
 	}
 }
 
-int cam_cpas_util_allocate_hw_query(struct cam_cpas *cpas_core)
+static int cam_cpas_util_allocate_hw_query(struct cam_cpas *cpas_core)
 {
 	int rc = 0;
 

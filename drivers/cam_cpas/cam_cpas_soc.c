@@ -907,7 +907,7 @@ static int cam_cpas_parse_node_tree(struct cam_cpas *cpas_core,
 	return 0;
 }
 
-int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
+static int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
 	struct device_node *of_node, struct cam_cpas_private_soc *soc_private)
 {
 	struct device_node *qos_niu_node = NULL;
@@ -1021,7 +1021,7 @@ free_niu_qos:
 	return rc;
 }
 
-int cam_cpas_get_hw_features(struct platform_device *pdev,
+static int cam_cpas_get_hw_features(struct platform_device *pdev,
 	struct cam_cpas_private_soc *soc_private)
 {
 	struct device_node *of_node;
@@ -1622,7 +1622,7 @@ int cam_cpastop_populate_smart_qos(struct cam_cpas_private_soc *soc_private,
 	return rc;
 }
 
-int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
+static int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
 	struct platform_device *pdev, struct cam_cpas_private_soc *soc_private)
 {
 	struct device_node *of_node;

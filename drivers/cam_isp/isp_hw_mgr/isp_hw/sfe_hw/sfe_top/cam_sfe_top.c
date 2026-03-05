@@ -407,7 +407,7 @@ static struct cam_axi_vote *cam_sfe_top_delay_bw_reduction(
 	return &top_priv->last_bw_vote[vote_idx];
 }
 
-int cam_sfe_top_calc_axi_bw_vote(struct cam_sfe_top_priv *top_priv,
+static int cam_sfe_top_calc_axi_bw_vote(struct cam_sfe_top_priv *top_priv,
 	bool start_stop, struct cam_axi_vote **to_be_applied_axi_vote,
 	uint64_t *total_bw_new_vote, uint64_t request_id)
 {

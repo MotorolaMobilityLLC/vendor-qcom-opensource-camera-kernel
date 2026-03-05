@@ -270,7 +270,7 @@ static int cam_ife_csid_ver1_set_debug(
 	return 0;
 }
 
-int cam_ife_csid_ver1_get_hw_caps(void *hw_priv,
+static int cam_ife_csid_ver1_get_hw_caps(void *hw_priv,
 	void *get_hw_cap_args, uint32_t arg_size)
 {
 	int rc = 0;
@@ -673,7 +673,7 @@ static int cam_ife_csid_path_reset(
 	return rc;
 }
 
-int cam_ife_csid_ver1_reset(void *hw_priv,
+static int cam_ife_csid_ver1_reset(void *hw_priv,
 	void *reset_args, uint32_t arg_size)
 {
 	struct cam_hw_info *hw_info;

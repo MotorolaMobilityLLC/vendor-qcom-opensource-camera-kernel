@@ -172,7 +172,7 @@ int cam_common_bus_rd_deinit_hw(uint32_t *bus_hdl)
 	return 0;
 }
 
-int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
+static int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 {
 	uint32_t irq_status0 = 0, irq_status1 = 0;
 	struct cam_common_rd_bus *rd_bus = NULL;

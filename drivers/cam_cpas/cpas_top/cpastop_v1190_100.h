@@ -1069,7 +1069,7 @@ static struct cam_common_query_lut
  *
  * Return: 0 on success, -EINVAL on invalid input
  */
-int cam_cpas_hw_info_1190_override_cb(void *hw_info)
+static int cam_cpas_hw_info_1190_override_cb(void *hw_info)
 {
 	struct cam_cpas_hw_info *curr_hw_info = NULL;
 	struct cam_cpas_hw_info *base = NULL;
