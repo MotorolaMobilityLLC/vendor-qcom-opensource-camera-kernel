@@ -177,13 +177,13 @@ struct ope_cmd_work_data {
 /**
  * struct ope_msg_work_data
  *
- * @type:       Type of work data
  * @data:       Private data
+ * @type:       Type of work data
  * @irq_status: IRQ status
  */
 struct ope_msg_work_data {
-	uint32_t type;
 	void *data;
+	uint32_t type;
 	uint32_t irq_status;
 };
 
@@ -239,23 +239,24 @@ struct ope_debug_buffer {
 /**
  * struct ope_kmd_buffer
  *
- * @mem_handle:       Memory handle
  * @cpu_addr:         CPU address
  * @iova_addr:        IOVA address
  * @iova_cdm_addr:    CDM IOVA address
- * @offset:           Offset of buffer
  * @len:              Buffer length
+ * @mem_handle:       Memory handle
+ * @offset:           Offset of buffer
  * @size:             Buffer Size
  */
 struct ope_kmd_buffer {
-	uint32_t mem_handle;
-	uintptr_t cpu_addr;
+	uintptr_t  cpu_addr;
 	dma_addr_t iova_addr;
 	dma_addr_t iova_cdm_addr;
-	uint32_t offset;
-	size_t len;
-	uint32_t size;
+	size_t     len;
+	uint32_t   mem_handle;
+	uint32_t   offset;
+	uint32_t   size;
 };
+
 
 struct ope_stripe_settings {
 	uintptr_t cpu_addr;

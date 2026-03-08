@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2019-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef OPE_BUS_RD_H
@@ -20,13 +21,13 @@
 /**
  * struct ope_bus_rd_cdm_info
  *
- * @offset: Offset
  * @addr:   Address
+ * @offset: Offset
  * @len:    Length
  */
 struct ope_bus_rd_cdm_info {
-	uint32_t offset;
 	uint32_t *addr;
+	uint32_t offset;
 	uint32_t len;
 };
 
