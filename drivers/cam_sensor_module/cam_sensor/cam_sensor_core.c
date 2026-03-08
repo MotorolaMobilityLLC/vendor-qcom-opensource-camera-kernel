@@ -231,6 +231,7 @@ static int cam_sensor_handle_res_info(struct cam_sensor_res_info *res_info,
 	s_ctrl->sensor_res[idx].fps = res_info->fps;
 	s_ctrl->sensor_res[idx].request_id = s_ctrl->last_updated_req;
 	s_ctrl->sensor_res[idx].feature_mask = CAM_SENSOR_FEATURE_NONE;
+	s_ctrl->sensor_res[idx].is_mode_switch = false;
 
 	if (res_info->num_valid_params > 0) {
 		if (res_info->valid_param_mask & CAM_SENSOR_FEATURE_MASK)
@@ -332,7 +333,7 @@ static int32_t cam_sensor_find_table_idx(struct cam_sensor_ctrl_t *s_ctrl,
 static int cam_sensor_fill_last_applied_info(struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_sensor_last_applied_info *last_applied_info)
 {
-	uint32_t idx, delta;
+	uint32_t idx, prev_idx, delta;
 	uint64_t prev_req_id;
 
 	if (s_ctrl->pipeline_delay < s_ctrl->modeswitch_delay) {
@@ -353,11 +354,18 @@ static int cam_sensor_fill_last_applied_info(struct cam_sensor_ctrl_t *s_ctrl,
 
 		cam_common_dec_idx(&idx, delta, MAX_PER_FRAME_ARRAY);
 		prev_req_id = s_ctrl->req_table[idx];
+		prev_idx = prev_req_id % MAX_PER_FRAME_ARRAY;
 
-		if (prev_req_id == 0)
+		/*
+		 * If prev req id is 0 or it isn't a mode switch req, then we just
+		 * need to take last applied req res info rather than prev applied
+		 * res info.
+		 */
+		if ((prev_req_id == 0) ||
+			(s_ctrl->sensor_res[prev_idx].is_mode_switch == false))
 			idx = s_ctrl->last_applied_req % MAX_PER_FRAME_ARRAY;
 		else
-			idx = prev_req_id % MAX_PER_FRAME_ARRAY;
+			idx = prev_idx;
 	} else if ((s_ctrl->last_applied_req > 0) && (s_ctrl->last_applied_req < delta)) {
 		idx = cam_sensor_find_table_idx(s_ctrl, s_ctrl->last_applied_req);
 		if (idx < 0) {
@@ -2427,10 +2435,13 @@ int cam_sensor_apply_deferred_meta(struct cam_sensor_ctrl_t *s_ctrl,
 			mutex_lock(&(s_ctrl->cam_sensor_mutex));
 			rc = cam_sensor_apply_settings(s_ctrl, prev_req_id,
 				CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META);
+			if (!rc)
+				s_ctrl->sensor_res[idx].is_mode_switch = true;
 			mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 			CAM_DBG(CAM_SENSOR,
-				"Sensor[%d] applying deferred settings from req id: %lld",
-				s_ctrl->soc_info.index, prev_req_id);
+				"Sensor[%d] applying deferred settings from req id: %lld is_mode_switch:%d",
+				s_ctrl->soc_info.index, prev_req_id,
+				s_ctrl->sensor_res[idx].is_mode_switch);
 		}
 	}
 

@@ -69,6 +69,7 @@ struct sensor_intf_params {
  * @caps             : Specifies capability sensor is configured
  *                     for, (eg, XCFA, HFR), num_exposures and
  *                     PDAF type
+ * is_mode_switch    : Flag to indicate if this req is mode switch req
  */
 struct cam_sensor_dev_res_info {
 	uint16_t   res_index;
@@ -78,6 +79,7 @@ struct cam_sensor_dev_res_info {
 	uint32_t   height;
 	int64_t    request_id;
 	char       caps[64];
+	bool       is_mode_switch;
 };
 
 /**
