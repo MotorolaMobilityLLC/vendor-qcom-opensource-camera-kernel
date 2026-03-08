@@ -91,20 +91,20 @@ struct cam_pp_suddev_dcvs_params {
  * struct cam_pp_subdev_cfg - Camera PP subdevice driver config
  *
  * @name:                    PP subdev name
- * @max_supported_streams:   Maximum supported contexts
  * @max_requests_per_stream: Maximum requests per context
+ * @dcvs_params:             DCVS initialization parameters for this HW driver
+ * @max_supported_streams:   Maximum supported contexts
  * @max_passes_supported:    Maximum number of passes supported by this HW driver
  * @subdev_type:             Determines the subdev type
- * @dcvs_params:             DCVS initialization parameters for this HW driver
  * @striping_en:             Determines if striping is enabled for this HW driver
  */
 struct cam_pp_subdev_cfg {
 	char *name;
-	uint32_t max_supported_streams;
 	int64_t max_requests_per_stream;
+	struct cam_pp_suddev_dcvs_params dcvs_params;
+	uint32_t max_supported_streams;
 	uint32_t max_passes_supported;
 	enum cam_pp_subdev_type type;
-	struct cam_pp_suddev_dcvs_params dcvs_params;
 	bool striping_en;
 };
 
