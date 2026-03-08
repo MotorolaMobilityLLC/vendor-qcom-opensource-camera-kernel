@@ -2157,7 +2157,7 @@ static int cam_config_mclk_reg(struct cam_sensor_power_ctrl_t *ctrl,
 }
 
 int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
-		struct cam_hw_soc_info *soc_info, struct completion *i3c_probe_status)
+	struct cam_hw_soc_info *soc_info, struct completion *i3c_probe_status)
 {
 	int rc = 0, index = 0, ret = 0, num_vreg, j = 0, i = 0;
 	int32_t vreg_idx = -1;
@@ -2166,6 +2166,7 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 	long                             time_left;
 	uint32_t                         seq_min_volt = 0;
 	uint32_t                         seq_max_volt = 0;
+	bool                             tracking_acquired = false;
 
 	CAM_DBG(CAM_SENSOR_UTIL, "Enter");
 	if (!ctrl) {
@@ -2237,47 +2238,55 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 				goto power_up_failed;
 			}
 
+			if (!tracking_acquired) {
+				rc = cam_soc_util_power_domain_tracking_add_user(soc_info);
+				if (rc) {
+					CAM_ERR(CAM_SENSOR_UTIL,
+						"Power domain tracking add user failed rc=%d", rc);
+					goto power_up_failed;
+				}
+				tracking_acquired = true;
+			}
+
 			if (soc_info->is_a_genpd_device) {
 				rc = cam_soc_util_turn_on_power_domain(soc_info);
 				if (rc) {
-					CAM_ERR(CAM_SENSOR_UTIL, "Failed to turn on the GDSC for dev: %s",
+					CAM_ERR(CAM_SENSOR_UTIL,
+						"Failed to turn on the GDSC for dev: %s",
 						soc_info->dev_name);
 					goto power_up_failed;
 				}
 			} else {
 				for (j = 0; j < num_vreg; j++) {
-					if (!strcmp(soc_info->rgltr_name[j],
-						"cam_clk")) {
-						CAM_DBG(CAM_SENSOR_UTIL,
-							"Enable cam_clk: %d", j);
+					if (strcmp(soc_info->rgltr_name[j], "cam_clk"))
+						continue;
 
-						if (IS_ERR_OR_NULL(
-							soc_info->rgltr[j])) {
-							rc = PTR_ERR(
-								soc_info->rgltr[j]);
-							rc = rc ? rc : -EINVAL;
-							CAM_ERR(CAM_SENSOR_UTIL,
-								"vreg %s %d",
-								soc_info->rgltr_name[j],
-								rc);
-							goto power_up_failed;
-						}
+					CAM_DBG(CAM_SENSOR_UTIL, "Enable cam_clk: %d", j);
 
-						rc =  cam_soc_util_regulator_enable(
+					if (IS_ERR_OR_NULL(soc_info->rgltr[j])) {
+						rc = PTR_ERR(soc_info->rgltr[j]);
+						rc = rc ? rc : -EINVAL;
+						CAM_ERR(CAM_SENSOR_UTIL, "vreg %s %d",
+							soc_info->rgltr_name[j], rc);
+						goto power_up_failed;
+					}
+
+					rc = cam_soc_util_regulator_enable(
 						soc_info->rgltr[j],
 						soc_info->rgltr_name[j],
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
 						soc_info->rgltr_op_mode[j],
 						soc_info->rgltr_delay[j]);
-						if (rc) {
-							CAM_ERR(CAM_SENSOR_UTIL,
-								"Reg enable failed");
-							goto power_up_failed;
-						}
-						power_setting->data[0] =
-							soc_info->rgltr[j];
+					if (rc) {
+						CAM_ERR(CAM_SENSOR_UTIL,
+							"Reg enable failed for %s rc=%d",
+							soc_info->rgltr_name[j], rc);
+						goto power_up_failed;
 					}
+
+					power_setting->data[0] = soc_info->rgltr[j];
+					break;
 				}
 			}
 
@@ -2441,7 +2450,13 @@ power_up_failed:
 				cam_soc_util_clk_disable(soc_info, CAM_CLK_SW_CLIENT_IDX, false, i);
 			}
 			if (soc_info->is_a_genpd_device) {
-				cam_soc_util_turn_off_power_domain(soc_info);
+				ret = cam_soc_util_turn_off_power_domain(soc_info);
+				if (ret) {
+					CAM_ERR(CAM_SENSOR_UTIL,
+						"Failed to turn off the GDSC for dev: %s",
+						soc_info->dev_name);
+					continue;
+				}
 			} else {
 				ret = cam_config_mclk_reg(ctrl, soc_info, index);
 				if (ret < 0) {
@@ -2449,6 +2464,10 @@ power_up_failed:
 						"config clk reg failed rc: %d", ret);
 					continue;
 				}
+			}
+			if (tracking_acquired) {
+				cam_soc_util_power_domain_tracking_remove_user(soc_info);
+				tracking_acquired = false;
 			}
 			break;
 		case SENSOR_RESET:
@@ -2633,6 +2652,7 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 					continue;
 				}
 			}
+			cam_soc_util_power_domain_tracking_remove_user(soc_info);
 			break;
 		case SENSOR_RESET:
 		case SENSOR_STANDBY:

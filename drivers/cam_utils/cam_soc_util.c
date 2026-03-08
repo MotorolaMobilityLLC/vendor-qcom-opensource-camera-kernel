@@ -42,6 +42,15 @@ bool clk_ops_profiling_hw_and_sw_voting;
 static uint skip_mmrm_set_rate;
 module_param(skip_mmrm_set_rate, uint, 0644);
 
+static uint skip_mmrm_start_stop = 1;
+module_param(skip_mmrm_start_stop, uint, 0644);
+
+#if CAM_POWER_DOMAIN_TRACKING_ENABLED
+static int g_cam_power_domain_num_users;
+static bool g_cam_power_domain_active;
+static DEFINE_MUTEX(g_cam_power_domain_tracking_lock);
+#endif
+
 /**
  * struct cam_clk_wrapper_clk: This represents an entry corresponding to a
  *                             shared clock in Clk wrapper. Clients that share
@@ -3584,6 +3593,88 @@ inline int cam_soc_util_uninitialize_power_domain(struct device *dev)
 	return 0;
 }
 
+#if CAM_POWER_DOMAIN_TRACKING_ENABLED
+int cam_soc_util_power_domain_tracking_add_user(struct cam_hw_soc_info *soc_info)
+{
+	if (!soc_info || !soc_info->dev) {
+		CAM_ERR(CAM_PWR, "Invalid parameters");
+		return -EINVAL;
+	}
+
+	mutex_lock(&g_cam_power_domain_tracking_lock);
+
+	if (!g_cam_power_domain_active) {
+
+#if CAM_MMRM_START_STOP_SUPPORTED
+		if (!skip_mmrm_start_stop) {
+			int rc = mmrm_client_start(MMRM_CLIENT_DOMAIN_CAMERA, NULL);
+			if (rc) {
+				CAM_ERR(CAM_PWR,
+					"mmrm_client_start failed rc=%d, last user number: %d",
+					rc, g_cam_power_domain_num_users);
+				mutex_unlock(&g_cam_power_domain_tracking_lock);
+				return rc;
+			}
+			CAM_DBG(CAM_PWR, "Notified mmrm of camera start");
+		}
+#endif
+
+		g_cam_power_domain_active = true;
+		CAM_INFO(CAM_PWR, "Titan-top power domain tracking start: first user (%s)",
+			soc_info ? soc_info->dev_name : "unknown");
+	}
+
+	g_cam_power_domain_num_users++;
+	CAM_DBG(CAM_PWR, "Power domain tracking added user number: %d",
+		g_cam_power_domain_num_users);
+	mutex_unlock(&g_cam_power_domain_tracking_lock);
+
+	return 0;
+}
+
+void cam_soc_util_power_domain_tracking_remove_user(struct cam_hw_soc_info *soc_info)
+{
+	if (!soc_info || !soc_info->dev) {
+		CAM_ERR(CAM_PWR, "Invalid parameters");
+		return;
+	}
+
+	mutex_lock(&g_cam_power_domain_tracking_lock);
+	if (g_cam_power_domain_num_users <= 0) {
+		CAM_ERR(CAM_PWR, "Power domain tracking users underflow for: %s",
+			soc_info->dev_name);
+		g_cam_power_domain_num_users = 0;
+		mutex_unlock(&g_cam_power_domain_tracking_lock);
+		return;
+	}
+
+	CAM_DBG(CAM_PWR, "Power domain tracking removing user number: %d",
+		g_cam_power_domain_num_users);
+	g_cam_power_domain_num_users--;
+	if ((g_cam_power_domain_num_users == 0) && g_cam_power_domain_active) {
+#if CAM_MMRM_START_STOP_SUPPORTED
+		if (!skip_mmrm_start_stop) {
+			int rc = mmrm_client_stop(MMRM_CLIENT_DOMAIN_CAMERA, NULL);
+			if (rc) {
+				CAM_ERR(CAM_PWR,
+					"mmrm_client_stop failed rc=%d, keeping tracking active",
+					rc);
+				g_cam_power_domain_num_users++;
+				mutex_unlock(&g_cam_power_domain_tracking_lock);
+				return;
+			}
+			CAM_DBG(CAM_PWR, "Notified mmrm of camera stop");
+		}
+#endif
+
+		g_cam_power_domain_active = false;
+		CAM_INFO(CAM_PWR, "Titan-top power tracking stop: last user (%s)",
+			soc_info ? soc_info->dev_name : "unknown");
+	}
+	mutex_unlock(&g_cam_power_domain_tracking_lock);
+}
+#endif /* CAM_POWER_DOMAIN_TRACKING_ENABLED */
+
 inline int cam_soc_util_turn_on_power_domain(struct cam_hw_soc_info *soc_info)
 {
 	int ret = 0;
@@ -4748,11 +4839,22 @@ int cam_soc_util_enable_platform_resource(struct cam_hw_soc_info *soc_info,
 	if (!soc_info)
 		return -EINVAL;
 
+	/*
+	 * Power domain tracking must be acquired before turning on the Titan
+	 * power-domain/GDSC for any camera block.
+	 */
+	rc = cam_soc_util_power_domain_tracking_add_user(soc_info);
+	if (rc) {
+		CAM_ERR(CAM_UTIL, "%s: power domain add tracking failed rc=%d",
+			soc_info->dev_name, rc);
+		return rc;
+	}
+
 	if (cam_vmrm_proxy_clk_rgl_voting_enable()) {
 		rc = cam_vmrm_soc_enable_disable_resources(soc_info->hw_id, true);
 		if (rc) {
 			CAM_ERR(CAM_UTIL, "vmrm soc enable soc resources failed %d", rc);
-			return rc;
+			goto power_tracking_rollback;
 		}
 	} else {
 		if (soc_info->is_a_genpd_device) {
@@ -4760,7 +4862,7 @@ int cam_soc_util_enable_platform_resource(struct cam_hw_soc_info *soc_info,
 			if (rc) {
 				CAM_ERR(CAM_UTIL, "Failed to turn on the GDSC for dev: %s",
 					soc_info->dev_name);
-				return rc;
+				goto power_tracking_rollback;
 			}
 		}
 
@@ -4798,12 +4900,10 @@ disable_irq:
 			disable_irq(soc_info->irq_num[i]);
 	}
 
-	if (cam_vmrm_proxy_clk_rgl_voting_enable()) {
-		rc = cam_vmrm_soc_enable_disable_resources(soc_info->hw_id, false);
-		if (rc) {
-			CAM_ERR(CAM_UTIL, "vmrm soc disable soc resources failed %d", rc);
-			return rc;
-		}
+	if (cam_vmrm_proxy_clk_rgl_voting_enable() &&
+		cam_vmrm_soc_enable_disable_resources(soc_info->hw_id, false)) {
+		CAM_ERR(CAM_UTIL, "vmrm soc disable soc resources failed");
+		goto power_tracking_rollback;
 	} else {
 		if (enable_clocks)
 			cam_soc_util_clk_disable_default(soc_info, cesta_client_idx);
@@ -4811,9 +4911,12 @@ disable_irq:
 disable_regulator:
 		cam_soc_util_regulator_disable_default(soc_info);
 turn_off_power_domain:
-		cam_soc_util_turn_off_power_domain(soc_info);
+		if (soc_info->is_a_genpd_device)
+			cam_soc_util_turn_off_power_domain(soc_info);
 	}
 
+power_tracking_rollback:
+	cam_soc_util_power_domain_tracking_remove_user(soc_info);
 	return rc;
 }
 
@@ -4825,15 +4928,16 @@ int cam_soc_util_disable_platform_resource(struct cam_hw_soc_info *soc_info,
 	if (!soc_info)
 		return -EINVAL;
 
-	if (disable_irq)
-		rc |= cam_soc_util_irq_disable(soc_info);
+	if (disable_irq) {
+		rc = cam_soc_util_irq_disable(soc_info);
+		if (rc)
+			CAM_ERR(CAM_UTIL, "irq disable failed rc=%d", rc);
+	}
 
 	if (cam_vmrm_proxy_clk_rgl_voting_enable()) {
 		rc = cam_vmrm_soc_enable_disable_resources(soc_info->hw_id, false);
-		if (rc) {
+		if (rc)
 			CAM_ERR(CAM_UTIL, "vmrm soc disable soc resources failed %d", rc);
-			return rc;
-		}
 	} else {
 		if (disable_clocks)
 			cam_soc_util_clk_disable_default(soc_info, cesta_client_idx);
@@ -4842,11 +4946,16 @@ int cam_soc_util_disable_platform_resource(struct cam_hw_soc_info *soc_info,
 
 		if (soc_info->is_a_genpd_device) {
 			rc = cam_soc_util_turn_off_power_domain(soc_info);
-			if (rc)
+			if (rc) {
 				CAM_ERR(CAM_UTIL, "Failed to turn off the GDSC for dev: %s",
 					soc_info->dev_name);
+				return rc;
+			}
 		}
 	}
+
+	if (!rc)
+		cam_soc_util_power_domain_tracking_remove_user(soc_info);
 
 	return rc;
 }
