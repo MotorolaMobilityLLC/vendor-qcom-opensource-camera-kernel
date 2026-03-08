@@ -271,27 +271,27 @@ enum cam_req_mgr_msg_type {
 
 /**
  * struct cam_req_mgr_trigger_notify
- * @link_hdl               : link identifier
- * @dev_hdl                : device handle which has sent this req id
  * @frame_id               : frame id for internal tracking
- * @trigger                : trigger point of this notification, CRM will send apply
- *                           only to the devices which subscribe to this point.
  * @sof_timestamp_val      : Captured time stamp value at sof hw event
  * @req_id                 : req id which returned buf_done
- * @trigger_id             : ID to differentiate between the trigger devices
  * @boot_timestamp         : Captured boot time stamp value at sof hw event
+ * @link_hdl               : link identifier
+ * @dev_hdl                : device handle which has sent this req id
+ * @trigger                : trigger point of this notification, CRM will send apply
+ *                           only to the devices which subscribe to this point.
+ * @trigger_id             : ID to differentiate between the trigger devices
  * @early_apply_trigger    : Indicate whether it's triggered by EPOCH irq(last trigger time)
  *                           or RUP ACK/User config event
  */
 struct cam_req_mgr_trigger_notify {
-	int32_t  link_hdl;
-	int32_t  dev_hdl;
 	int64_t  frame_id;
-	uint32_t trigger;
 	uint64_t sof_timestamp_val;
 	uint64_t req_id;
-	int32_t  trigger_id;
 	uint64_t boot_timestamp;
+	int32_t  link_hdl;
+	int32_t  dev_hdl;
+	uint32_t trigger;
+	int32_t  trigger_id;
 	bool     early_apply_trigger;
 };
 
@@ -309,21 +309,21 @@ struct cam_req_mgr_timer_notify {
 
 /**
  * struct cam_req_mgr_error_notify
- * @link_hdl : link identifier
- * @dev_hdl  : device handle which has sent this req id
- * @req_id   : req id which hit error
- * @frame_id : frame id for internal tracking
- * @trigger  : trigger point of this notification, CRM will send apply
+ * @req_id   :          req id which hit error
+ * @frame_id :          frame id for internal tracking
  * @sof_timestamp_val : Captured time stamp value at sof hw event
- * @error    : what error device hit while processing this req
+ * @link_hdl :          link identifier
+ * @dev_hdl  :          device handle which has sent this req id
+ * @trigger  :          trigger point of this notification, CRM will send apply
+ * @error    :          what error device hit while processing this req
  */
 struct cam_req_mgr_error_notify {
-	int32_t  link_hdl;
-	int32_t  dev_hdl;
 	uint64_t req_id;
 	int64_t  frame_id;
-	uint32_t trigger;
 	uint64_t sof_timestamp_val;
+	int32_t  link_hdl;
+	int32_t  dev_hdl;
+	uint32_t trigger;
 	enum cam_req_mgr_device_error error;
 };
 
@@ -380,9 +380,9 @@ struct cam_req_mgr_sensor_frame_info {
 
 /**
  * struct cam_req_mgr_notify_msg
+ * @req_id           : Indicate which req sends this message
  * @link_hdl         : link identifier
  * @dev_hdl          : Indicate which device sends this message
- * @req_id           : Indicate which req sends this message
  * @msg_type         : Message type
  * @frame_info       : Frame info structure includes frame duration and
  *                   : vertical blanking
@@ -391,9 +391,9 @@ struct cam_req_mgr_sensor_frame_info {
  *                     as output, which is updated at CRM and retrieved by clients
  */
 struct cam_req_mgr_notify_msg {
+	uint64_t req_id;
 	int32_t  link_hdl;
 	int32_t  dev_hdl;
-	uint64_t req_id;
 	enum cam_req_mgr_msg_type msg_type;
 	union {
 		struct cam_req_mgr_sensor_frame_info frame_info;
@@ -478,18 +478,18 @@ struct cam_req_mgr_apply_request {
 
 /**
  * struct cam_req_mgr_flush_request
+ * @req_id      : request id to cancel
  * @link_hdl    : link identifier
  * @dev_hdl     : device handle for cross check
  * @type        : cancel request type flush all or a request
- * @req_id      : request id to cancel
  * @enable_sensor_standby : Enable sensor standby
  *
  */
 struct cam_req_mgr_flush_request {
+	uint64_t    req_id;
 	int32_t     link_hdl;
 	int32_t     dev_hdl;
 	uint32_t    type;
-	uint64_t    req_id;
 	bool        enable_sensor_standby;
 };
 
