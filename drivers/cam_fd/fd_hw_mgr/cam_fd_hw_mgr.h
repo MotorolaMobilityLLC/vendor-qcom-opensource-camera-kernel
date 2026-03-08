@@ -45,52 +45,53 @@ enum cam_fd_mgr_work_type {
  *
  * @list            : List pointer used to maintain this context
  *                    in free, used list
- * @ctx_index       : Index of this context
- * @ctx_in_use      : Whether this context is in use
+ * @hw_mgr          : Pointer to hw manager
  * @event_cb        : Event callback pointer to notify cam core context
  * @cb_priv         : Event callback private pointer
- * @hw_mgr          : Pointer to hw manager
- * @get_raw_results : Whether this context needs raw results
+ * @ctx_hw_private  : HW layer's private context pointer for this context
+ * @ctx_index       : Index of this context
+ * @priority        : Priority of this context
  * @mode            : Mode in which this context runs
  * @device_index    : HW Device used by this context
- * @ctx_hw_private  : HW layer's private context pointer for this context
- * @priority        : Priority of this context
+ * @ctx_in_use      : Whether this context is in use
+ * @get_raw_results : Whether this context needs raw results
  */
 struct cam_fd_hw_mgr_ctx {
-	struct list_head               list;
-	uint32_t                       ctx_index;
-	bool                           ctx_in_use;
-	cam_hw_event_cb_func           event_cb;
-	void                          *cb_priv;
-	struct cam_fd_hw_mgr          *hw_mgr;
-	bool                           get_raw_results;
-	enum cam_fd_hw_mode            mode;
-	int32_t                        device_index;
-	void                          *ctx_hw_private;
-	uint32_t                       priority;
+	struct list_head          list;
+	struct cam_fd_hw_mgr     *hw_mgr;
+	cam_hw_event_cb_func      event_cb;
+	void                     *cb_priv;
+	void                     *ctx_hw_private;
+	uint32_t                  ctx_index;
+	uint32_t                  priority;
+	enum cam_fd_hw_mode       mode;
+	int32_t                   device_index;
+	bool                      ctx_in_use;
+	bool                      get_raw_results;
 };
+
 
 /**
  * struct cam_fd_device : FD HW Device
  *
  * @hw_caps          : This FD device's capabilities
  * @hw_intf          : FD device's interface information
- * @ready_to_process : Whether this device is ready to process next frame
- * @num_ctxts        : Number of context currently running on this device
- * @valid            : Whether this device is valid
  * @lock             : Lock used for protectin
  * @cur_hw_ctx       : current hw context running in the device
  * @req_id           : current processing req id
+ * @num_ctxts        : Number of context currently running on this device
+ * @ready_to_process : Whether this device is ready to process next frame
+ * @valid            : Whether this device is valid
  */
 struct cam_fd_device {
 	struct cam_fd_hw_caps     hw_caps;
-	struct cam_hw_intf       *hw_intf;
-	bool                      ready_to_process;
-	uint32_t                  num_ctxts;
-	bool                      valid;
+	struct cam_hw_intf        *hw_intf;
 	struct mutex              lock;
-	struct cam_fd_hw_mgr_ctx *cur_hw_ctx;
+	struct cam_fd_hw_mgr_ctx  *cur_hw_ctx;
 	int64_t                   req_id;
+	uint32_t                  num_ctxts;
+	bool                      ready_to_process;
+	bool                      valid;
 };
 
 /**
