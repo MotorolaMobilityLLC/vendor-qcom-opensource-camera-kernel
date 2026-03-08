@@ -1216,12 +1216,10 @@ int32_t cam_handle_mem_ptr(uint64_t handle, uint32_t cmd,
 		ptr = (void *) cmd_buf;
 
 		/*
-		 * Use meta_data if it's within valid range.
 		 * If it's 0, only accept it if i == 0 (likely intentional).
 		 * Otherwise, fall back to i for backward compatibility.
 		 */
-		if (cmd_desc[i].meta_data < CAM_PROBE_SENSOR_MAX_VALID_CMD &&
-			(cmd_desc[i].meta_data != 0 || i == 0)) {
+		if ((cmd_desc[i].meta_data != 0) || (i == 0)) {
 			meta_or_index = cmd_desc[i].meta_data;
 			CAM_DBG(CAM_SENSOR, "Using meta_data (%u) for cmd_desc[%d]",
 				meta_or_index,
