@@ -43,15 +43,15 @@
 #define SETTLE_CNT_ADJUSTMENT_OFFSET 10
 
 struct g_csiphy_data {
-	void __iomem *base_address;
-	uint8_t is_3phase;
-	uint32_t cpas_handle;
-	bool is_configured_for_main;
-	uint64_t data_rate_aux_mask;
-	uint32_t computed_cdr_value;
-	uint32_t aon_cam_id;
+	void __iomem                     *base_address;
+	uint64_t                          data_rate_aux_mask;
 	struct cam_csiphy_aon_sel_params_t *aon_sel_param;
 	struct csiphy_qmargin_sweep_data *qmargin_data;
+	uint32_t                          cpas_handle;
+	uint32_t                          computed_cdr_value;
+	uint32_t                          aon_cam_id;
+	uint8_t                           is_3phase;
+	bool                              is_configured_for_main;
 };
 
 struct csiphy_lane_settings_param {

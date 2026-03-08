@@ -102,11 +102,12 @@ struct cam_flash_intf_params {
  * @cmd_type           : Command buffer type
  */
 struct cam_flash_common_attr {
-	bool      is_settings_valid;
-	uint64_t  request_id;
-	uint32_t  count;
-	uint8_t   cmd_type;
+	uint64_t request_id;
+	uint32_t count;
+	bool     is_settings_valid;
+	uint8_t  cmd_type;
 };
+
 
 /**
  * struct flash_init_packet
