@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022,2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef CAM_JPEG_HW_MGR_INTF_H
@@ -21,15 +21,15 @@ enum cam_jpeg_hw_type {
 
 /**
  * struct cam_jpeg_request_data - Jpeg request data received from command buffers
- * @dev_type                 : Jpeg device type(ENC vs DMA)
  * @request_id               : Request ID
+ * @dev_type                 : Jpeg device type(ENC vs DMA)
  * @thumbnail_threshold_size : Threshold size for thumbnail image
  * @out_size_mem_handle      : handle to the buffer to share encoded output size with userspace
  * @out_size_offset          : offset to memory where out_size_mem_handle is stored
  */
 struct cam_jpeg_request_data {
-	uint32_t                            dev_type;
 	uint64_t                            request_id;
+	uint32_t                            dev_type;
 	uint32_t                            thumbnail_threshold_size;
 	__s32				    out_size_mem_handle;
 	uint32_t			    out_size_offset;

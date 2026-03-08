@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef CAM_JPEG_DMA_CORE_H
@@ -107,12 +107,12 @@ enum cam_jpeg_dma_core_state {
 };
 
 struct cam_jpeg_dma_device_core_info {
-	enum cam_jpeg_dma_core_state core_state;
 	struct cam_jpeg_dma_device_hw_info *jpeg_dma_hw_info;
-	uint32_t cpas_handle;
 	struct cam_jpeg_set_irq_cb irq_cb;
-	int32_t ref_count;
 	struct mutex core_mutex;
+	enum cam_jpeg_dma_core_state core_state;
+	uint32_t cpas_handle;
+	int32_t  ref_count;
 	uint32_t num_pid;
 	uint32_t pid[CAM_JPEG_HW_MAX_NUM_PID];
 	uint32_t rd_mid;
