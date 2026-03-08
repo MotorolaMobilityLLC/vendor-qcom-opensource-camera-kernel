@@ -309,8 +309,14 @@ struct cam_cdm_common_reg_data {
 /**
  * struct cam_cdm_common_regs - Common structure to access CDM registers
  *
- * @cdm_hw_version:            Offset to read CDM hardware version
  * @cam_version:               Offset to read Titan camera architecture version
+ * @pending_req:               Offset to read pending requests in FIFO
+ * @comp_wait:                 Offset to read comp_event CDM is waiting for
+ * @perf_mon:                  Offset to read performance monitor information
+ * @scratch:                   Offset to read scratch register value
+ * @perf_reg:                  Offset to read performance counters
+ * @icl_reg:                   Offset to read info on valid/invalid commands in FIFO
+ * @cdm_hw_version:            Offset to read CDM hardware version
  * @rst_cmd:                   Offset to reset the CDM
  * @cgc_cfg:                   Offset to configure CDM CGC logic
  * @core_cfg:                  Offset to configure CDM core (ARB_SEL, implicit wait, etc.)
@@ -337,12 +343,6 @@ struct cam_cdm_common_reg_data {
  * @bus_misr_cfg0:             Offset to enable bus MISR and configure sampling mode
  * @bus_misr_cfg1:             Offset to select MISR for reading signature
  * @bus_misr_rd_val:           Offset to read MISR signature
- * @pending_req:               Offset to read pending requests in FIFO
- * @comp_wait:                 Offset to read comp_event CDM is waiting for
- * @perf_mon:                  Offset to read performance monitor information
- * @scratch:                   Offset to read scratch register value
- * @perf_reg:                  Offset to read performance counters
- * @icl_reg:                   Offset to read info on valid/invalid commands in FIFO
  * @spare:                     Spare register
  * @priority_group_bit_offset: Offset to read priority group bits
  * @core_enable_mask:          Mask to enable CDM core
@@ -350,8 +350,18 @@ struct cam_cdm_common_reg_data {
  * @pause_core_enable_mask:    Mask to enable pause core operation
  */
 struct cam_cdm_common_regs {
-	uint32_t cdm_hw_version;
 	const struct cam_version_reg *cam_version;
+	const struct cam_cdm_bl_pending_req_reg_params
+		*pending_req[CAM_CDM_BL_FIFO_PENDING_REQ_REG_NUM];
+	const struct cam_cdm_comp_wait_status
+		*comp_wait[CAM_CDM_COMP_WAIT_STATUS_REG_NUM];
+	const struct cam_cdm_perf_mon_regs
+		*perf_mon[CAM_CDM_PERF_MON_REG_NUM];
+	const struct cam_cdm_scratch_reg
+		*scratch[CAM_CDM_SCRATCH_REG_NUM];
+	const struct cam_cdm_perf_regs *perf_reg;
+	const struct cam_cdm_icl_regs *icl_reg;
+	uint32_t cdm_hw_version;
 	uint32_t rst_cmd;
 	uint32_t cgc_cfg;
 	uint32_t core_cfg;
@@ -376,16 +386,6 @@ struct cam_cdm_common_regs {
 	uint32_t bus_misr_cfg0;
 	uint32_t bus_misr_cfg1;
 	uint32_t bus_misr_rd_val;
-	const struct cam_cdm_bl_pending_req_reg_params
-		*pending_req[CAM_CDM_BL_FIFO_PENDING_REQ_REG_NUM];
-	const struct cam_cdm_comp_wait_status
-		*comp_wait[CAM_CDM_COMP_WAIT_STATUS_REG_NUM];
-	const struct cam_cdm_perf_mon_regs
-		*perf_mon[CAM_CDM_PERF_MON_REG_NUM];
-	const struct cam_cdm_scratch_reg
-		*scratch[CAM_CDM_SCRATCH_REG_NUM];
-	const struct cam_cdm_perf_regs *perf_reg;
-	const struct cam_cdm_icl_regs *icl_reg;
 	uint32_t spare;
 	uint32_t priority_group_bit_offset;
 	uint32_t core_enable_mask;
@@ -486,13 +486,13 @@ struct cam_cdm_work_payload {
 
 /* struct cam_cdm_bl_cb_request_entry - callback entry for work to process.*/
 struct cam_cdm_bl_cb_request_entry {
-	uint8_t bl_tag;
+	struct list_head        entry;
+	void                    *userdata;
 	enum cam_cdm_bl_cb_type request_type;
-	uint32_t client_hdl;
-	void *userdata;
-	uint32_t cookie;
-	struct list_head entry;
-	bool fast_callback_enabled;
+	uint32_t                client_hdl;
+	uint32_t                cookie;
+	uint8_t                 bl_tag;
+	bool                    fast_callback_enabled;
 };
 
 /* struct cam_cdm_hw_intf_cmd_submit_bl - cdm interface submit command.*/
@@ -509,106 +509,107 @@ struct cam_cdm_hw_intf_cmd_submit_bl {
  * @bl_request_list:      BL request list, adding nodes during submitting Gen IRQ and popping nodes
  *                        in workq after receiving corresponding IRQ
  * @fifo_lock:            Mutex lock to make sure intacticity of bl_request_list
- * @bl_tag:               Tag for BL entry
- * @bl_depth:             Length for each BL FIFO queue, normally it's set to 64
- * @last_bl_tag_done:     Tag for last bl done
- * @work_record:          Number of scheduled workq task
  * @fast_complete:        Array of pointers to fast completion variable submitted from clients
- *                        during submitting genirq, BL tag is used as index
  * @fast_complete_lock:   Spinlock to avoid race conditions in fast complete array
+ * @work_record:          Number of scheduled workq task
+ * @bl_depth:             Length for each BL FIFO queue, normally it's set to 64
+ * @bl_tag:               Tag for BL entry
+ * @last_bl_tag_done:     Tag for last bl done
+ *                        during submitting genirq, BL tag is used as index
  */
+
 struct cam_cdm_bl_fifo {
-	struct completion bl_complete;
-	void *worker_ctx;
-	struct list_head bl_request_list;
-	struct mutex fifo_lock;
-	uint8_t bl_tag;
-	uint32_t bl_depth;
-	uint8_t last_bl_tag_done;
-	atomic_t work_record;
-	struct completion *fast_complete[CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT];
-	spinlock_t fast_complete_lock;
+	struct completion  bl_complete;
+	void               *worker_ctx;
+	struct list_head   bl_request_list;
+	struct mutex       fifo_lock;
+	struct completion  *fast_complete[CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT];
+	spinlock_t         fast_complete_lock;
+	atomic_t           work_record;
+	uint32_t           bl_depth;
+	uint8_t            bl_tag;
+	uint8_t            last_bl_tag_done;
 };
 
 /**
  * struct cam_cdm - CDM hw device struct
  *
- * @index:               index of CDM hardware
- * @name:                cdm_name
- * @id:                  enum for possible CDM hardwares
- * @flags:               enum to tell if CDM is private of shared
+* @name:                cdm_name
  * @reset_complete:      completion event to make CDM wait for reset
  * @worker_ctx:          Worker to schedule work for virtual CDM
  * @bl_request_list:     bl_request list for submitted commands in
  *                       virtual CDM
- * @version:             CDM version with major, minor, incr and reserved
- * @hw_version:          CDM version as read from the cdm_version register
- * @hw_family_version:   version of hw family the CDM belongs to
- * @iommu_hdl:           CDM iommu handle
  * @offsets:             pointer to structure of CDM registers
  * @ops:                 CDM ops for generating cdm commands
  * @clients:             CDM clients array currently active on CDM
  * @bl_fifo:             structure with per fifo related attributes
  * @cdm_status:          bitfield with bits assigned for different cdm status
+ * @version:             CDM version with major, minor, incr and reserved
+ * @iommu_hdl:           CDM iommu handle
+ * @index:               index of CDM hardware
+ * @hw_version:          CDM version as read from the cdm_version register
+ * @hw_family_version:   version of hw family the CDM belongs to
+ * @cpas_handle:         handle for cpas driver
+ * @id:                  enum for possible CDM hardwares
+ * @flags:               enum to tell if CDM is private of shared
+ * @arbitration:         type of arbitration to be used for the CDM
  * @bl_tag:              slot value at which the next bl cmd will be written
  *                       in case of virtual CDM
- * @gen_irq:             memory region in which gen_irq command will be written
- * @cpas_handle:         handle for cpas driver
- * @arbitration:         type of arbitration to be used for the CDM
  * @num_active_clients:  Number of currently active clients
  */
+
 struct cam_cdm {
-	uint32_t index;
 	char name[128];
-	enum cam_cdm_id id;
-	enum cam_cdm_flags flags;
-	struct completion reset_complete;
-	void *worker_ctx;
-	struct list_head bl_request_list;
-	struct cam_hw_version version;
-	uint32_t hw_version;
-	uint32_t hw_family_version;
-	struct cam_iommu_handle iommu_hdl;
-	struct cam_cdm_hw_reg_offset *offsets;
-	struct cam_cdm_utils_ops *ops;
-	struct cam_cdm_client *clients[CAM_PER_CDM_MAX_REGISTERED_CLIENTS];
-	struct cam_cdm_bl_fifo bl_fifo[CAM_CDM_BL_FIFO_MAX];
-	unsigned long cdm_status;
-	uint8_t bl_tag;
-	uint32_t cpas_handle;
-	enum cam_cdm_arbitration arbitration;
-	uint8_t num_active_clients;
+	struct completion              reset_complete;
+	void                           *worker_ctx;
+	struct list_head               bl_request_list;
+	struct cam_cdm_hw_reg_offset   *offsets;
+	struct cam_cdm_utils_ops       *ops;
+	struct cam_cdm_client          *clients[CAM_PER_CDM_MAX_REGISTERED_CLIENTS];
+	struct cam_cdm_bl_fifo         bl_fifo[CAM_CDM_BL_FIFO_MAX];
+	unsigned long                  cdm_status;
+	struct cam_hw_version          version;
+	struct cam_iommu_handle        iommu_hdl;
+	uint32_t                       index;
+	uint32_t                       hw_version;
+	uint32_t                       hw_family_version;
+	uint32_t                       cpas_handle;
+	enum cam_cdm_id                id;
+	enum cam_cdm_flags             flags;
+	enum cam_cdm_arbitration       arbitration;
+	uint8_t                        bl_tag;
+	uint8_t                        num_active_clients;
 };
 
 /* struct cam_cdm_private_dt_data - CDM hw custom dt data */
 struct cam_cdm_private_dt_data {
-	bool dt_cdm_shared;
-	bool config_fifo;
-	bool is_single_ctx_cdm;
-	uint8_t priority_group;
-	uint32_t fifo_depth[CAM_CDM_BL_FIFO_MAX];
-	uint32_t dt_num_supported_clients;
-	uint32_t pid;
-	uint32_t mid;
-	const char *dt_cdm_client_name[CAM_PER_CDM_MAX_REGISTERED_CLIENTS];
+	const char  *dt_cdm_client_name[CAM_PER_CDM_MAX_REGISTERED_CLIENTS];
+	uint32_t    fifo_depth[CAM_CDM_BL_FIFO_MAX];
+	uint32_t    dt_num_supported_clients;
+	uint32_t    pid;
+	uint32_t    mid;
+	bool        dt_cdm_shared;
+	bool        config_fifo;
+	bool        is_single_ctx_cdm;
+	uint8_t     priority_group;
 };
 
 /* struct cam_cdm_intf_devices - CDM mgr interface devices */
 struct cam_cdm_intf_devices {
-	struct mutex lock;
-	uint32_t refcount;
-	struct cam_hw_intf *device;
-	struct cam_cdm_private_dt_data *data;
+	struct mutex                    lock;
+	struct cam_hw_intf              *device;
+	struct cam_cdm_private_dt_data  *data;
+	uint32_t                        refcount;
 };
 
 /* struct cam_cdm_intf_mgr - CDM mgr interface device struct */
 struct cam_cdm_intf_mgr {
-	bool probe_done;
-	uint32_t cdm_count;
-	uint32_t dt_supported_hw_cdm;
-	int32_t refcount;
-	struct cam_cdm_intf_devices nodes[CAM_CDM_INTF_MGR_MAX_SUPPORTED_CDM];
-	struct dentry *dentry;
+	struct cam_cdm_intf_devices nodes[CAM_CDM_INTF_MGR_MAX_SUPPORTED_CDM]; /* 8-byte */
+	struct dentry               *dentry;
+	uint32_t                    cdm_count;
+	uint32_t                    dt_supported_hw_cdm;
+	int32_t                     refcount;
+	bool                        probe_done;
 };
 
 int cam_cdm_intf_register_hw_cdm(struct cam_hw_intf *hw,
