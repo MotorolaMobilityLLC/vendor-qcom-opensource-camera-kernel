@@ -458,12 +458,10 @@ static int cam_cpas_util_register_bus_client(
 	struct cam_cpas_bus_client *bus_client)
 {
 	int rc = 0;
-	struct cam_cpas_private_soc *soc_private =
-		(struct cam_cpas_private_soc *) soc_info->soc_private;
 
 	rc = cam_soc_bus_client_register(soc_info->pdev, dev_node,
 		&bus_client->soc_bus_client, &bus_client->common_data,
-		soc_private->use_cam_icc_path_str);
+		bus_client->use_cam_icc_path_str);
 	if (rc) {
 		CAM_ERR(CAM_CPAS, "Bus client: %s registertion failed ,rc: %d",
 			bus_client->common_data.name, rc);
@@ -568,22 +566,30 @@ int cam_cpas_util_vote_default_ahb_axi(struct cam_hw_info *cpas_hw,
 {
 	int rc, i = 0;
 	struct cam_cpas *cpas_core = (struct cam_cpas *)cpas_hw->core_info;
+	struct cam_cpas_private_soc *soc_private =
+		(struct cam_cpas_private_soc *)cpas_hw->soc_info.soc_private;
 	uint64_t ab_bw, ib_bw;
-
-	rc = cam_cpas_util_vote_bus_client_level(&cpas_core->ahb_bus_client,
-		(enable == true) ? CAM_LOWEST_AHB_LEVEL : CAM_SUSPEND_VOTE);
-	if (rc) {
-		CAM_ERR(CAM_CPAS, "Failed in AHB vote, enable=%d, rc=%d",
-			enable, rc);
-		return rc;
-	}
+	uint32_t ahb_level = 0;
 
 	if (enable) {
 		ab_bw = CAM_CPAS_DEFAULT_AXI_BW;
 		ib_bw = CAM_CPAS_DEFAULT_AXI_BW;
+		ahb_level = CAM_LOWEST_AHB_LEVEL;
 	} else {
+		ahb_level = CAM_SUSPEND_VOTE;
 		ab_bw = 0;
 		ib_bw = 0;
+	}
+
+	if (soc_private->ahb_bus_vote_enabled) {
+
+		rc = cam_cpas_util_vote_bus_client_level(&cpas_core->ahb_bus_client,
+			ahb_level);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Failed in AHB vote, enable=%d, rc=%d",
+					enable, rc);
+			return rc;
+		}
 	}
 
 	for (i = 0; i < cpas_core->num_axi_ports; i++) {
@@ -592,7 +598,7 @@ int cam_cpas_util_vote_default_ahb_axi(struct cam_hw_info *cpas_hw,
 
 		cpas_core->axi_port[i].curr_bw.hlos_vote.ab = ab_bw;
 		cpas_core->axi_port[i].curr_bw.hlos_vote.ib = ib_bw;
-		rc = cam_cpas_util_vote_hlos_bus_client_bw(cpas_hw->soc_info.soc_private,
+		rc = cam_cpas_util_vote_hlos_bus_client_bw(soc_private,
 			cpas_core, &cpas_core->axi_port[i].bus_client, false,
 			&cpas_core->axi_port[i].curr_bw, &cpas_core->axi_port[i].applied_bw);
 		if (rc) {
@@ -605,8 +611,10 @@ int cam_cpas_util_vote_default_ahb_axi(struct cam_hw_info *cpas_hw,
 
 	return 0;
 remove_ahb_vote:
-	cam_cpas_util_vote_bus_client_level(&cpas_core->ahb_bus_client,
-		CAM_SUSPEND_VOTE);
+
+	if (soc_private->ahb_bus_vote_enabled)
+		cam_cpas_util_vote_bus_client_level(&cpas_core->ahb_bus_client,
+			CAM_SUSPEND_VOTE);
 	return rc;
 }
 
@@ -2643,36 +2651,41 @@ static int cam_cpas_util_apply_client_ahb_vote(struct cam_hw_info *cpas_hw,
 {
 	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
 	struct cam_cpas_bus_client *ahb_bus_client = &cpas_core->ahb_bus_client;
+	struct cam_cpas_private_soc *soc_private =
+		(struct cam_cpas_private_soc *) cpas_hw->soc_info.soc_private;
 	enum cam_vote_level required_level;
 	enum cam_vote_level highest_level;
 	int i, rc = 0;
 
-	if (!ahb_bus_client->valid) {
-		CAM_ERR(CAM_CPAS, "AHB Bus client not valid");
-		return -EINVAL;
+	required_level = ahb_vote->vote.level;
+
+	if (soc_private->ahb_bus_vote_enabled) {
+		if (!ahb_bus_client->valid) {
+			CAM_ERR(CAM_CPAS, "AHB Bus client not valid");
+			return -EINVAL;
+		}
+
+		if (ahb_vote->type == CAM_VOTE_DYNAMIC) {
+			rc = cam_cpas_util_get_ahb_level(cpas_hw, cpas_client->data.dev,
+					ahb_vote->vote.freq, &required_level);
+			if (rc)
+				return rc;
+		} else {
+			required_level = ahb_vote->vote.level;
+		}
 	}
 
-	if (ahb_vote->type == CAM_VOTE_DYNAMIC) {
-		rc = cam_cpas_util_get_ahb_level(cpas_hw, cpas_client->data.dev,
-			ahb_vote->vote.freq, &required_level);
-		if (rc)
-			return rc;
-	} else {
-		required_level = ahb_vote->vote.level;
-	}
+	CAM_DBG(CAM_CPAS, "client[%s] required level[%d], curr_level[%d], ahb_level[%d]",
+		cpas_client->data.identifier, required_level,
+		cpas_client->ahb_level, cpas_core->curr_ahb_vote_level);
 
 	if (cpas_client->ahb_level == required_level)
 		return 0;
 
-	mutex_lock(&ahb_bus_client->lock);
 	cpas_client->ahb_level = required_level;
 
-	CAM_DBG(CAM_CPAS, "Client[%s] required level[%d], curr_level[%d]",
-		ahb_bus_client->common_data.name, required_level,
-		ahb_bus_client->curr_vote_level);
-
-	if (required_level == ahb_bus_client->curr_vote_level)
-		goto unlock_bus_client;
+	if (required_level == cpas_core->curr_ahb_vote_level)
+		return 0;
 
 	highest_level = required_level;
 	for (i = 0; i < cpas_core->num_clients; i++) {
@@ -2683,15 +2696,22 @@ static int cam_cpas_util_apply_client_ahb_vote(struct cam_hw_info *cpas_hw,
 
 	CAM_DBG(CAM_CPAS, "Required highest_level[%d]", highest_level);
 
-	if (!cpas_core->ahb_bus_scaling_disable) {
+	if (soc_private->ahb_bus_vote_enabled &&
+		!cpas_core->ahb_bus_scaling_disable) {
+
 		rc = cam_cpas_util_vote_bus_client_level(ahb_bus_client,
 			highest_level);
 		if (rc) {
 			CAM_ERR(CAM_CPAS, "Failed in ahb vote, level=%d, rc=%d",
 				highest_level, rc);
-			goto unlock_bus_client;
+			goto err;
 		}
+		CAM_DBG(CAM_CPAS, "Client[%s] required level[%d], curr_level[%d]",
+			ahb_bus_client->common_data.name, required_level,
+			ahb_bus_client->curr_vote_level);
 	}
+
+	cpas_core->curr_ahb_vote_level = highest_level;
 
 	if (cpas_core->streamon_clients) {
 		rc = cam_soc_util_set_clk_rate_level(&cpas_hw->soc_info, CAM_CLK_SW_CLIENT_IDX,
@@ -2700,15 +2720,14 @@ static int cam_cpas_util_apply_client_ahb_vote(struct cam_hw_info *cpas_hw,
 			CAM_ERR(CAM_CPAS,
 				"Failed in scaling clock rate level %d for AHB",
 				highest_level);
-			goto unlock_bus_client;
+			goto err;
 		}
 	}
 
 	if (applied_level)
 		*applied_level = highest_level;
 
-unlock_bus_client:
-	mutex_unlock(&ahb_bus_client->lock);
+err:
 	return rc;
 }
 
@@ -3990,8 +4009,8 @@ static void cam_cpas_update_monitor_array(struct cam_hw_info *cpas_hw,
 
 	memcpy(&entry->applied_camnoc_clk, &cpas_core->applied_camnoc_axi_rate,
 		sizeof(struct cam_soc_util_clk_rates));
-	entry->applied_ahb_level = cpas_core->ahb_bus_client.curr_vote_level;
 
+	entry->applied_ahb_level = cpas_core->curr_ahb_vote_level;
 	if ((cpas_core->streamon_clients > 0) &&
 		(cpas_core->regbase_index[CAM_CPAS_REG_RPMH] != -1) &&
 		soc_private->rpmh_info[CAM_RPMH_NUMBER_OF_BCMS]) {
@@ -4133,7 +4152,7 @@ static void cam_cpas_dump_monitor_array(
 		log_buf[0] = '\0';
 
 		CAM_INFO(CAM_CPAS,
-			"**** %llu:%llu:%llu.%llu : Index[%d] Identifier[%s][%d] camnoc=sw : %ld, hw clients [%ld %ld][%ld %ld][%ld %ld], ahb=%d",
+			"**** %llu:%llu:%llu.%llu : Index[%d] Identifier[%s][%d] camnoc=sw : %ld, hw clients [%ld %ld][%ld %ld][%ld %ld], ahb_vote_en=%d ahb=%d",
 			hrs, min, sec, ms,
 			index,
 			entry->identifier_string, entry->identifier_value,
@@ -4144,6 +4163,7 @@ static void cam_cpas_dump_monitor_array(
 			entry->applied_camnoc_clk.hw_client[1].low,
 			entry->applied_camnoc_clk.hw_client[2].high,
 			entry->applied_camnoc_clk.hw_client[2].low,
+			soc_private->ahb_bus_vote_enabled,
 			entry->applied_ahb_level);
 
 		for (j = 0; j < cpas_core->num_axi_ports; j++) {
@@ -6243,12 +6263,14 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 		goto deinit_platform_res;
 	}
 
-	rc = cam_cpas_util_register_bus_client(&cpas_hw->soc_info,
-		cpas_hw->soc_info.pdev->dev.of_node,
-		&cpas_core->ahb_bus_client);
-	if (rc) {
-		CAM_ERR(CAM_CPAS, "failed in ahb setup, rc=%d", rc);
-		goto client_cleanup;
+	if (soc_private->ahb_bus_vote_enabled) {
+		rc = cam_cpas_util_register_bus_client(&cpas_hw->soc_info,
+				cpas_hw->soc_info.pdev->dev.of_node,
+				&cpas_core->ahb_bus_client);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "failed in ahb setup, rc=%d", rc);
+			goto client_cleanup;
+		}
 	}
 
 	rc = cam_cpas_util_axi_setup(cpas_core, &cpas_hw->soc_info);

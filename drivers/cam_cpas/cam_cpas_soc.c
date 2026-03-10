@@ -416,6 +416,7 @@ static int cam_cpas_parse_mnoc_node(struct cam_cpas *cpas_core,
 	bool ib_voting_needed = false;
 	struct of_phandle_args src_args = {0}, dst_args = {0};
 	struct cam_cpas_axi_port *curr_axi_port;
+	bool use_cam_icc_path_str = false;
 
 	ib_voting_needed = of_property_read_bool(curr_node_ptr->tree_dev_node,
 		"ib-bw-voting-needed");
@@ -423,7 +424,10 @@ static int cam_cpas_parse_mnoc_node(struct cam_cpas *cpas_core,
 		"rt-axi-port");
 
 	if (soc_private->bus_icc_based) {
-		if (soc_private->use_cam_icc_path_str)
+
+		use_cam_icc_path_str = of_property_read_bool(mnoc_node, "cam-icc-path-names");
+
+		if (use_cam_icc_path_str)
 			count = of_property_count_strings(mnoc_node, "cam-icc-path-names");
 		else
 			count = of_property_count_strings(mnoc_node, "interconnect-names");
@@ -449,7 +453,7 @@ static int cam_cpas_parse_mnoc_node(struct cam_cpas *cpas_core,
 			curr_axi_port =  &cpas_core->axi_port[*mnoc_idx];
 			curr_axi_port->axi_port_node = mnoc_node;
 
-			if (soc_private->use_cam_icc_path_str) {
+			if (use_cam_icc_path_str) {
 				rc = of_property_read_string_index(mnoc_node, "cam-icc-path-names",
 					i, &curr_axi_port->bus_client.common_data.name);
 				if (rc) {
@@ -513,6 +517,7 @@ static int cam_cpas_parse_mnoc_node(struct cam_cpas *cpas_core,
 
 			curr_axi_port->bus_client.common_data.num_usecases = 2;
 			curr_axi_port->axi_port_name = curr_axi_port->bus_client.common_data.name;
+			curr_axi_port->bus_client.use_cam_icc_path_str = use_cam_icc_path_str;
 			curr_axi_port->drv_idx = i;
 
 			if (i > CAM_CPAS_PORT_HLOS_DRV) {
@@ -1716,15 +1721,140 @@ int cam_cpastop_populate_smart_qos(struct cam_cpas_private_soc *soc_private,
 	return rc;
 }
 
-static int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
+int cam_cpas_parse_ahb_icc_vote_info(struct cam_hw_info *cpas_hw,
 	struct platform_device *pdev, struct cam_cpas_private_soc *soc_private)
 {
 	struct device_node *of_node;
-	struct of_phandle_args src_args = {0}, dst_args = {0};
-	int count = 0, i = 0, rc = 0, num_bw_values = 0, num_levels = 0;
-	uint32_t cam_drv_en_mask_val = 0;
+	int i = 0, rc = 0, num_bw_values = 0, num_levels = 0;
 	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
 	uint32_t ahb_bus_client_ab = 0, ahb_bus_client_ib = 0;
+	struct of_phandle_args src_args = {0}, dst_args = {0};
+
+	of_node = pdev->dev.of_node;
+	cpas_core->ahb_bus_client.use_cam_icc_path_str = of_property_read_bool(of_node,
+			"cam-icc-path-names");
+
+	if (cpas_core->ahb_bus_client.use_cam_icc_path_str) {
+		rc = of_property_read_string(of_node, "cam-icc-path-names",
+			&cpas_core->ahb_bus_client.common_data.name);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "device %s failed to read ahb cam-icc-path-names",
+				pdev->name);
+			return rc;
+		}
+	} else {
+
+		rc = of_property_read_string(of_node, "interconnect-names",
+			&cpas_core->ahb_bus_client.common_data.name);
+		if (rc) {
+			CAM_ERR(CAM_CPAS,
+				"device %s failed to read ahb interconnect-names", pdev->name);
+			return rc;
+		}
+
+		/* interconnect is not supported on tvm */
+		if (!cam_vmrm_proxy_icc_voting_enable()) {
+			rc = of_parse_phandle_with_args(of_node, "interconnects",
+				"#interconnect-cells", 0, &src_args);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "device %s failed to read ahb bus src info",
+					pdev->name);
+				return rc;
+			}
+
+			of_node_put(src_args.np);
+			if (src_args.args_count != 1) {
+				CAM_ERR(CAM_CPAS, "Invalid number of ahb src args: %d",
+					src_args.args_count);
+				return -EINVAL;
+			}
+
+			cpas_core->ahb_bus_client.common_data.src_id = src_args.args[0];
+
+			rc = of_parse_phandle_with_args(of_node, "interconnects",
+				"#interconnect-cells", 1, &dst_args);
+			if (rc) {
+				CAM_ERR(CAM_CPAS, "device %s failed to read ahb bus dst info",
+					pdev->name);
+				return rc;
+			}
+
+			of_node_put(dst_args.np);
+			if (dst_args.args_count != 1) {
+				CAM_ERR(CAM_CPAS, "Invalid number of ahb dst args: %d",
+					dst_args.args_count);
+				return -EINVAL;
+			}
+
+			cpas_core->ahb_bus_client.common_data.dst_id = dst_args.args[0];
+		}
+	}
+
+	rc = of_property_read_u32(of_node, "cam-ahb-num-cases",
+		&cpas_core->ahb_bus_client.common_data.num_usecases);
+	if (rc) {
+		CAM_ERR(CAM_CPAS,
+			"device %s failed to read ahb num usecases",
+			pdev->name);
+		return rc;
+	}
+
+	if (cpas_core->ahb_bus_client.common_data.num_usecases >
+		CAM_SOC_BUS_MAX_NUM_USECASES) {
+		CAM_ERR(CAM_UTIL, "Invalid number of usecases: %d",
+				cpas_core->ahb_bus_client.common_data.num_usecases);
+		return -EINVAL;
+	}
+
+	num_bw_values = of_property_count_u32_elems(of_node, "cam-ahb-bw-KBps");
+	if (num_bw_values <= 0) {
+		CAM_ERR(CAM_UTIL, "Error counting ahb bw values");
+		return -EINVAL;
+	}
+
+	CAM_DBG(CAM_CPAS, "AHB: num bw values %d", num_bw_values);
+	num_levels = (num_bw_values / 2);
+
+	if (num_levels !=
+			cpas_core->ahb_bus_client.common_data.num_usecases) {
+		CAM_ERR(CAM_UTIL, "Invalid number of levels: %d", num_bw_values/2);
+		return -EINVAL;
+	}
+
+	for (i = 0; i < num_levels; i++) {
+		rc = of_property_read_u32_index(of_node, "cam-ahb-bw-KBps", (i * 2),
+				&ahb_bus_client_ab);
+		if (rc) {
+			CAM_ERR(CAM_UTIL, "Error reading ab bw value, rc=%d", rc);
+			return rc;
+		}
+
+		cpas_core->ahb_bus_client.common_data.bw_pair[i].ab = ahb_bus_client_ab;
+
+		rc = of_property_read_u32_index(of_node, "cam-ahb-bw-KBps", ((i * 2) + 1),
+				&ahb_bus_client_ib);
+		if (rc) {
+			CAM_ERR(CAM_UTIL, "Error reading ib bw value, rc=%d", rc);
+			return rc;
+		}
+
+		cpas_core->ahb_bus_client.common_data.bw_pair[i].ib = ahb_bus_client_ib;
+
+		CAM_DBG(CAM_CPAS, "AHB: Level: %d, ab_value %llu, ib_value: %llu",
+				i, cpas_core->ahb_bus_client.common_data.bw_pair[i].ab,
+				cpas_core->ahb_bus_client.common_data.bw_pair[i].ib);
+	}
+
+	return rc;
+}
+
+int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
+	struct platform_device *pdev, struct cam_cpas_private_soc *soc_private)
+{
+	struct device_node *of_node;
+	int count = 0, i = 0, rc = 0;
+	uint32_t cam_drv_en_mask_val = 0;
+	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
 
 	if (!soc_private || !pdev) {
 		CAM_ERR(CAM_CPAS, "invalid input arg %pK %pK",
@@ -1782,121 +1912,14 @@ static int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
 
 	soc_private->client_id_based = of_property_read_bool(of_node, "client-id-based");
 	soc_private->bus_icc_based = of_property_read_bool(of_node, "interconnect-names");
+	soc_private->ahb_bus_vote_enabled = of_property_read_bool(of_node,
+		"cam-ahb-num-cases") || of_property_read_bool(of_node, "qcom,msm-bus,num-cases");
 
-	if (soc_private->bus_icc_based) {
-		soc_private->use_cam_icc_path_str = of_property_read_bool(of_node,
-			"cam-icc-path-names");
-		if (soc_private->use_cam_icc_path_str) {
-			rc = of_property_read_string(of_node, "cam-icc-path-names",
-				&cpas_core->ahb_bus_client.common_data.name);
-			if (rc) {
-				CAM_ERR(CAM_CPAS, "device %s failed to read ahb cam-icc-path-names",
-					pdev->name);
-				return rc;
-			}
-
-			goto parse_ahb_table;
-		}
-
-		rc = of_property_read_string(of_node, "interconnect-names",
-			&cpas_core->ahb_bus_client.common_data.name);
+	if(soc_private->ahb_bus_vote_enabled && soc_private->bus_icc_based) {
+		rc= cam_cpas_parse_ahb_icc_vote_info(cpas_hw, pdev, soc_private);
 		if (rc) {
-			CAM_ERR(CAM_CPAS,
-				"device %s failed to read ahb interconnect-names", pdev->name);
+			CAM_ERR(CAM_CPAS, "parse AHB ICC failed:%d", rc);
 			return rc;
-		}
-
-		/* interconnect is not supported on tvm */
-		if (!cam_vmrm_proxy_icc_voting_enable()) {
-			rc = of_parse_phandle_with_args(of_node, "interconnects",
-				"#interconnect-cells", 0, &src_args);
-			if (rc) {
-				CAM_ERR(CAM_CPAS, "device %s failed to read ahb bus src info",
-					pdev->name);
-				return rc;
-			}
-
-			of_node_put(src_args.np);
-			if (src_args.args_count != 1) {
-				CAM_ERR(CAM_CPAS, "Invalid number of ahb src args: %d",
-					src_args.args_count);
-				return -EINVAL;
-			}
-
-			cpas_core->ahb_bus_client.common_data.src_id = src_args.args[0];
-
-			rc = of_parse_phandle_with_args(of_node, "interconnects",
-				"#interconnect-cells", 1, &dst_args);
-			if (rc) {
-				CAM_ERR(CAM_CPAS, "device %s failed to read ahb bus dst info",
-					pdev->name);
-				return rc;
-			}
-
-			of_node_put(dst_args.np);
-			if (dst_args.args_count != 1) {
-				CAM_ERR(CAM_CPAS, "Invalid number of ahb dst args: %d",
-					dst_args.args_count);
-				return -EINVAL;
-			}
-
-			cpas_core->ahb_bus_client.common_data.dst_id = dst_args.args[0];
-		}
-
-parse_ahb_table:
-		rc = of_property_read_u32(of_node, "cam-ahb-num-cases",
-			&cpas_core->ahb_bus_client.common_data.num_usecases);
-		if (rc) {
-			CAM_ERR(CAM_CPAS,
-				"device %s failed to read ahb num usecases",
-				pdev->name);
-			return rc;
-		}
-
-		if (cpas_core->ahb_bus_client.common_data.num_usecases >
-			CAM_SOC_BUS_MAX_NUM_USECASES) {
-			CAM_ERR(CAM_UTIL, "Invalid number of usecases: %d",
-				cpas_core->ahb_bus_client.common_data.num_usecases);
-			return -EINVAL;
-		}
-
-		num_bw_values = of_property_count_u32_elems(of_node, "cam-ahb-bw-KBps");
-		if (num_bw_values <= 0) {
-			CAM_ERR(CAM_UTIL, "Error counting ahb bw values");
-			return -EINVAL;
-		}
-
-		CAM_DBG(CAM_CPAS, "AHB: num bw values %d", num_bw_values);
-		num_levels = (num_bw_values / 2);
-
-		if (num_levels !=
-			cpas_core->ahb_bus_client.common_data.num_usecases) {
-			CAM_ERR(CAM_UTIL, "Invalid number of levels: %d", num_bw_values/2);
-			return -EINVAL;
-		}
-
-		for (i = 0; i < num_levels; i++) {
-			rc = of_property_read_u32_index(of_node, "cam-ahb-bw-KBps", (i * 2),
-				&ahb_bus_client_ab);
-			if (rc) {
-				CAM_ERR(CAM_UTIL, "Error reading ab bw value, rc=%d", rc);
-				return rc;
-			}
-
-			cpas_core->ahb_bus_client.common_data.bw_pair[i].ab = ahb_bus_client_ab;
-
-			rc = of_property_read_u32_index(of_node, "cam-ahb-bw-KBps", ((i * 2) + 1),
-				&ahb_bus_client_ib);
-			if (rc) {
-				CAM_ERR(CAM_UTIL, "Error reading ib bw value, rc=%d", rc);
-				return rc;
-			}
-
-			cpas_core->ahb_bus_client.common_data.bw_pair[i].ib = ahb_bus_client_ib;
-
-			CAM_DBG(CAM_CPAS, "AHB: Level: %d, ab_value %llu, ib_value: %llu",
-				i, cpas_core->ahb_bus_client.common_data.bw_pair[i].ab,
-				cpas_core->ahb_bus_client.common_data.bw_pair[i].ib);
 		}
 	}
 

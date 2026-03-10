@@ -273,8 +273,6 @@ struct cam_cpas_sysfs_info {
  * @arch_compat: ARCH compatible string
  * @client_id_based: Whether clients are id based
  * @bus_icc_based: Interconnect based bus interaction
- * @use_cam_icc_path_str: Indicates if AXI path from interconnect is taken based on
- *                       cam specified property
  * @num_clients: Number of clients supported
  * @client_name: Client names
  * @tree_node: Array of pointers to all tree nodes required to calculate
@@ -310,12 +308,12 @@ struct cam_cpas_sysfs_info {
  * @camnoc_qos_node: Parent node holding the list of NIU nodes per RT and NRT
  * @niu_node: DT node pointer
  * @tracenoc_clks: All clock related information for tracenoc qchannel handshake
+ * @ahb_bus_vote_enabled: AHB vote enabled
  */
 struct cam_cpas_private_soc {
 	const char *arch_compat;
 	bool client_id_based;
 	bool bus_icc_based;
-	bool use_cam_icc_path_str;
 	uint32_t num_clients;
 	const char *client_name[CAM_CPAS_MAX_CLIENTS];
 	struct cam_cpas_tree_node *tree_node[CAM_CPAS_MAX_TREE_NODES];
@@ -349,6 +347,7 @@ struct cam_cpas_private_soc {
 	struct device_node *camnoc_qos_node[CAM_CAMNOC_HW_TYPE_MAX];
 	struct device_node *niu_node[CAM_CPAS_NIU_INDEX_MAX];
 	struct cam_cpas_tracenoc_support_clks *tracenoc_clks;
+	bool ahb_bus_vote_enabled;
 };
 
 void cam_cpas_dump_tree_vote_info(struct cam_hw_info *cpas_hw,

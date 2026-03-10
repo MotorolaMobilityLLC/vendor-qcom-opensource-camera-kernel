@@ -131,7 +131,7 @@ int cam_soc_bus_client_update_request(void *client, unsigned int idx)
 		return rc;
 	}
 
-	if (idx >= bus_client->common_data->num_usecases) {
+	if (idx >= CAM_MAX_VOTE) {
 		CAM_ERR(CAM_UTIL, "Invalid vote level=%d, usecases=%d", idx,
 			bus_client->common_data->num_usecases);
 		rc = -EINVAL;

@@ -424,6 +424,7 @@ struct cam_cpas_client {
  * @curr_vote_level: current voted index
  * @common_data: Common data fields for bus client
  * @soc_bus_client: Bus client private information
+ * @use_cam_icc_path_str: Use string for Interconnects
  */
 struct cam_cpas_bus_client {
 	bool valid;
@@ -431,6 +432,7 @@ struct cam_cpas_bus_client {
 	unsigned int curr_vote_level;
 	struct cam_soc_bus_client_common_data common_data;
 	void *soc_bus_client;
+	bool use_cam_icc_path_str;
 };
 
 /**
@@ -747,6 +749,7 @@ struct camnoc_query_port_hash_map {
  * @query_hash_map: Hash map for holding ports and initid info
  * @enable_tracenoc_qchannel: based on debufs this varibale will be enbale and disable to device 
                               tracenoc qchannel handshae is needed or not
+ * @curr_ahb_vote_level: Current AHB vote level
  */
 struct cam_cpas {
 	struct cam_cpas_hw_info *hw_info;
@@ -798,6 +801,7 @@ struct cam_cpas {
 	spinlock_t   query_spin_lock;
 	struct hlist_head query_hash_map[1 << CPAS_HASHTABLE_BITS];
 	bool enable_tracenoc_qchannel;
+	enum cam_vote_level curr_ahb_vote_level;
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);
