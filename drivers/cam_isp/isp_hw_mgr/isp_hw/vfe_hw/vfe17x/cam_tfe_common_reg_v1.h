@@ -2034,7 +2034,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 	},
 	.top_irq_shift         = 0,
 	.max_out_res           = CAM_ISP_IFE_OUT_RES_BASE + 45,
-	.pack_align_shift      = 5,
+	.pack_align_shift      = 8,
 	.max_bw_counter_limit  = 0xFF,
 };
 
