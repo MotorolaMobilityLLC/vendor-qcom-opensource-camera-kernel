@@ -15,11 +15,11 @@ extern unsigned long cam_sync_monitor_mask;
 struct cam_dma_fence_row {
 	char                            name[CAM_DMA_FENCE_NAME_LEN];
 	struct dma_fence               *fence;
-	int32_t                         fd;
-	enum cam_dma_fence_state        state;
 	struct dma_fence_cb             fence_cb;
-	int32_t                         sync_obj;
 	cam_sync_callback_for_dma_fence sync_cb;
+	enum cam_dma_fence_state        state;
+	int32_t                         fd;
+	int32_t                         sync_obj;
 	bool                            cb_registered_for_sync;
 	bool                            ext_dma_fence;
 	bool                            sync_signal_dma;
