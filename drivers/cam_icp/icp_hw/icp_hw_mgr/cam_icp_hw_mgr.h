@@ -525,6 +525,7 @@ struct cam_icp_hw_ctx_data {
  * @enable_panic: debugfs bool to enable kernel panic upon FW fatal errors
  * @debug_llcc: this is to get the LLCC register status information
  * @enable_nrt_qos: Flag passed from CPAS to indicate whether NRT QoS modulation is enabled
+ * @enable_clock_dump: Flag to enable clock dumps upon FW response timeout
  */
 struct cam_icp_hw_mgr {
 	struct mutex hw_mgr_mutex;
@@ -586,6 +587,7 @@ struct cam_icp_hw_mgr {
 	bool enable_panic;
 	bool debug_llcc;
 	bool enable_nrt_qos;
+	bool enable_clock_dump;
 };
 
 /**
