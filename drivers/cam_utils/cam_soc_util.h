@@ -114,23 +114,27 @@
 /**
  * enum cam_vote_level - Enum for voting level
  *
- * @CAM_SUSPEND_VOTE   : Suspend vote
- * @CAM_MINSVS_VOTE    : Min SVS vote
- * @CAM_LOWSVS_D2_VOTE : Low SVS D2 vote
- * @CAM_LOWSVS_D1_VOTE : Low SVS D1 vote
- * @CAM_LOWSVS_VOTE    : Low SVS vote
- * @CAM_SVS_VOTE       : SVS vote
- * @CAM_SVSL1_VOTE     : SVS Plus vote
- * @CAM_NOMINAL_VOTE   : Nominal vote
- * @CAM_NOMINALL1_VOTE : Nominal plus vote
- * @CAM_TURBO_VOTE     : Turbo vote
- * @CAM_MAX_VOTE       : Max voting level, This is invalid level.
+ * @CAM_SUSPEND_VOTE     : Suspend vote
+ * @CAM_MINSVS_VOTE      : Min SVS vote
+ * @CAM_LOWSVS_D2_VOTE   : Low SVS D2 vote
+ * @CAM_LOWSVS_D1_1_VOTE : Low SVS D1_1 vote
+ * @CAM_LOWSVS_D1_VOTE   : Low SVS D1 vote
+ * @CAM_LOWSVS_D0_VOTE   : Low SVS D0 vote
+ * @CAM_LOWSVS_VOTE      : Low SVS vote
+ * @CAM_SVS_VOTE         : SVS vote
+ * @CAM_SVSL1_VOTE       : SVS Plus vote
+ * @CAM_NOMINAL_VOTE     : Nominal vote
+ * @CAM_NOMINALL1_VOTE   : Nominal plus vote
+ * @CAM_TURBO_VOTE       : Turbo vote
+ * @CAM_MAX_VOTE         : Max voting level, This is invalid level.
  */
 enum cam_vote_level {
 	CAM_SUSPEND_VOTE,
 	CAM_MINSVS_VOTE,
 	CAM_LOWSVS_D2_VOTE,
+	CAM_LOWSVS_D1_1_VOTE,
 	CAM_LOWSVS_D1_VOTE,
+	CAM_LOWSVS_D0_VOTE,
 	CAM_LOWSVS_VOTE,
 	CAM_SVS_VOTE,
 	CAM_SVSL1_VOTE,

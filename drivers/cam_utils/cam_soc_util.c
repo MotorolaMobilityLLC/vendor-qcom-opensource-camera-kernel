@@ -1683,27 +1683,32 @@ int cam_soc_util_get_clk_level(struct cam_hw_soc_info *soc_info,
 
 const char *cam_soc_util_get_string_from_level(enum cam_vote_level level)
 {
+
 	switch (level) {
 	case CAM_SUSPEND_VOTE:
-		return "";
+		return "SUSPEND";
 	case CAM_MINSVS_VOTE:
-		return "MINSVS[1]";
+		return "MINSVS";
 	case CAM_LOWSVS_D2_VOTE:
-		return "LOWSVSD2[2]";
+		return "LOWSVSD2";
+	case CAM_LOWSVS_D1_1_VOTE:
+		return "LOWSVSD1_1";
 	case CAM_LOWSVS_D1_VOTE:
-		return "LOWSVSD1[3]";
+		return "LOWSVSD1";
+	case CAM_LOWSVS_D0_VOTE:
+		return "LOWSVSD0";
 	case CAM_LOWSVS_VOTE:
-		return "LOWSVS[4]";
+		return "LOWSVS";
 	case CAM_SVS_VOTE:
-		return "SVS[5]";
+		return  "SVS";
 	case CAM_SVSL1_VOTE:
-		return "SVSL1[6]";
+		return "SVS_L1";
 	case CAM_NOMINAL_VOTE:
-		return "NOM[7]";
+		return "NOM";
 	case CAM_NOMINALL1_VOTE:
-		return "NOML1[8]";
+		return "NOML1";
 	case CAM_TURBO_VOTE:
-		return "TURBO[9]";
+		return "TURBO";
 	default:
 		return "";
 	}
@@ -1886,8 +1891,12 @@ int cam_soc_util_get_level_from_string(const char *string,
 		*level = CAM_MINSVS_VOTE;
 	} else if (!strcmp(string, "lowsvsd2")) {
 		*level = CAM_LOWSVS_D2_VOTE;
+	} else if (!strcmp(string, "lowsvsd1_1")) {
+		*level = CAM_LOWSVS_D1_1_VOTE;
 	} else if (!strcmp(string, "lowsvsd1")) {
 		*level = CAM_LOWSVS_D1_VOTE;
+	} else if (!strcmp(string, "lowsvsd0")) {
+		*level = CAM_LOWSVS_D0_VOTE;
 	} else if (!strcmp(string, "lowsvs")) {
 		*level = CAM_LOWSVS_VOTE;
 	} else if (!strcmp(string, "svs")) {
@@ -2921,7 +2930,7 @@ static int cam_soc_util_get_dt_clk_info(struct cam_hw_soc_info *soc_info)
 		return -EINVAL;
 	}
 
-	soc_info->lowest_clk_level = CAM_TURBO_VOTE;
+	soc_info->lowest_clk_level = CAM_MAX_VOTE - 1;
 	soc_info->highest_clk_level = CAM_SUSPEND_VOTE;
 
 	for (i = 0; i < num_clk_levels; i++) {
