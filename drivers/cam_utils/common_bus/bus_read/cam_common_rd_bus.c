@@ -246,7 +246,7 @@ static int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 	return 0;
 }
 
-int cam_common_bus_rd_bottom_half(uint32_t *bus_hdl, void *th_payload,
+static int cam_common_bus_rd_bottom_half(uint32_t *bus_hdl, void *th_payload,
 	struct cam_common_rd_bus_irq_status *irq_info)
 {
 	struct cam_common_rd_bus            *rd_bus = NULL;
@@ -455,7 +455,7 @@ uint32_t cam_common_rd_bus_acquire(uint32_t *bus_ctx_hdl,
 	return 0;
 }
 
-bool cam_common_rd_bus_ubwc_fmt_enabled(uint32_t format)
+static bool cam_common_rd_bus_ubwc_fmt_enabled(uint32_t format)
 {
 	switch (format) {
 	case CAM_FORMAT_UBWC_TP10:
@@ -472,7 +472,7 @@ bool cam_common_rd_bus_ubwc_fmt_enabled(uint32_t format)
 	return false;
 }
 
-bool cam_common_rd_get_unpacker_alignment(uint32_t format, uint32_t log_type)
+static bool cam_common_rd_get_unpacker_alignment(uint32_t format, uint32_t log_type)
 {
 	bool alignment_bit = false;
 
@@ -494,7 +494,7 @@ bool cam_common_rd_get_unpacker_alignment(uint32_t format, uint32_t log_type)
 	return alignment_bit;
 }
 
-int32_t cam_common_rd_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t log_type)
+static int32_t cam_common_rd_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t log_type)
 {
 	int32_t unpacker_cfg = 0;
 
@@ -591,7 +591,7 @@ int32_t cam_common_rd_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t
 	return unpacker_cfg;
 }
 
-void *cam_common_bus_rd_get_usr_ptr(struct cam_common_buf_cfg *buf_cfg,
+static void *cam_common_bus_rd_get_usr_ptr(struct cam_common_buf_cfg *buf_cfg,
 	size_t expected_size, uint32_t log_type)
 {
 	void *usr_ptr = NULL;
@@ -645,7 +645,7 @@ void *cam_common_bus_rd_get_usr_ptr(struct cam_common_buf_cfg *buf_cfg,
 }
 
 
-int cam_common_rd_bus_syscache_update(uint32_t *bus_ctx_hdl,
+static int cam_common_rd_bus_syscache_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *sys_cache_buf_cfg,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_rd_bus_res_hw_info *rd_hw_info)
@@ -826,7 +826,7 @@ static inline void cam_common_rd_get_width_in_bytes(uint32_t fmt,
 	}
 }
 
-int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
+static int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *stream_buf_cfg,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_rd_bus_res_hw_info *rd_hw_info)
@@ -974,7 +974,7 @@ end:
 	return rc;
 }
 
-int cam_common_rd_bus_stripe_update(uint32_t *bus_ctx_hdl,
+static int cam_common_rd_bus_stripe_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *stripe_buf_cfg,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_rd_bus_res_hw_info *rd_hw_info)
@@ -1082,7 +1082,7 @@ err_cleanup:
 	return rc;
 }
 
-int cam_common_rd_bus_ubwc_update(uint32_t *bus_ctx_hdl,
+static int cam_common_rd_bus_ubwc_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *ubwc_buf_cfg,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_rd_bus_res_hw_info *rd_hw_info)
@@ -1181,7 +1181,7 @@ end:
 	return rc;
 }
 
-int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
+static int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_bus_rd_port_config *port_cfg)
 {
 	int rc = 0;
@@ -1294,7 +1294,7 @@ int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
 	return rc;
 }
 
-int cam_common_rd_bus_validate_config(uint32_t *bus_ctx_hdl,
+static int cam_common_rd_bus_validate_config(uint32_t *bus_ctx_hdl,
 	struct cam_common_rd_bus_config *update)
 {
 	struct cam_common_rd_bus_context *ctx = NULL;
@@ -1400,7 +1400,7 @@ int cam_common_rd_bus_config_update(uint32_t *bus_ctx_hdl,
 	return rc;
 }
 
-int cam_common_rd_bus_update_cdm_buf(uint32_t num_regval_pairs,
+static int cam_common_rd_bus_update_cdm_buf(uint32_t num_regval_pairs,
 	uint32_t remaining_size, uint32_t *reg_val_pair, uint32_t *cmd_buf_addr,
 	uint32_t *used_words, struct cam_cdm_utils_ops *cdm_util_ops, uint64_t log_type)
 {

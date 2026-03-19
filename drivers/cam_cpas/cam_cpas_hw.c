@@ -5665,7 +5665,7 @@ end:
 	return rc;
 }
 
-void cam_cpas_cleanup_hw_query_mem(struct cam_cpas *cpas_core)
+static void cam_cpas_cleanup_hw_query_mem(struct cam_cpas *cpas_core)
 {
 	if (cpas_core->cam_top_query) {
 		CAM_MEM_FREE(cpas_core->cam_top_query);

@@ -1240,7 +1240,7 @@ end:
 	return rc;
 }
 
-int cam_common_wr_bus_update_cdm_buf(uint32_t num_regval_pairs, uint32_t remaining_size,
+static int cam_common_wr_bus_update_cdm_buf(uint32_t num_regval_pairs, uint32_t remaining_size,
 	uint32_t *reg_val_pair, uint32_t *cmd_buf_addr, uint32_t *used_words,
 	struct cam_cdm_utils_ops *cdm_util_ops, uint64_t log_type)
 {

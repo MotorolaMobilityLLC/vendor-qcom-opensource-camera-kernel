@@ -1721,7 +1721,7 @@ int cam_cpastop_populate_smart_qos(struct cam_cpas_private_soc *soc_private,
 	return rc;
 }
 
-int cam_cpas_parse_ahb_icc_vote_info(struct cam_hw_info *cpas_hw,
+static int cam_cpas_parse_ahb_icc_vote_info(struct cam_hw_info *cpas_hw,
 	struct platform_device *pdev, struct cam_cpas_private_soc *soc_private)
 {
 	struct device_node *of_node;
@@ -1848,7 +1848,7 @@ int cam_cpas_parse_ahb_icc_vote_info(struct cam_hw_info *cpas_hw,
 	return rc;
 }
 
-int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
+static int cam_cpas_get_custom_dt_info(struct cam_hw_info *cpas_hw,
 	struct platform_device *pdev, struct cam_cpas_private_soc *soc_private)
 {
 	struct device_node *of_node;

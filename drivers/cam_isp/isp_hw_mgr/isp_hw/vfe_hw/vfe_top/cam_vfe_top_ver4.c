@@ -1248,7 +1248,7 @@ static int cam_vfe_top_ver4_init_hw(void *device_priv,
 	return 0;
 }
 
-int cam_vfe_top_ver4_reset(void *device_priv,
+static int cam_vfe_top_ver4_reset(void *device_priv,
 	void *reset_core_args, uint32_t arg_size)
 {
 	CAM_DBG(CAM_ISP, "Reset not supported");

@@ -248,6 +248,24 @@ static int cam_hw_cdm_enable_core_dbg(struct cam_hw_info *cdm_hw, uint32_t value
 	return rc;
 }
 
+static void cam_hw_cdm_dump_scratch_registors(struct cam_hw_info *cdm_hw)
+{
+	uint32_t dump_reg = 0;
+	int i;
+	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
+
+	cam_cdm_read_hw_reg(cdm_hw,
+		core->offsets->cmn_reg->core_en, &dump_reg);
+	CAM_ERR(CAM_CDM, "dump core en=%x", dump_reg);
+
+	for (i = 0; i < core->offsets->reg_data->num_scratch_reg; i++) {
+		cam_cdm_read_hw_reg(cdm_hw,
+			core->offsets->cmn_reg->scratch[i]->scratch_reg,
+			&dump_reg);
+		CAM_ERR(CAM_CDM, "dump scratch%d=%x", i, dump_reg);
+	}
+}
+
 static int cam_hw_cdm_disable_core_dbg(struct cam_hw_info *cdm_hw)
 {
 	int rc = 0;
@@ -593,7 +611,7 @@ void cam_hw_cdm_dump_core_debug_registers(struct cam_hw_info *cdm_hw,
 		&dump_reg[2]);
 	CAM_INFO(CAM_CDM, "Wait status: 0x%x, Comp_wait_status0: 0x%x:, Comp_wait_status1: 0x%x",
 		dump_reg[0], dump_reg[1], dump_reg[2]);
-
+	cam_hw_cdm_dump_scratch_registors(cdm_hw);
 	cam_hw_cdm_disable_core_dbg(cdm_hw);
 	if (pause_core)
 		cam_hw_cdm_pause_core(cdm_hw, false);

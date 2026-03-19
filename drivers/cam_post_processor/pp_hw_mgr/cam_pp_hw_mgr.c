@@ -3599,7 +3599,7 @@ static void __cam_pp_hw_mgr_deinitialize_devices(
 	}
 }
 
-int __cam_pp_hw_mgr_initialize_for_dcvs(
+static int __cam_pp_hw_mgr_initialize_for_dcvs(
 	const struct cam_pp_subdev_cfg *device_cfg,
 	struct cam_hw_soc_info *soc_info)
 {
