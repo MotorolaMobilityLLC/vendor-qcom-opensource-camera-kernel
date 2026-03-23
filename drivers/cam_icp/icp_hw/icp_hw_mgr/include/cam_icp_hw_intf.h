@@ -106,18 +106,18 @@ struct cam_icp_irq_cb {
 /**
  * struct cam_icp_boot_args - Boot arguments for ICP processor
  *
- * @firmware.iova: device vaddr to firmware region
  * @firmware.kva: kernel vaddr to firmware region
  * @firmware.len: length of firmware region
+ * @firmware.iova: device vaddr to firmware region
  * @irq_cb: irq callback
  * @debug_enabled: processor will be booted with debug enabled
  * @use_sec_pil: If set to true, use secure PIL for load
  */
 struct cam_icp_boot_args {
 	struct {
-		uint32_t iova;
 		uint64_t kva;
 		uint64_t len;
+		uint32_t iova;
 	} firmware;
 
 	struct cam_icp_irq_cb irq_cb;

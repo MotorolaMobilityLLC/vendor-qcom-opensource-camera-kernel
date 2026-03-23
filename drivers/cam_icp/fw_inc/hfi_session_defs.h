@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2019, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_HFI_SESSION_DEFS_H
@@ -74,14 +74,14 @@ struct hfi_cmd_ipe_bps_map {
 
 /**
  * struct hfi_cmd_ipe_bps_map_ack
- * @rc       : Async return code
  * @user_data: user_arg
+ * @rc       : Async return code
  *
  * create hfi_cmd_ipe_bps_map_ack
  */
 struct hfi_cmd_ipe_bps_map_ack {
-	uint32_t            rc;
 	uint64_t            user_data;
+	uint32_t            rc;
 };
 
 /**

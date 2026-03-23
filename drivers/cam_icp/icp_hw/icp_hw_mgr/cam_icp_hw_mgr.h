@@ -124,36 +124,36 @@ struct icp_hfi_mem_info {
 
 /**
  * struct hfi_cmd_work_data
- * @type: Task type
  * @data: Pointer to command data
+ * @type: Task type
  * @request_id: Request id
  */
 struct hfi_cmd_work_data {
+	void    *data;
 	uint32_t type;
-	void *data;
-	int32_t request_id;
+	int32_t  request_id;
 };
 
 /**
  * struct hfi_msg_work_data
- * @type: Task type
  * @data: Pointer to message data
+ * @type: Task type
  * @recover: Device needs recovery
  */
 struct hfi_msg_work_data {
+	void    *data;
 	uint32_t type;
-	void *data;
-	bool recover;
+	bool     recover;
 };
 
 /**
  * struct clk_work_data
- * @type: Task type
  * @data: Pointer to clock info
+ * @type: Task type
  */
 struct clk_work_data {
+	void    *data;
 	uint32_t type;
-	void *data;
 };
 
 /*
@@ -384,16 +384,16 @@ struct cam_icp_hw_device_info {
 
 /**
  * struct cam_icp_hw_ctx_info
- * @need_lock: Indicate whether it's needed to acquire ctx mutex
- * @ctx_id: Index of ctx data in active ctx list
  * @hw_mgr: HW MGR of the context
  * @ctx_data: Point to the exact ctx data
+ * @ctx_id: Index of ctx data in active ctx list
+ * @need_lock: Indicate whether it's needed to acquire ctx mutex
  */
 struct cam_icp_hw_ctx_info {
-	bool need_lock;
-	uint32_t ctx_id;
-	struct cam_icp_hw_mgr *hw_mgr;
+	struct cam_icp_hw_mgr      *hw_mgr;
 	struct cam_icp_hw_ctx_data *ctx_data;
+	uint32_t                    ctx_id;
+	bool                        need_lock;
 };
 
 /**
@@ -401,100 +401,97 @@ struct cam_icp_hw_ctx_info {
  * @context_priv: Context private data
  * @hw_mgr_priv: HW MGR of the context
  * @device_info: device info associated with this ctx
- * @fw_handle: Firmware handle
- * @scratch_mem_size: Scratch memory size
  * @icp_dev_acquire_info: Acquire device info
- * @acquire_dev_api_version: API version of this acquire
  * @ctxt_event_cb: Context callback function
- * @state: context state
- * @role: Role of a context in case of chaining
  * @chain_ctx: Peer context
- * @hfi_frame_process: Frame process command
- * @wait_complete: Completion info
- * @ctx_id: Context Id
- * @bw_config_version: BW config version indicator
- * @clk_info: Current clock info of a context
  * @watch_dog: watchdog timer handle
- * @watch_dog_reset_counter: Counter for watch dog reset
  * @last_flush_req: last flush req for this ctx
- * @ctx_id_string: string helps to identify context (primarily used for logging)
- * @perf_stats: performance statistics info
- * @evt_inject_params: Event injection data for hw_mgr_ctx
- * @abort_timed_out: Indicates if abort timed out
- * @sys_cache_cfg: sys cache config information
- * @port_security_map: security status per port in a secure usecase
  * @src_tbl: Unique buf handle table for src buffers to accelerate patching process
  * @dst_tbl: Unique buf handle table for dst buffers to accelerate patching process
+ * @hfi_frame_process: Frame process command
+ * @wait_complete: Completion info
+ * @clk_info: Current clock info of a context
+ * @perf_stats: performance statistics info
+ * @evt_inject_params: Event injection data for hw_mgr_ctx
+ * @sys_cache_cfg: sys cache config information
+ * @fw_handle: Firmware handle
+ * @scratch_mem_size: Scratch memory size
+ * @acquire_dev_api_version: API version of this acquire
+ * @state: context state
+ * @role: Role of a context in case of chaining
+ * @ctx_id: Context Id
+ * @bw_config_version: BW config version indicator
+ * @watch_dog_reset_counter: Counter for watch dog reset
+ * @ctx_id_string: string helps to identify context (primarily used for logging)
+ * @port_security_map: security status per port in a secure usecase
+ * @abort_timed_out: Indicates if abort timed out
  */
 struct cam_icp_hw_ctx_data {
 	void *context_priv;
 	void *hw_mgr_priv;
 	struct cam_icp_hw_device_info *device_info;
-	uint32_t fw_handle;
-	uint32_t scratch_mem_size;
 	struct cam_icp_acquire_dev_info_unified *icp_dev_acquire_info;
-	uint32_t acquire_dev_api_version;
 	cam_hw_event_cb_func ctxt_event_cb;
-	uint32_t state;
-	uint32_t role;
 	struct cam_icp_hw_ctx_data *chain_ctx;
-	struct hfi_frame_process_info hfi_frame_process;
-	struct completion wait_complete;
-	uint32_t ctx_id;
-	uint32_t bw_config_version;
-	struct cam_ctx_clk_info clk_info;
 	struct cam_req_mgr_timer *watch_dog;
-	uint32_t watch_dog_reset_counter;
 	uint64_t last_flush_req;
-	char ctx_id_string[128];
-	struct cam_icp_ctx_perf_stats perf_stats;
-	struct cam_hw_inject_evt_param evt_inject_params;
-	bool abort_timed_out;
-	struct cam_icp_sys_cache_cfg sys_cache_cfg;
-	bool port_security_map[CAM_MAX_OUTPUT_PORTS_PER_DEVICE];
 	struct cam_patch_unique_buf_tbl *src_tbl;
 	struct cam_patch_unique_buf_tbl *dst_tbl;
+	struct hfi_frame_process_info hfi_frame_process;
+	struct completion wait_complete;
+	struct cam_ctx_clk_info clk_info;
+	struct cam_icp_ctx_perf_stats perf_stats;
+	struct cam_hw_inject_evt_param evt_inject_params;
+	struct cam_icp_sys_cache_cfg sys_cache_cfg;
+	uint32_t fw_handle;
+	uint32_t scratch_mem_size;
+	uint32_t acquire_dev_api_version;
+	uint32_t state;
+	uint32_t role;
+	uint32_t ctx_id;
+	uint32_t bw_config_version;
+	uint32_t watch_dog_reset_counter;
+	char ctx_id_string[128];
+	bool port_security_map[CAM_MAX_OUTPUT_PORTS_PER_DEVICE];
+	bool abort_timed_out;
 };
 
 /**
  * struct cam_icp_hw_mgr
  * @hw_mgr_mutex: Mutex for ICP hardware manager
  * @hw_mgr_lock: Spinlock for ICP hardware manager
+ * @num_dev_info: number of device info for available device for the hw mgr
  * @dev_info: array of available device info (IPE/BPS/OFE)
  *            for the hw mgr
- * @num_dev_info: number of device info for available device for the hw mgr
- * @dev_info_idx: map hw dev type to index for device info array indexing
  * @icp_dev_intf: ICP device interface
  * @icp_proc_dev_intf: Pointer to ICP processor devices array for cleanup
  * @ctx_mutex: Mutex for all possbile ctx data
  * @ctx_data: Array of pointers to ctx data
  * @mini_dump_cb: Mini dump cb
- * @hw_mgr_name: name of the hw mgr
+ * @hfi_mem: Memory for hfi
+ * @cmd_worker_ctx: Worker ctx for hfi commands
+ * @msg_worker_ctx: Worker ctx for hfi messages
+ * @timer_worker_ctx: Worker ctx for timer watchdog
+ * @icp_complete: Completion info
+ * @cmd_work_data: Pointer to command work queue task
+ * @msg_work_data: Pointer to message work queue task
+ * @timer_work_data: Pointer to timer work queue task
+ * @dentry: Debugfs entry
+ * @icp_debug_clk: Set clock based on debug value
+ * @icp_default_clk: Set this clok if user doesn't supply
+ * @icp_svs_clk: SVS clock value
+ * @icp_debug_type : entry to enable FW debug message/qdss
+ * @icp_dbg_lvl : debug level set to FW.
+ * @icp_fw_dump_lvl : level set for dumping the FW data
+ * @msg_buf: Drain Buffer for message data from firmware
+ *           Buffer is an array of type __u32, total size
+ *           would be sizeof(_u32) * queue_size
+ * @dbg_buf: Drain Buffer for debug data from firmware
  * @hw_mgr_id: ID of the hw mgr, equivalent to hw mgr index
  * @iommu_hdl: Non secure IOMMU handle
  * @iommu_sec_hdl: Secure IOMMU handle
  * @hfi_handle: hfi handle for this ICP hw mgr
  * @synx_core_id: Synx core ID if applicable
- * @hfi_mem: Memory for hfi
- * @cmd_worker_ctx: Worker ctx for hfi commands
- * @mgs_worker_ctx: Worker ctx for hfi messages
- * @timer_worker_ctx: Worker ctx for timer watchdog
- * @msg_buf: Drain Buffer for message data from firmware
- *           Buffer is an array of type __u32, total size
- *           would be sizeof(_u32) * queue_size
- * @dbg_buf: Drain Buffer for debug data from firmware
- * @icp_complete: Completion info
- * @cmd_work_data: Pointer to command work queue task
- * @msg_work_data: Pointer to message work queue task
- * @timer_work_data: Pointer to timer work queue task
- * @ctxt_cnt: Active context count
- * @dentry: Debugfs entry
- * @icp_debug_clk: Set clock based on debug value
- * @icp_default_clk: Set this clok if user doesn't supply
- * @secure_mode: Flag to enable/disable secure camera
- * @icp_debug_type : entry to enable FW debug message/qdss
- * @icp_dbg_lvl : debug level set to FW.
- * @icp_fw_dump_lvl : level set for dumping the FW data
  * @icp_fw_ramdump_lvl : level set for FW ram dumps
  *                 and ICP was reinitialized
  * @recovery: Flag to validate if in previous session FW
@@ -509,6 +506,11 @@ struct cam_icp_hw_ctx_data {
  *               are available in this hw mgr
  * @num_pid: Number of cam hw pids linked to this icp hw mgr
  * @pid: Exact pid values linked to this icp hw mgr
+ * @ctxt_cnt: Active context count
+ * @secure_mode: Flag to enable/disable secure camera
+ * @num_secure_contexts: Number of the existing secure contexts
+ * @hw_mgr_name: name of the hw mgr
+ * @dev_info_idx: map hw dev type to index for device info array indexing
  * @icp_booted: Processor is booted i.e. firmware loaded
  * @icp_resumed: Processor is powered on
  * @icp_pc_flag: Flag to enable/disable power collapse
@@ -521,7 +523,6 @@ struct cam_icp_hw_ctx_data {
  *                     using synx
  * @fw_based_sys_caching: to check llcc cache feature is enabled or not
  * @hfi_init_done: hfi initialisation is done
- * @num_secure_contexts: Number of the existing secure contexts
  * @enable_panic: debugfs bool to enable kernel panic upon FW fatal errors
  * @debug_llcc: this is to get the LLCC register status information
  * @enable_nrt_qos: Flag passed from CPAS to indicate whether NRT QoS modulation is enabled
@@ -530,49 +531,49 @@ struct cam_icp_hw_ctx_data {
 struct cam_icp_hw_mgr {
 	struct mutex hw_mgr_mutex;
 	spinlock_t hw_mgr_lock;
-	struct cam_icp_hw_device_info *dev_info;
 	uint32_t num_dev_info;
-	int8_t dev_info_idx[CAM_ICP_HW_MAX];
+	struct cam_icp_hw_device_info *dev_info;
 	struct cam_hw_intf *icp_dev_intf;
 	struct cam_hw_intf **icp_proc_dev_intf;
 	struct mutex *ctx_mutex;
 	struct cam_icp_hw_ctx_data **ctx_data;
 	cam_icp_mini_dump_cb mini_dump_cb;
-	char hw_mgr_name[CAM_ICP_HW_MGR_NAME_SIZE];
-	uint32_t hw_mgr_id;
-
-	int32_t iommu_hdl;
-	int32_t iommu_sec_hdl;
-	int32_t hfi_handle;
-	enum cam_sync_synx_supported_cores synx_core_id;
 	struct icp_hfi_mem_info hfi_mem;
 	void *cmd_worker_ctx;
 	void *msg_worker_ctx;
 	void *timer_worker_ctx;
-	uint32_t msg_buf[ICP_MSG_BUF_SIZE_IN_WORDS];
-	uint32_t dbg_buf[ICP_DBG_BUF_SIZE_IN_WORDS];
 	struct completion icp_complete;
 	struct hfi_cmd_work_data *cmd_work_data;
 	struct hfi_msg_work_data *msg_work_data;
 	struct hfi_msg_work_data *timer_work_data;
-	uint32_t ctxt_cnt;
 	struct dentry *dentry;
 	uint64_t icp_debug_clk;
 	uint64_t icp_default_clk;
-	uint32_t secure_mode;
+	uint64_t icp_svs_clk;
 	u64 icp_debug_type;
 	u64 icp_dbg_lvl;
 	u64 icp_fw_dump_lvl;
+	uint32_t msg_buf[ICP_MSG_BUF_SIZE_IN_WORDS];
+	uint32_t dbg_buf[ICP_DBG_BUF_SIZE_IN_WORDS];
+	uint32_t hw_mgr_id;
+	int32_t iommu_hdl;
+	int32_t iommu_sec_hdl;
+	int32_t hfi_handle;
+	enum cam_sync_synx_supported_cores synx_core_id;
 	u32 icp_fw_ramdump_lvl;
 	atomic_t recovery;
 	atomic_t load_in_process;
-	uint64_t icp_svs_clk;
 	atomic_t frame_in_process;
 	int frame_in_process_ctx_id;
 	atomic_t abort_in_process;
 	uint32_t hw_cap_mask;
 	uint32_t num_pid;
 	uint32_t pid[CAM_ICP_PID_NUM_MAX];
+	uint32_t ctxt_cnt;
+	uint32_t secure_mode;
+	uint32_t num_secure_contexts[CAM_ICP_MAX_NUM_OF_DEV_TYPES];
+	char hw_mgr_name[CAM_ICP_HW_MGR_NAME_SIZE];
+	int8_t dev_info_idx[CAM_ICP_HW_MAX];
 	bool icp_booted;
 	bool icp_resumed;
 	bool icp_pc_flag;
@@ -583,7 +584,6 @@ struct cam_icp_hw_mgr {
 	bool synx_signaling_en;
 	bool fw_based_sys_caching;
 	bool hfi_init_done;
-	uint32_t num_secure_contexts[CAM_ICP_MAX_NUM_OF_DEV_TYPES];
 	bool enable_panic;
 	bool debug_llcc;
 	bool enable_nrt_qos;
