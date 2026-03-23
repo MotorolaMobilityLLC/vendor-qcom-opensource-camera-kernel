@@ -140,6 +140,7 @@ static int __cam_pp_hw_prepare_cmd_buf_util(
 	dma_addr_t iova_addr;
 	uintptr_t cpu_addr;
 	struct cam_pp_cmd_buf_info *frame_cmd_buf;
+	bool dump_query = (buf_type == CAM_PP_CMD_BUF_FOR_DUMP);
 	const char *caller_id_loc = prep_params->caller_id;
 
 	for (int j = 0; j < pp_config_meta->num_cmd_bufs[frame_idx]; j++) {
@@ -154,6 +155,22 @@ static int __cam_pp_hw_prepare_cmd_buf_util(
 		/* Skip if buffer scope does not match the requested type */
 		if (frame_cmd_buf->cmd_buf_scope != buf_type)
 			continue;
+
+		/*
+		 * --- Dump scope handling: detect & return, never process here ---
+		 * If a dump-scoped buffer matches this pass/stripe, return its index
+		 * for the caller to handle elsewhere
+		 */
+		if (dump_query) {
+			if (frame_cmd_buf->pass_index != pass_idx)
+				continue;
+
+			if (prep_params->striping_en &&
+				frame_cmd_buf->stripe_index != stripe_idx)
+				continue;
+
+			return j;
+		}
 
 		/* Skip if pass index does not match for pass scoped buffers */
 		if ((frame_cmd_buf->cmd_buf_scope == CAM_PP_CMD_BUF_FOR_PASS)
@@ -244,6 +261,10 @@ static int __cam_pp_hw_prepare_cmd_buf_util(
 		}
 	}
 
+	/* Dump explicitly not found */
+	if (dump_query)
+		return -ENOENT;
+
 	return rc;
 }
 
@@ -318,7 +339,8 @@ static int __cam_pp_hw_prepare_wr_config_util(
 	struct cam_pp_hw_cdm_bl_prep_params *prep_params,
 	struct cam_pp_hw_io_config *io_cfg, uint32_t pass_idx,
 	uint32_t stripe_idx, bool apply_stripe,
-	uint32_t **kmd_buf_ptr, uint32_t *kmd_buf_remain_size)
+	uint32_t **kmd_buf_ptr, uint32_t *kmd_buf_remain_size,
+	uint32_t **dump_buf_ptr, size_t *dump_size)
 {
 	int rc = 0;
 	struct cam_pp_hw_io_buf_info *io_buf;
@@ -330,6 +352,8 @@ static int __cam_pp_hw_prepare_wr_config_util(
 	wr_bus_bl_upd.pass_idx = pass_idx;
 	wr_bus_bl_upd.stripe_idx = stripe_idx;
 	wr_bus_bl_upd.num_planes = io_cfg->num_planes[pass_idx];
+	wr_bus_bl_upd.dump_addr = dump_buf_ptr;
+	wr_bus_bl_upd.remaining_dump_size = dump_size;
 
 	for (int plane_itr = 0; plane_itr < io_cfg->num_planes[pass_idx]; plane_itr++) {
 		io_buf = &io_cfg->io_buf[pass_idx][plane_itr];
@@ -376,7 +400,8 @@ static int __cam_pp_hw_prepare_rd_config_util(
 	struct cam_pp_hw_cdm_bl_prep_params *prep_params,
 	struct cam_pp_hw_io_config *io_cfg, uint32_t pass_idx,
 	uint32_t stripe_idx, bool apply_stripe,
-	uint32_t **kmd_buf_ptr, uint32_t *kmd_buf_remain_size)
+	uint32_t **kmd_buf_ptr, uint32_t *kmd_buf_remain_size,
+	uint32_t **dump_buf_ptr, size_t *dump_size)
 {
 	int rc = 0;
 	struct cam_pp_hw_io_buf_info *io_buf;
@@ -388,6 +413,8 @@ static int __cam_pp_hw_prepare_rd_config_util(
 	rd_bus_bl_upd.pass_idx = pass_idx;
 	rd_bus_bl_upd.stripe_idx = stripe_idx;
 	rd_bus_bl_upd.num_planes = io_cfg->num_planes[pass_idx];
+	rd_bus_bl_upd.dump_addr = dump_buf_ptr;
+	rd_bus_bl_upd.remaining_dump_size = dump_size;
 
 	for (int plane_itr = 0; plane_itr < io_cfg->num_planes[pass_idx]; plane_itr++) {
 		io_buf = &io_cfg->io_buf[pass_idx][plane_itr];
@@ -433,7 +460,8 @@ static int __cam_pp_hw_prepare_rd_config_util(
 static int __cam_pp_hw_prepare_wr_config(
 	struct cam_pp_hw_cdm_bl_prep_params *prep_params,
 	uint32_t **kmd_buf_ptr, uint16_t frame_idx, uint16_t pass_idx,
-	uint16_t stripe_idx, bool apply_stripe, uint32_t *kmd_buf_remain_size)
+	uint16_t stripe_idx, bool apply_stripe, uint32_t *kmd_buf_remain_size,
+	uint32_t **dump_buf_ptr, size_t *dump_size)
 {
 	int rc = -EINVAL;
 	uint16_t num_wm_cfg = hweight32(prep_params->wr_io_mask);
@@ -446,6 +474,8 @@ static int __cam_pp_hw_prepare_wr_config(
 	dis_cmd.cdm_ops = prep_params->cdm_ops;
 	dis_cmd.cpu_addr = *kmd_buf_ptr;
 	dis_cmd.remaining_size = *kmd_buf_remain_size;
+	dis_cmd.dump_addr = dump_buf_ptr;
+	dis_cmd.remaining_dump_size = dump_size;
 	rc = cam_common_wr_bus_disable_all_wm(prep_params->bus_wr_ctx_hdl, &dis_cmd);
 	if (rc) {
 		CAM_ERR(CAM_PP,
@@ -466,7 +496,7 @@ static int __cam_pp_hw_prepare_wr_config(
 
 		rc = __cam_pp_hw_prepare_wr_config_util(prep_params,
 			wr_io_cfg, pass_idx, stripe_idx, apply_stripe,
-			kmd_buf_ptr, kmd_buf_remain_size);
+			kmd_buf_ptr, kmd_buf_remain_size, dump_buf_ptr, dump_size);
 		if (rc) {
 			CAM_ERR(CAM_PP,
 				"%s Failed to process for wr res: %u striping: %s [stripe_idx: %u] config on pass: %u for frame: %u",
@@ -488,7 +518,8 @@ static int __cam_pp_hw_prepare_wr_config(
 static int __cam_pp_hw_prepare_rd_config(
 	struct cam_pp_hw_cdm_bl_prep_params *prep_params,
 	uint32_t **kmd_buf_ptr, uint16_t frame_idx, uint16_t pass_idx,
-	uint16_t stripe_idx, bool apply_stripe, uint32_t *kmd_buf_remain_size)
+	uint16_t stripe_idx, bool apply_stripe, uint32_t *kmd_buf_remain_size,
+	uint32_t **dump_buf_ptr, size_t *dump_size)
 {
 	int rc = -EINVAL;
 	uint16_t num_rd_cfg = hweight32(prep_params->rd_io_mask);
@@ -501,6 +532,8 @@ static int __cam_pp_hw_prepare_rd_config(
 	dis_cmd.cdm_ops = prep_params->cdm_ops;
 	dis_cmd.cpu_addr = *kmd_buf_ptr;
 	dis_cmd.remaining_size = *kmd_buf_remain_size;
+	dis_cmd.dump_addr = dump_buf_ptr;
+	dis_cmd.remaining_dump_size = dump_size;
 	rc = cam_common_rd_bus_disable_all_rm(prep_params->bus_rd_ctx_hdl, &dis_cmd);
 	if (rc) {
 		CAM_ERR(CAM_PP,
@@ -521,7 +554,7 @@ static int __cam_pp_hw_prepare_rd_config(
 
 		rc = __cam_pp_hw_prepare_rd_config_util(prep_params,
 			rd_io_cfg, pass_idx, stripe_idx, apply_stripe,
-			kmd_buf_ptr, kmd_buf_remain_size);
+			kmd_buf_ptr, kmd_buf_remain_size, dump_buf_ptr, dump_size);
 		if (rc) {
 			CAM_ERR(CAM_PP,
 				"Failed to process for rd res: %u striping: %s [stripe_idx: %u] config on pass: %u for frame: %u",
@@ -546,12 +579,19 @@ static int __cam_pp_hw_prepare_stripe_config(
 	uint16_t frame_idx, uint16_t pass_idx,
 	uint32_t *kmd_buf_remain_size, bool set_arb)
 {
-	int rc = -EINVAL;
+	int rc = -EINVAL, dump_idx = -1;
 	const char *caller_id_loc = prep_params->caller_id;
 	struct cam_common_rd_bus_go_cmd go_cmd = {0};
 	uint32_t wait_rup_mask = prep_params->dev_intf->wait_for_rup_done;
 	int32_t nrt_stripes_for_arb = prep_params->nrt_stripes_for_arb;
 	int32_t stripes_for_arb = prep_params->nrt_stripes_for_arb;
+	size_t init_dump_size = 0, dump_size = 0;
+	struct cam_pp_cmd_buf_info *dump = NULL;
+	struct cam_reg_dump_out_buffer *reg_dump_buf = NULL;
+	bool dump_enabled = false;
+	size_t len;
+	uintptr_t cpu_addr;
+	uint32_t *dump_addr;
 
 	if (nrt_stripes_for_arb <= 0) {
 		CAM_ERR(CAM_PP,
@@ -614,36 +654,80 @@ static int __cam_pp_hw_prepare_stripe_config(
 			}
 		}
 
+		if (prep_params->setting_chk_mask[frame_idx] & BIT(CAM_PP_CMD_BUF_FOR_DUMP)) {
+			dump_idx = __cam_pp_hw_prepare_cmd_buf_util(prep_params, kmd_buf_ptr,
+				frame_idx, kmd_buf_remain_size, pp_config_meta,
+				CAM_PP_CMD_BUF_FOR_DUMP, 0x0, pass_idx, k);
+			if (dump_idx < 0) {
+				if (dump_idx != -ENOENT) {
+					CAM_ERR(CAM_PP,
+						"%s Failed to process pass dump buffer on frame: %u for pass: %u stripe: %u",
+						caller_id_loc, frame_idx, pass_idx, k);
+					return dump_idx;
+				}
+				/* -ENOENT => dump not present continue without dump */
+			} else {
+				dump = &pp_config_meta->cmd_buf[frame_idx][dump_idx];
+				rc = cam_mem_get_cpu_buf(dump->mem_handle, &cpu_addr, &len);
+				if (rc)
+					return rc;
+
+				dump_enabled = true;
+				if (dump->offset > len) {
+					CAM_ERR(CAM_PP,
+					"%s Insufficient size to process dump buf on frame: %u for pass: %u stripe: %u offset: %u len: %u",
+					caller_id_loc, frame_idx, pass_idx, k, dump->offset, len);
+					rc = -EINVAL;
+					goto err;
+				}
+
+				dump_addr = (uint32_t *)cpu_addr;
+				dump_addr += (dump->offset / sizeof(uint32_t));
+				reg_dump_buf = (struct cam_reg_dump_out_buffer *)dump_addr;
+				dump_addr += (offsetof(struct cam_reg_dump_out_buffer,
+					dump_data) / sizeof(uint32_t));
+				dump_size = len - dump->offset -
+					offsetof(struct cam_reg_dump_out_buffer, dump_data);
+				init_dump_size = dump_size;
+			}
+		}
+
 		/* Add stripe WR config */
 		rc = __cam_pp_hw_prepare_wr_config(prep_params, kmd_buf_ptr,
-			frame_idx, pass_idx, k, true, kmd_buf_remain_size);
+			frame_idx, pass_idx, k, true, kmd_buf_remain_size,
+			(dump_enabled ? &dump_addr : NULL),
+			(dump_enabled ? &dump_size : NULL));
 		if (rc) {
 			CAM_ERR(CAM_PP,
 				"%s Failed to process write stripe: %u config on frame: %u for pass: %u",
 				caller_id_loc, k, frame_idx, pass_idx);
-			return rc;
+			goto err;
 		}
 
 		/* Add stripe RD config */
 		rc = __cam_pp_hw_prepare_rd_config(prep_params, kmd_buf_ptr,
-			frame_idx, pass_idx, k, true, kmd_buf_remain_size);
+			frame_idx, pass_idx, k, true, kmd_buf_remain_size,
+			(dump_enabled ? &dump_addr : NULL),
+			(dump_enabled ? &dump_size : NULL));
 		if (rc) {
 			CAM_ERR(CAM_PP,
 				"%s Failed to process read stripe: %u config on frame: %u for pass: %u",
 				caller_id_loc, k, frame_idx, pass_idx);
-			return rc;
+			goto err;
 		}
 
 		/* Populate GO CMD config */
 		go_cmd.cdm_ops = prep_params->cdm_ops;
 		go_cmd.cpu_addr = *kmd_buf_ptr;
 		go_cmd.remaining_size = *kmd_buf_remain_size;
+		go_cmd.dump_addr = dump_enabled ? &dump_addr : NULL;
+		go_cmd.remaining_dump_size = dump_enabled ? &dump_size : NULL;
 		rc = cam_common_rd_bus_go_cmd(prep_params->bus_rd_ctx_hdl, &go_cmd);
 		if (rc) {
 			CAM_ERR(CAM_PP,
 				"%s Failed to add go cmd on frame: %u for pass: %u for stripe: %u",
 				caller_id_loc, frame_idx, pass_idx, k);
-			return rc;
+			goto err;
 		}
 		*kmd_buf_remain_size = go_cmd.remaining_size;
 		*kmd_buf_ptr += go_cmd.size;
@@ -655,13 +739,23 @@ static int __cam_pp_hw_prepare_stripe_config(
 			CAM_ERR(CAM_PP,
 				"%s Failed to add wait for rup on frame: %u for pass: %u for stripe: %u",
 				caller_id_loc, frame_idx, pass_idx, k);
-			return rc;
+			goto err;
 		}
 		CAM_DBG(CAM_PP, "%s Added wait for rup on frame: %u for pass: %u for stripe: %u",
 			caller_id_loc, frame_idx, pass_idx, k);
 		stripes_for_arb--;
+		if (dump_enabled) {
+			reg_dump_buf->bytes_written = init_dump_size - dump_size;
+			cam_mem_put_cpu_buf(dump->mem_handle);
+			dump_enabled = false;
+			dump = NULL;
+		}
 	}
 
+	return rc;
+err:
+	if (dump_enabled)
+		cam_mem_put_cpu_buf(dump->mem_handle);
 	return rc;
 }
 
@@ -672,11 +766,15 @@ static int __cam_pp_hw_prepare_pass_config(
 	uint16_t frame_idx, uint32_t *kmd_buf_remain_size, bool set_arb)
 {
 	int rc = -EINVAL;
+	struct cam_pp_cmd_buf_info *dump = NULL;
 	struct cam_common_rd_bus_go_cmd go_cmd = {0};
 	const char *caller_id_loc = prep_params->caller_id;
 	uint32_t idle_mask = prep_params->dev_intf->wait_for_idle;
 	uint32_t clear_mask = prep_params->dev_intf->wait_for_idle |
 		prep_params->dev_intf->wait_for_rup_done;
+	size_t init_dump_size = 0, dump_size = 0;
+	struct cam_reg_dump_out_buffer *reg_dump_buf = NULL;
+	bool dump_enabled = false;
 
 	for (int j = 0; j < prep_params->num_passes; j++) {
 		CAM_DBG(CAM_PP, "%s frame: %u current_pass: %d arb: %s",
@@ -750,34 +848,85 @@ static int __cam_pp_hw_prepare_pass_config(
 				return rc;
 			}
 		} else {
+			int dump_idx = -1;
+			size_t len;
+			uintptr_t cpu_addr;
+			uint32_t *dump_addr;
+
+			dump_enabled = false;
+			if (prep_params->setting_chk_mask[frame_idx] &
+				BIT(CAM_PP_CMD_BUF_FOR_DUMP)) {
+
+				dump_idx = __cam_pp_hw_prepare_cmd_buf_util(prep_params,
+					kmd_buf_ptr, frame_idx, kmd_buf_remain_size, pp_config_meta,
+					CAM_PP_CMD_BUF_FOR_DUMP, 0x0, j, 0x0);
+				if (dump_idx < 0) {
+					if (dump_idx != -ENOENT) {
+						CAM_ERR(CAM_PP,
+							"%s Failed to process pass dump buffer on frame: %u for pass: %u",
+							caller_id_loc, frame_idx, j);
+						return dump_idx;
+					}
+					/* -ENOENT => dump not present continue without dump */
+				} else {
+					dump = &pp_config_meta->cmd_buf[frame_idx][dump_idx];
+					rc = cam_mem_get_cpu_buf(dump->mem_handle, &cpu_addr, &len);
+					if (rc)
+						return rc;
+
+					dump_enabled = true;
+					if (dump->offset > len) {
+						CAM_ERR(CAM_PP,
+						"%s Insufficient size to process dump buf on frame: %u for pass: %u offset: %u len: %u",
+						caller_id_loc, frame_idx, j, dump->offset, len);
+						rc = -EINVAL;
+						goto err;
+					}
+					dump_addr = (uint32_t *)cpu_addr;
+					dump_addr += (dump->offset / sizeof(uint32_t));
+					reg_dump_buf = (struct cam_reg_dump_out_buffer *)dump_addr;
+					dump_addr += (offsetof(struct cam_reg_dump_out_buffer,
+						dump_data) / sizeof(uint32_t));
+					dump_size = len - dump->offset -
+						offsetof(struct cam_reg_dump_out_buffer, dump_data);
+					init_dump_size = dump_size;
+				}
+			}
+
 			/* Pass config for write and read  */
 			rc = __cam_pp_hw_prepare_wr_config(prep_params, kmd_buf_ptr,
-				frame_idx, j, 0x0, false, kmd_buf_remain_size);
+				frame_idx, j, 0x0, false, kmd_buf_remain_size,
+				(dump_enabled ? &dump_addr : NULL),
+				(dump_enabled ? &dump_size : NULL));
 			if (rc) {
 				CAM_ERR(CAM_PP,
 					"%s Failed to process pass wr config on frame: %u for pass: %u",
 					caller_id_loc, frame_idx, j);
-				return rc;
+				goto err;
 			}
 
 			rc = __cam_pp_hw_prepare_rd_config(prep_params, kmd_buf_ptr,
-				frame_idx, j, 0x0, false, kmd_buf_remain_size);
+				frame_idx, j, 0x0, false, kmd_buf_remain_size,
+				(dump_enabled ? &dump_addr : NULL),
+				(dump_enabled ? &dump_size : NULL));
 			if (rc) {
 				CAM_ERR(CAM_PP,
 					"%s Failed to process pass rd config on frame: %u for pass: %u",
 					caller_id_loc, frame_idx, j);
-				return rc;
+				goto err;
 			}
 
 			go_cmd.cdm_ops = prep_params->cdm_ops;
 			go_cmd.cpu_addr = *kmd_buf_ptr;
 			go_cmd.remaining_size = *kmd_buf_remain_size;
+			go_cmd.dump_addr = dump_enabled ? &dump_addr : NULL;
+			go_cmd.remaining_dump_size = dump_enabled ? &dump_size : NULL;
 			rc = cam_common_rd_bus_go_cmd(prep_params->bus_rd_ctx_hdl, &go_cmd);
 			if (rc) {
 				CAM_ERR(CAM_PP,
 					"%s Failed to add go cmd on frame: %u for pass: %u",
 					caller_id_loc, frame_idx, j);
-				return rc;
+				goto err;
 			}
 			*kmd_buf_remain_size = go_cmd.remaining_size;
 			*kmd_buf_ptr += go_cmd.size;
@@ -790,13 +939,25 @@ static int __cam_pp_hw_prepare_pass_config(
 			CAM_ERR(CAM_PP,
 				"%s Failed to add idle wait on frame: %u for pass: %u",
 				caller_id_loc, frame_idx, j);
-			return rc;
+			goto err;
 		}
 		CAM_DBG(CAM_PP,
 			"%s Added wait for idle on frame: %u for pass: %u",
 			caller_id_loc, frame_idx, j);
+
+		if (dump_enabled) {
+			reg_dump_buf->bytes_written = init_dump_size - dump_size;
+			cam_mem_put_cpu_buf(dump->mem_handle);
+			dump_enabled = false;
+			dump = NULL;
+		}
 	}
 
+	return rc;
+
+err:
+	if (dump_enabled)
+		cam_mem_put_cpu_buf(dump->mem_handle);
 	return rc;
 }
 

@@ -233,6 +233,7 @@ struct cam_custom_cmd {
  *                            CAM_COMMON_SYS_CACHE_CFG_TYPE
  *                            CAM_COMMON_FRAME_HEADER_CFG_TYPE
  *                            CAM_COMMON_STRIPE_CFG_TYPE
+ * @reserved :          Reserved for 64 bit aligngment
  * @mem_handle:         Memory handle for the data. Based on the cfg_type, corresponding
  *                      structures are typecasted. For the structure details, refer to
  *                      cfg_type enum description
@@ -244,6 +245,7 @@ struct cam_common_buf_cfg {
 	__u32                   size;
 	__u32                   offset;
 	__u32                   cfg_type;
+	__u32                   reserved;
 	__u64                   mem_handle;
 	struct cam_spare_params spare_params;
 };
@@ -1471,7 +1473,7 @@ struct cam_common_wr_ubwc_cfg {
 	__u32                                  num_valid_planes;
 	__u32                                  reserved;
 	struct cam_common_wr_ubwc_planar_cfg   ubwc_cfg[CAM_PACKET_MAX_PLANES];
-};
+} __attribute__((__packed__));
 
 /**
  * struct cam_common_sys_cache_cfg - Sys cache configuration
@@ -1584,7 +1586,7 @@ struct cam_common_wr_stream_cfg {
 	__u32                                  num_valid_planes;
 	__u32                                  reserved;
 	struct cam_common_wr_planar_stream_cfg stream_cfg[CAM_PACKET_MAX_PLANES];
-};
+} __attribute__((__packed__));
 
 /**
  * struct cam_common_bus_wr_port_cfg - Write port Stream Configurations

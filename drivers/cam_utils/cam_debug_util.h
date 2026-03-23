@@ -68,7 +68,8 @@ extern unsigned int debug_common_dcvs;
 #define CAM_SENSOR_IO           BIT_ULL(38)
 #define CAM_WORKER              BIT_ULL(39)
 #define CAM_PP                  BIT_ULL(40)
-#define CAM_DBG_MOD_MAX         41
+#define CAM_PWR                 BIT_ULL(41)
+#define CAM_DBG_MOD_MAX         42
 
 /* Log level types */
 enum cam_debug_log_level {
@@ -131,6 +132,7 @@ static const char *cam_debug_mod_name[CAM_DBG_MOD_MAX] = {
 	"CAM-SENSOR_IO",
 	"CAM-WORKER",
 	"CAM-PP",
+	"CAM-PWR",
 };
 
 #define ___CAM_DBG_MOD_NAME(module_id)                                      \
@@ -175,6 +177,7 @@ __builtin_choose_expr(((module_id) == CAM_VMRM), "CAM-VMRM",                \
 __builtin_choose_expr(((module_id) == CAM_SENSOR_IO), "CAM-SENSOR-IO",      \
 __builtin_choose_expr(((module_id) == CAM_WORKER), "CAM-WORKER",            \
 __builtin_choose_expr(((module_id) == CAM_PP), "CAM-PP",                    \
+__builtin_choose_expr(((module_id) == CAM_PWR), "CAM-PWR", \
 "CAMERA"))))))))))))))))))))))))))))))))))))))))
 
 #define CAM_DBG_MOD_NAME(module_id) \

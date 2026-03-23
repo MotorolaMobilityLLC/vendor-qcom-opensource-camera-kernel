@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2019, 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #ifndef _CAM_EEPROM_DEV_H_
 #define _CAM_EEPROM_DEV_H_
@@ -82,16 +82,16 @@ struct cam_eeprom_memory_map_t {
 /**
  * struct cam_eeprom_memory_block_t - eeprom mem block info
  * @map             :   eeprom memory map
- * @num_map         :   number of map blocks
  * @mapdata         :   map data
+ * @num_map         :   number of map blocks
  * @cmd_type        :   size of total mapdata
  *
  */
 struct cam_eeprom_memory_block_t {
 	struct cam_eeprom_memory_map_t *map;
-	uint32_t num_map;
-	uint8_t *mapdata;
-	uint32_t num_data;
+	uint8_t                        *mapdata;
+	uint32_t                        num_map;
+	uint32_t                        num_data;
 };
 
 /**

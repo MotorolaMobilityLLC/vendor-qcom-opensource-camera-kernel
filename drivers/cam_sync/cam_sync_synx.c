@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_sync_synx.h"
@@ -13,13 +13,13 @@ extern unsigned long cam_sync_monitor_mask;
  * struct cam_synx_obj_row - Synx obj row
  */
 struct cam_synx_obj_row {
-	char                            name[CAM_SYNX_OBJ_NAME_LEN];
+	cam_sync_callback_for_synx_obj  sync_cb;
 	uint32_t                        synx_obj;
 	enum cam_synx_obj_state         state;
-	cam_sync_callback_for_synx_obj  sync_cb;
+	int32_t                         sync_obj;
 	bool                            cb_registered_for_sync;
 	bool                            sync_signal_synx;
-	int32_t                         sync_obj;
+	char                            name[CAM_SYNX_OBJ_NAME_LEN];
 };
 
 /**
@@ -757,7 +757,7 @@ err:
 	return rc;
 }
 
-int __cam_synx_init_session(void)
+static int __cam_synx_init_session(void)
 {
 	struct synx_queue_desc queue_desc;
 	struct synx_initialization_params params;

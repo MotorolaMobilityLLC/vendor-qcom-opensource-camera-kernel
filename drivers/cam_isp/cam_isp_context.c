@@ -7970,6 +7970,7 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 	struct cam_kmd_buf_info *kmd_buff = NULL;
 	struct cam_ctx_request            *cleanup_req = NULL;
 	struct cam_ctx_request            *temp_req = NULL;
+	uint32_t                          num_inits_before_reset = 0;
 
 	CAM_DBG(CAM_ISP, "get free request object......ctx_idx: %u, link: 0x%x",
 		ctx->ctx_id, ctx->link_hdl);
@@ -8044,11 +8045,15 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 			list_del_init(&cleanup_req->list);
 			__cam_isp_ctx_move_req_to_free_list(ctx, cleanup_req);
 		}
+
+		num_inits_before_reset = ctx_isp->num_inits_post_flush;
+		ctx_isp->num_inits_post_flush = 0;
 		spin_unlock_bh(&ctx->lock);
 
 		CAM_WARN(CAM_ISP,
-			"last flushed req is %lld, config dev(init) for req %lld, ctx_idx: %u, link: 0x%x",
-			ctx->last_flush_req, packet->header.request_id, ctx->ctx_id, ctx->link_hdl);
+			"last flushed req is %lld, config dev(init) for req %lld, ctx_idx:%u, link:0x%x, num_inits post flush before reset:%u",
+			ctx->last_flush_req, packet->header.request_id, ctx->ctx_id, ctx->link_hdl,
+			num_inits_before_reset);
 		rc = -EBADR;
 		goto free_packet;
 	}
@@ -10403,7 +10408,7 @@ static int __cam_isp_ctx_apply_default_settings(
 	return rc;
 }
 
-void __cam_isp_ctx_notify_cpas(struct cam_context *ctx, uint32_t evt_id)
+static void __cam_isp_ctx_notify_cpas(struct cam_context *ctx, uint32_t evt_id)
 {
 	uint64_t request_id = 0;
 	struct cam_isp_context *ctx_isp =

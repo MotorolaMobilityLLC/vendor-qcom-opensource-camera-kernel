@@ -17,6 +17,7 @@
 #include "cam_mem_mgr_api.h"
 #include <dt-bindings/msm-camera.h>
 #include "cam_req_mgr_dev.h"
+#include "cam_vfe_dev.h"
 
 static  struct cam_isp_hw_intf_data cam_vfe_hw_list[CAM_VFE_HW_NUM_MAX];
 static uint32_t g_num_ife_hws, g_num_ife_lite_hws;

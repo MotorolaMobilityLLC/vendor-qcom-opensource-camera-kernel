@@ -6,6 +6,7 @@
 
 #include "cam_req_mgr_debug.h"
 #include "cam_mem_mgr_api.h"
+#include "cam_cpas_hw.h"
 
 #define MAX_SESS_INFO_LINE_BUFF_LEN 256
 #define MAX_RAW_BUFF_LEN  8192
@@ -15,6 +16,7 @@ static char sess_info_buffer[MAX_SESS_INFO_LINE_BUFF_LEN];
 static int cam_debug_mgr_delay_detect;
 static char boot_stats_info[MAX_RAW_BUFF_LEN];
 static unsigned long cam_driver_bind_latency_in_usec;
+static int g_client_handle = -1;
 static LIST_HEAD(cam_bind_latency_list);
 
 static int cam_req_mgr_debug_set_bubble_recovery(void *data, u64 val)
@@ -150,6 +152,80 @@ static const struct file_operations cam_boot_debug_info = {
 	.read = cam_boot_info_read,
 };
 
+static int  cam_req_mgr_tracenoc_get(void *data, u64 *val)
+{
+	struct cam_hw_info *hw_mgr = data;
+	if (!hw_mgr) {
+		CAM_ERR(CAM_REQ, "hw_mgr is NULL");
+		return -EINVAL;
+	}
+	CAM_INFO(CAM_REQ, "val:%d", *val);
+
+	return 0;
+}
+
+static int cam_req_mgr_tracenoc_set(
+	void *data, u64 val)
+{
+	int rc = 0;
+	struct cam_cpas_register_params cpas_register_param;
+	struct cam_ahb_vote ahb_vote;
+	struct cam_axi_vote axi_vote = {0};
+
+	CAM_INFO(CAM_REQ, "Enabling Tracenoc Qchannel");
+	CAM_INFO(CAM_REQ, "val:%d", val);
+
+	if (val == 1 && g_client_handle == -1) {
+		strscpy(cpas_register_param.identifier, "cam-tracenoc",
+				CAM_HW_IDENTIFIER_LENGTH);
+
+		cpas_register_param.cell_index = 0;
+		cpas_register_param.cam_cpas_client_cb = NULL;
+		cpas_register_param.userdata = data;
+		rc = cam_cpas_register_client(&cpas_register_param);
+		if (rc) {
+			CAM_ERR(CAM_REQ, "CPAS registration failed rc=%d", rc);
+			return -EINVAL;
+		} else {
+			g_client_handle = cpas_register_param.client_handle;
+			ahb_vote.type = CAM_VOTE_ABSOLUTE;
+			ahb_vote.vote.level = CAM_LOWEST_AHB_LEVEL;
+			axi_vote.num_paths = 1;
+			axi_vote.axi_path[0].path_data_type = CAM_AXI_PATH_DATA_ALL;
+			axi_vote.axi_path[0].transac_type = CAM_AXI_TRANSACTION_WRITE;
+
+			axi_vote.axi_path[0].camnoc_bw = CAM_CPAS_DEFAULT_AXI_BW;
+			axi_vote.axi_path[0].mnoc_ab_bw = CAM_CPAS_DEFAULT_AXI_BW;
+			axi_vote.axi_path[0].mnoc_ib_bw = CAM_CPAS_DEFAULT_AXI_BW;
+
+			CAM_DBG(CAM_REQ,
+				"g_client_handle: %d tracenoc dummy client camnoc_bw:%lld mnoc_ab_bw:%lld mnoc_ib_bw:%lld ",
+				g_client_handle, axi_vote.axi_path[0].camnoc_bw,
+				axi_vote.axi_path[0].mnoc_ab_bw,
+				axi_vote.axi_path[0].mnoc_ib_bw);
+
+			rc = cam_cpas_start(cpas_register_param.client_handle, &ahb_vote, &axi_vote);
+			if (rc) {
+				CAM_ERR(CAM_REQ, "Error CPAS start failed rc:%d", rc);
+				goto end;
+			}
+		}
+	} else if (val == 0 && g_client_handle != -1) {
+		rc = cam_cpas_stop(g_client_handle);
+		cam_cpas_unregister_client(g_client_handle);
+		g_client_handle = -1;
+	}
+
+	return rc;
+end:
+	cam_cpas_unregister_client(cpas_register_param.client_handle);
+	return rc;
+}
+
+DEFINE_SIMPLE_ATTRIBUTE(cam_reg_mgr_enable_tracenoc_qchannel,
+	cam_req_mgr_tracenoc_get,
+	cam_req_mgr_tracenoc_set, "%16llu");
+
 static struct dentry *debugfs_root;
 int cam_req_mgr_debug_register(struct cam_req_mgr_core_device *core_dev)
 {
@@ -184,6 +260,8 @@ int cam_req_mgr_debug_register(struct cam_req_mgr_core_device *core_dev)
 		debugfs_root, &core_dev->simulate_skip_frame);
 	debugfs_create_bool("disable_early_apply", 0644,
 		debugfs_root, &core_dev->disable_early_apply);
+	debugfs_create_file("cpas_enable_tracenoc_qchannel", 0644,
+		debugfs_root, core_dev, &cam_reg_mgr_enable_tracenoc_qchannel);
 end:
 	return rc;
 }

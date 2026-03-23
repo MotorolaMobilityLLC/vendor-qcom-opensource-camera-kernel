@@ -1455,7 +1455,7 @@ static inline bool cam_ife_hw_mgr_is_sfe_out_port(uint32_t res_id)
 	return is_sfe_out;
 }
 
-void cam_ife_hw_mgr_drv_info_dump(
+static void cam_ife_hw_mgr_drv_info_dump(
 	struct cam_isp_hw_event_info    *evt,
 	void                            *ctx)
 {
@@ -5999,7 +5999,7 @@ err:
 	return rc;
 }
 
-void cam_ife_cam_cdm_callback(uint32_t handle, void *userdata,
+static void cam_ife_cam_cdm_callback(uint32_t handle, void *userdata,
 	enum cam_cdm_cb_status status, void *cookie)
 {
 	struct cam_isp_prepare_hw_update_data   *hw_update_data = NULL;
@@ -6921,7 +6921,7 @@ err:
 	return rc;
 }
 
-void cam_ife_mgr_acquire_get_unified_dev_str(struct cam_isp_in_port_info *in,
+static void cam_ife_mgr_acquire_get_unified_dev_str(struct cam_isp_in_port_info *in,
 	struct cam_isp_in_port_generic_info *gen_port_info)
 {
 	int i;
@@ -9470,7 +9470,9 @@ static int cam_ife_mgr_release_hw(void *hw_mgr_priv,
 	cam_cdm_release(ctx->cdm_handle);
 
 	/* clean context */
+	mutex_lock(&hw_mgr->ctx_mutex);
 	list_del_init(&ctx->list);
+	mutex_unlock(&hw_mgr->ctx_mutex);
 	ctx->cdm_handle = 0;
 	ctx->cdm_hw_idx = -1;
 	ctx->cdm_ops = NULL;
@@ -16159,7 +16161,7 @@ outportlog:
 		hw_mgr->mgr_common.img_iommu_hdl_secure, pf_args);
 }
 
-int cam_isp_config_csid_rup_aup(
+static int cam_isp_config_csid_rup_aup(
 	struct cam_ife_hw_mgr_ctx *ctx,
 	bool disable_aup_write)
 {

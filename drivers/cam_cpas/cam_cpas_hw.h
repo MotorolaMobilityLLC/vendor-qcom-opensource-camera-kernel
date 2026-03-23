@@ -74,7 +74,7 @@
 #define CAM_CPAS_DUMP_NUM_WORDS_VCD_CURR_LVL      2
 
 /* MAX number of qchannel*/
-#define CAM_CAMNOC_QCHANNEL_MAX      3
+#define CAM_CAMNOC_QCHANNEL_MAX      4
 
 #define CAM_CPAS_LOG_BUF_LEN         512
 
@@ -249,6 +249,7 @@ enum cam_cpas_hw_info_version {
  * @CAM_CAMNOC_HW_COMBINED: refer to legacy camnoc info that combines RT/NRT HW
  * @CAM_CAMNOC_HW_RT: type for camnoc RT info
  * @CAM_CAMNOC_HW_NRT: type for camnoc NRT info
+ * @CAM_CAMNOC_HW_TRACENOC: type for tracenoc info
  * @CAM_CAMNOC_HW_TYPE_MAX: camnoc info maximum type
  */
 enum cam_camnoc_hw_type {
@@ -256,6 +257,7 @@ enum cam_camnoc_hw_type {
 	CAM_CAMNOC_HW_RT,
 	CAM_CAMNOC_HW_NRT,
 	CAM_CAMNOC_HW_PDX,
+	CAM_CAMNOC_HW_TRACENOC,
 	CAM_CAMNOC_HW_TYPE_MAX,
 };
 
@@ -422,6 +424,7 @@ struct cam_cpas_client {
  * @curr_vote_level: current voted index
  * @common_data: Common data fields for bus client
  * @soc_bus_client: Bus client private information
+ * @use_cam_icc_path_str: Use string for Interconnects
  */
 struct cam_cpas_bus_client {
 	bool valid;
@@ -429,6 +432,7 @@ struct cam_cpas_bus_client {
 	unsigned int curr_vote_level;
 	struct cam_soc_bus_client_common_data common_data;
 	void *soc_bus_client;
+	bool use_cam_icc_path_str;
 };
 
 /**
@@ -722,6 +726,7 @@ struct camnoc_query_port_hash_map {
  * @monitor_head: Monitor array head
  * @monitor_entries: cpas monitor array
  * @camnoc_rt_idx: index to real time camnoc info array
+ * @disable_dcd_div_program: Whether to explicitly disable dcd div programming
  * @full_state_dump: Whether to enable full cpas state dump or not
  * @smart_qos_dump: Whether to dump smart qos information on update
  * @slave_err_irq_en: Whether slave error irq is enabled to detect memory
@@ -730,6 +735,7 @@ struct camnoc_query_port_hash_map {
  * @force_hlos_drv: Whether to force disable DRV voting
  * @force_cesta_sw_client: Whether to force voting through cesta sw client
  * @force_core_secure: Whether to force ife and cdm core to secure access mode
+ * @enable_nrt_qos: Whether NRT QoS modulation is enabled or disabled
  * @hlos_axi_floor_lvl: Determined hlos axi floor level across all clients
  * @hlos_full_tree_axi_clk_lvl: Determined/applied hlos full tree axi clk level
  * @hlos_rt_tree_axi_clk_lvl: Determined/applied hlos axi RT clk rate
@@ -741,6 +747,9 @@ struct camnoc_query_port_hash_map {
  * @camnoc_query: data structure to hold CAMNOC Query params
  * @query_spin_lock: Synchronize multiple clients query initid from cpas
  * @query_hash_map: Hash map for holding ports and initid info
+ * @enable_tracenoc_qchannel: based on debufs this varibale will be enbale and disable to device 
+                              tracenoc qchannel handshae is needed or not
+ * @curr_ahb_vote_level: Current AHB vote level
  */
 struct cam_cpas {
 	struct cam_cpas_hw_info *hw_info;
@@ -771,6 +780,7 @@ struct cam_cpas {
 	atomic64_t  monitor_head;
 	struct cam_cpas_monitor monitor_entries[CAM_CPAS_MONITOR_MAX_ENTRIES];
 	int8_t camnoc_rt_idx;
+	bool disable_dcd_div_program;
 	bool full_state_dump;
 	bool smart_qos_dump;
 	bool slave_err_irq_en[CAM_CAMNOC_HW_TYPE_MAX];
@@ -778,6 +788,7 @@ struct cam_cpas {
 	bool force_hlos_drv;
 	bool force_cesta_sw_client;
 	bool force_core_secure;
+	bool enable_nrt_qos;
 	enum cam_vote_level hlos_axi_floor_lvl;
 	enum cam_vote_level hlos_full_tree_axi_clk_lvl;
 	int64_t             hlos_rt_tree_axi_clk_rate;
@@ -789,6 +800,8 @@ struct cam_cpas {
 	struct camnoc_xrt_query_info   *camnoc_query[CAM_CAMNOC_HW_TYPE_MAX];
 	spinlock_t   query_spin_lock;
 	struct hlist_head query_hash_map[1 << CPAS_HASHTABLE_BITS];
+	bool enable_tracenoc_qchannel;
+	enum cam_vote_level curr_ahb_vote_level;
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);

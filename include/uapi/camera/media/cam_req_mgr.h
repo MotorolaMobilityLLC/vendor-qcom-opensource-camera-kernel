@@ -65,6 +65,7 @@
 #define V4L_EVENT_CAM_REQ_MGR_NODE_EVENT                                4
 #define V4L_EVENT_CAM_REQ_MGR_SOF_UNIFIED_TS                            5
 #define V4L_EVENT_CAM_REQ_MGR_PF_ERROR                                  6
+#define V4L_EVENT_CAM_REQ_MGR_PRIO_TUNE_DOWN                            7
 
 /* SOF Event status */
 #define CAM_REQ_MGR_SOF_EVENT_SUCCESS           0
@@ -106,6 +107,60 @@
  * to enable/disable these functionalities
  */
 #define CAM_REQ_MGR_ENABLE_SENSOR_STANDBY BIT(0)
+
+/**
+ * Thread property control: Supported attribute types
+ *
+ * General thread property attributes
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_INVALID         : Invalid attribute
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_POLICY          : Attribute for scheudling policy
+ *                                                (e.g. SCHED_FIFO)
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_PRIORITY        : Attribute for scheduling priority
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_NICE            : Attribute for scheduling nice value
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_AFFINITY        : Attribute for scheduling CPU affinity
+ *
+ * Kthread priority dynamic tuning related attributes
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_ENABLEMENT : Enable kernel kthread dynamic tuning logic
+ *                                                    for priority tuning
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_LATENCY    : Threshold of latency to be treated as
+ *                                                    scheduling delay for a single kthread in
+ *                                                    kernel
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_THRESHOLD  : Threshold for number of delayed kthreads to be
+ *                                                    treated as scheduling delay for kernel as a
+ *                                                    whole and need to trigger dynamic tuning logic
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_DURATION   : Duration for a kthread to recover from delayed
+ *                                                    scheduling and being treated as non-delayed
+ *                                                    afterwards
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_STEP       : Priority bump up unit for every kthread
+ *                                                    scheduling delay detection
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_PRIO_MIN   : Minimum priority number for kernel kthread
+ * @CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_PRIO_MAX        : Maximum priority number for kernel kthread
+ */
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_INVALID             0
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_POLICY              1
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_PRIORITY            2
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_NICE                3
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_AFFINITY            4
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_ENABLEMENT 5
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_LATENCY    6
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_THRESHOLD  7
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_DURATION   8
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_STEP       9
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_PRIO_MIN   10
+#define CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_PRIO_MAX   11
+
+/**
+ * Thread property control: Update scope for property control
+ *
+ * @CAM_REQ_MGR_THREAD_PROP_UPDATE_INVALID : Invalid property
+ * @CAM_REQ_MGR_THREAD_PROP_UPDATE_ALL     : Properties for all threads will be updated
+ * @CAM_REQ_MGR_THREAD_PROP_UPDATE_RT      : Properties for RT usage threads will be updated
+ * @CAM_REQ_MGR_THREAD_PROP_UPDATE_NRT     : Properties for NRT usage threads  will be updated
+ */
+#define CAM_REQ_MGR_THREAD_PROP_UPDATE_INVALID 0
+#define CAM_REQ_MGR_THREAD_PROP_UPDATE_ALL     1
+#define CAM_REQ_MGR_THREAD_PROP_UPDATE_RT      2
+#define CAM_REQ_MGR_THREAD_PROP_UPDATE_NRT     3
 
 /**
  * struct cam_req_mgr_event_data
@@ -360,6 +415,56 @@ struct cam_req_mgr_link_properties {
 };
 
 /**
+ * struct cam_req_mgr_thread_attributes
+ *
+ * @attribute_type :  Thread attribute type (e.g. CAM_REQ_MGR_SCHED_ATTRIBUTE_POLICY)
+ * @attribute_value:  Thread attribute value
+ * @num_valid_params: Number of valid params
+ * @param_mask:       Mask to indicate what are the parameters in use
+ * @params:           Parameters passed from user space
+ */
+struct cam_req_mgr_thread_attributes {
+	__u32 attribute_type;
+	__s32 attribute_value;
+	__u32 num_valid_params;
+	__u32 param_mask;
+	__u32 params[4];
+};
+
+/**
+ * struct cam_req_mgr_thread_prop_control
+ * @version:          Version
+ * @size:             Struct size
+ * @session_hdl:      Identifier for session
+ * @link_hdl:         Identifier for link
+ * @dev_hdl:          Identifier for device
+ * @scope:            Update scope for thread property control
+ *                    (e.g. CAM_REQ_MGR_THREAD_PROP_UPDATE_ALL)
+ * @flag:             Flag for property update
+ * @num_valid_params: Number of valid params
+ * @param_mask:       Mask to indicate what are the parameters in use
+ * @params:           Parameters passed from user space
+ * @num_attributes:   Number of attributes to be updated
+ * @attributes:       Exact attributes to be updated
+ *
+ * @opcode: CAM_REQ_MGR_THREAD_PROP_CONTROL
+ */
+struct cam_req_mgr_thread_prop_control {
+	__u32                                version;
+	__u32                                size;
+	__s32                                session_hdl;
+	__s32                                link_hdl;
+	__s32                                dev_hdl;
+	__u32                                scope;
+	__u32                                flag;
+	__u32                                num_valid_params;
+	__u32                                param_mask;
+	__u32                                params[4];
+	__u32                                num_attributes;
+	struct cam_req_mgr_thread_attributes attributes[];
+};
+
+/**
  * Request Manager : Link properties codes
  * @CAM_LINK_PROPERTY_NONE                     : No special property
  * @CAM_LINK_PROPERTY_SENSOR_STANDBY_AFTER_EOF : Standby the sensor after EOF
@@ -392,6 +497,7 @@ struct cam_req_mgr_link_properties {
 #define CAM_REQ_MGR_MEM_CPU_ACCESS_OP           (CAM_COMMON_OPCODE_MAX + 20)
 #define CAM_REQ_MGR_QUERY_CAP                   (CAM_COMMON_OPCODE_MAX + 21)
 #define CAM_REQ_MGR_SCHED_REQ_V3                (CAM_COMMON_OPCODE_MAX + 22)
+#define CAM_REQ_MGR_THREAD_PROP_CONTROL         (CAM_COMMON_OPCODE_MAX + 23)
 
 /* end of cam_req_mgr opcodes */
 

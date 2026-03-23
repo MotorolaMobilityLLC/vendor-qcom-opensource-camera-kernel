@@ -93,7 +93,6 @@ enum cam_probe_sensor_cmd_meta_data {
 	CAM_PROBE_SENSOR_POWER_SEQUENCE_CMD,
 	CAM_PROBE_SENSOR_REG_BANK_UNLOCK_CMD,
 	CAM_PROBE_SENSOR_REG_BANK_LOCK_CMD,
-	CAM_PROBE_SENSOR_MAX_VALID_CMD,
 };
 
 enum cam_ois_packet_opcodes {

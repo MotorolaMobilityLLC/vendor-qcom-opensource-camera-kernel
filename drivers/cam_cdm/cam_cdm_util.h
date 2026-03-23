@@ -12,6 +12,7 @@
 #define CAM_CDM_COMMAND_OFFSET  24
 
 #include <linux/types.h>
+#include "cam_soc_util.h"
 
 enum cam_cdm_command {
 	CAM_CDM_CMD_UNUSED = 0x0,
@@ -280,5 +281,10 @@ int cam_cdm_util_dump_cmd_bufs_v2(
  * Return: SUCCESS on success, FAILURE on error
  */
 uint32_t *cam_cdm_util_write_dmi(uint32_t *cdm_dmi_cmd, uint32_t *pCmdBuffer);
+
+int cam_cdm_util_cmd_buf_write(void __iomem **current_device_base,
+	uint32_t *cmd_buf, uint32_t cmd_buf_size,
+	struct cam_soc_reg_map *base_table[CAM_SOC_MAX_BLOCK],
+	uint32_t base_array_size, uint8_t bl_tag);
 
 #endif /* _CAM_CDM_UTIL_H_ */

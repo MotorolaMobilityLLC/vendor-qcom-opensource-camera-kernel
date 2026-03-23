@@ -1656,6 +1656,15 @@ static struct cam_camnoc_info cam1080_cpas100_camnoc_info_pdx = {
 	},
 };
 
+static struct cam_camnoc_info cam1080_cpas100_camnoc_info_tracenoc = {
+	.camnoc_type = CAM_CAMNOC_HW_TRACENOC,
+	.reg_base = CAM_CPAS_REG_CAMNOC_TRACENOC,
+	.errata_wa_list = &cam1080_cpas100_errata_wa_list,
+	.test_irq_info = {
+		.sbm_enable_mask = 0x1,
+		.sbm_clear_mask = 0x1,
+	},
+};
 
 static struct cam_cpas_camnoc_qchannel cam1080_cpas100_qchannel_info_rt = {
 	.camnoc_info = &cam1080_cpas100_camnoc_info_rt,
@@ -1673,6 +1682,12 @@ static struct cam_cpas_camnoc_qchannel cam1080_cpas100_qchannel_info_pdx = {
 	.camnoc_info = &cam1080_cpas100_camnoc_info_pdx,
 	.qchannel_ctrl   = 0x130,
 	.qchannel_status = 0x12C,
+};
+
+static struct cam_cpas_camnoc_qchannel cam1080_cpas100_qchannel_info_tracenoc = {
+	.camnoc_info = &cam1080_cpas100_camnoc_info_tracenoc,
+	.qchannel_ctrl   = 0x108,
+	.qchannel_status = 0x104,
 };
 
 /*
@@ -1705,8 +1720,9 @@ static struct cam_cpas_info cam1080_cpas100_cpas_info = {
 	},
 	.qchannel_info = {&cam1080_cpas100_qchannel_info_rt,
 		&cam1080_cpas100_qchannel_info_nrt,
-		&cam1080_cpas100_qchannel_info_pdx},
-	.num_qchannel = 3,
+		&cam1080_cpas100_qchannel_info_pdx,
+		&cam1080_cpas100_qchannel_info_tracenoc},
+	.num_qchannel = 4,
 	.hw_caps_secure_info = &cam1080_cpas100_secure_info,
 	.subpart_info = &cam1080_cpas_camera_subpart_info,
 };
@@ -1716,6 +1732,7 @@ static struct cam_cpas_hw_info cam1080_cpas100_hw_info = {
 	.camnoc_info[CAM_CAMNOC_HW_RT]  = &cam1080_cpas100_camnoc_info_rt,
 	.camnoc_info[CAM_CAMNOC_HW_NRT] = &cam1080_cpas100_camnoc_info_nrt,
 	.camnoc_info[CAM_CAMNOC_HW_PDX] = &cam1080_cpas100_camnoc_info_pdx,
+	.camnoc_info[CAM_CAMNOC_HW_TRACENOC] = &cam1080_cpas100_camnoc_info_tracenoc,
 	.cpas_info                      = &cam1080_cpas100_cpas_info,
 	.cesta_info                     = &cam_v1080_cesta_info,
 	.llcc_reg_info                  = &cam_v1080_100_llcc_reg_info,

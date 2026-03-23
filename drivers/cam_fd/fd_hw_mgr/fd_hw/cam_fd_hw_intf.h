@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_FD_HW_INTF_H_
@@ -105,12 +105,13 @@ enum cam_fd_hw_cmd_type {
  * @cpu_addr : Array of CPU address information for planes
  */
 struct cam_fd_hw_io_buffer {
-	bool                   valid;
 	struct cam_buf_io_cfg *io_cfg;
-	uint32_t               num_buf;
 	uint64_t               io_addr[CAM_PACKET_MAX_PLANES];
 	uintptr_t              cpu_addr[CAM_PACKET_MAX_PLANES];
+	uint32_t               num_buf;
+	bool                   valid;
 };
+
 
 /**
  * struct cam_fd_hw_req_private : FD HW layer's private information
@@ -328,4 +329,3 @@ int cam_fd_hw_init_module(void);
 void cam_fd_hw_exit_module(void);
 
 #endif /* _CAM_FD_HW_INTF_H_ */
-

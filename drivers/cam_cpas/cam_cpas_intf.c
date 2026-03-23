@@ -352,7 +352,7 @@ int cam_cpas_dump_camnoc_buff_fill_info(void)
 }
 EXPORT_SYMBOL(cam_cpas_dump_camnoc_buff_fill_info);
 
-bool cam_cpas_is_part_supported(uint32_t flag, uint32_t hw_map, uint32_t part_info)
+static bool cam_cpas_is_part_supported(uint32_t flag, uint32_t hw_map, uint32_t part_info)
 {
 	int32_t i;
 	struct cam_hw_info *cpas_hw = g_cpas_intf->hw_intf->hw_priv;
@@ -434,6 +434,23 @@ end:
 	return supported;
 }
 EXPORT_SYMBOL(cam_cpas_is_feature_supported);
+
+bool cam_cpas_is_nrt_qos_modulation_enabled(void)
+{
+	struct cam_hw_info *cpas_hw;
+	struct cam_cpas    *cpas_core;
+
+	if (!CAM_CPAS_INTF_INITIALIZED()) {
+		CAM_ERR(CAM_CPAS, "CPAS intf not initialized");
+		return false;
+	}
+
+	cpas_hw = (struct cam_hw_info *)g_cpas_intf->hw_intf->hw_priv;
+	cpas_core = (struct cam_cpas *)cpas_hw->core_info;
+
+	return cpas_core->enable_nrt_qos;
+}
+EXPORT_SYMBOL_GPL(cam_cpas_is_nrt_qos_modulation_enabled);
 
 int cam_cpas_get_icp_caps_map(struct cam_cpas_caps_map *cpas_map)
 {
@@ -1478,6 +1495,41 @@ int cam_cpas_query_all_port_info(uint32_t core_type, uint32_t niu_type,
 }
 EXPORT_SYMBOL(cam_cpas_query_all_port_info);
 
+int cam_cpas_query_core_info(uint32_t core_id,
+	struct CAMERA_TOP_CORE *core_info)
+{
+	struct cam_hw_info *cpas_hw = NULL;
+	struct cam_cpas *cpas_core;
+	struct CAMERA_TOP_QUERY *cam_top_lut;
+
+	if (!CAM_CPAS_INTF_INITIALIZED()) {
+		CAM_ERR(CAM_CPAS, "cpas intf not initialized");
+		return -ENODEV;
+	}
+
+	cpas_hw = (struct cam_hw_info *) g_cpas_intf->hw_intf->hw_priv;
+	cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+
+	if (!core_info) {
+		CAM_ERR(CAM_CPAS, "Invalid port info");
+		return -EINVAL;
+	}
+
+	if (!cpas_core->cam_top_query) {
+		CAM_ERR(CAM_CPAS, "camera top query not available");
+		return -ENODEV;
+	}
+
+	if (core_id >= MAX_NUM_CAMERA_TOP_CORE)
+		return -EINVAL;
+
+	cam_top_lut = &cpas_core->cam_top_query->cam_top_lut;
+	memcpy(core_info, &cam_top_lut->core[core_id], sizeof(struct CAMERA_TOP_CORE));
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(cam_cpas_query_core_info);
+
 #ifdef ITRUSTEDCAMERADRIVER_OP_DYNAMICCONFIGUREFDPORT
 static int cam_cpas_handle_fd_port_config(uint32_t is_secure)
 {
@@ -1662,6 +1714,8 @@ static int cam_cpas_get_scm_port_info(struct cam_cpas_cp_mapping_config_info *co
 			/* Add support for more ports as per the requirements */
 			if (config->port_ids[i] == CAM_CPAS_IPE_OUTPUT_IMAGE_DISPLAY) {
 				port_info->port_id[port_info->num_ports++] = IPE_DISP_C;
+				port_info->port_id[port_info->num_ports++] = IPE_DISP_C1;
+				port_info->port_id[port_info->num_ports++] = IPE_DISP_C2;
 				port_info->port_id[port_info->num_ports++] = IPE_DISP_Y;
 			} else {
 				CAM_ERR(CAM_CPAS,
@@ -1905,7 +1959,7 @@ static int cam_cpas_handle_generic_query_blob(
 	return rc;
 }
 
-int cam_cpas_subdev_cmd(struct cam_cpas_intf *cpas_intf,
+static int cam_cpas_subdev_cmd(struct cam_cpas_intf *cpas_intf,
 	struct cam_control *cmd)
 {
 	int rc = 0;

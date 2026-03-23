@@ -299,6 +299,7 @@ struct hfi_frame_process_info {
  * @reserved: Reserved field
  * #uncompressed_bw: Current bandwidth voting
  * @compressed_bw: Current compressed bandwidth voting
+ * @budget_ns: Time required to process frame
  * @clk_rate: Supported clock rates for the context
  * @num_paths: Number of valid AXI paths
  * @axi_path: ctx based per path bw vote
@@ -311,6 +312,7 @@ struct cam_ctx_clk_info {
 	uint32_t reserved;
 	uint64_t uncompressed_bw;
 	uint64_t compressed_bw;
+	uint64_t budget_ns;
 	int32_t clk_rate[CAM_MAX_VOTE];
 	uint32_t num_paths;
 	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_ICP_MAX_PER_PATH_VOTES];
@@ -334,6 +336,7 @@ struct icp_cmd_generic_blob {
  * @base_clk: Base clock to process request
  * @curr_clk: Current clock of hadrware
  * @prev_clk: Previous clock of hadrware
+ * @prev_base_clk: Previous base clock of hardware
  * @threshold: Threshold for overclk count
  * @over_clked: Over clock count
  * @uncompressed_bw: Current bandwidth voting
@@ -348,6 +351,7 @@ struct cam_icp_clk_info {
 	uint32_t base_clk;
 	uint32_t curr_clk;
 	uint32_t prev_clk;
+	uint32_t prev_base_clk;
 	uint32_t threshold;
 	uint32_t over_clked;
 	uint64_t uncompressed_bw;
@@ -461,6 +465,7 @@ struct cam_icp_hw_ctx_data {
  * @num_dev_info: number of device info for available device for the hw mgr
  * @dev_info_idx: map hw dev type to index for device info array indexing
  * @icp_dev_intf: ICP device interface
+ * @icp_proc_dev_intf: Pointer to ICP processor devices array for cleanup
  * @ctx_mutex: Mutex for all possbile ctx data
  * @ctx_data: Array of pointers to ctx data
  * @mini_dump_cb: Mini dump cb
@@ -519,6 +524,8 @@ struct cam_icp_hw_ctx_data {
  * @num_secure_contexts: Number of the existing secure contexts
  * @enable_panic: debugfs bool to enable kernel panic upon FW fatal errors
  * @debug_llcc: this is to get the LLCC register status information
+ * @enable_nrt_qos: Flag passed from CPAS to indicate whether NRT QoS modulation is enabled
+ * @enable_clock_dump: Flag to enable clock dumps upon FW response timeout
  */
 struct cam_icp_hw_mgr {
 	struct mutex hw_mgr_mutex;
@@ -527,6 +534,7 @@ struct cam_icp_hw_mgr {
 	uint32_t num_dev_info;
 	int8_t dev_info_idx[CAM_ICP_HW_MAX];
 	struct cam_hw_intf *icp_dev_intf;
+	struct cam_hw_intf **icp_proc_dev_intf;
 	struct mutex *ctx_mutex;
 	struct cam_icp_hw_ctx_data **ctx_data;
 	cam_icp_mini_dump_cb mini_dump_cb;
@@ -578,6 +586,8 @@ struct cam_icp_hw_mgr {
 	uint32_t num_secure_contexts[CAM_ICP_MAX_NUM_OF_DEV_TYPES];
 	bool enable_panic;
 	bool debug_llcc;
+	bool enable_nrt_qos;
+	bool enable_clock_dump;
 };
 
 /**

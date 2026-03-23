@@ -88,6 +88,26 @@ enum cam_common_bus_packer_format {
 	CAM_COMMON_BUS_PACKER_FMT_PLAIN48
 };
 
+static inline void cam_common_wr_bus_try_dump_pairs(
+	uint32_t **dump_addr, size_t *remaining_dump_size,
+	const uint32_t *pairs, size_t num_dwords,
+	uint64_t log_type, int ctx_id)
+{
+	int rc;
+
+	/* Dump is optional: if any pointer/space missing, it's a no-op */
+	if (!pairs || !dump_addr || !remaining_dump_size)
+		return;
+
+	if (!*dump_addr || !*remaining_dump_size)
+		return;
+
+	rc = cam_common_dump_reg_pairs_to_buf(pairs, num_dwords,
+		dump_addr, remaining_dump_size);
+	if (rc)
+		CAM_ERR(log_type, "ctx: %d dump failed rc: %d", ctx_id, rc);
+}
+
 int cam_common_bus_wr_init_hw(uint32_t *bus_hdl)
 {
 	int rc = 0;
@@ -150,7 +170,7 @@ int cam_common_bus_wr_deinit_hw(uint32_t *bus_hdl)
 	return rc;
 }
 
-int cam_common_bus_wr_top_half(uint32_t *bus_hdl, void **th_payload)
+static int cam_common_bus_wr_top_half(uint32_t *bus_hdl, void **th_payload)
 {
 	unsigned long flags;
 	uint32_t irq_status0 = 0, irq_status1 = 0, irq_status2 = 0;
@@ -229,7 +249,7 @@ int cam_common_bus_wr_top_half(uint32_t *bus_hdl, void **th_payload)
 	return 0;
 }
 
-int cam_common_bus_wr_bottom_half(uint32_t *bus_hdl, void *th_payload,
+static int cam_common_bus_wr_bottom_half(uint32_t *bus_hdl, void *th_payload,
 	struct cam_common_wr_bus_irq_status *irq_info)
 {
 	int rc = 0;
@@ -570,7 +590,7 @@ end:
 	return rc;
 }
 
-bool cam_common_wr_get_unpacker_alignment(uint32_t format, uint32_t log_type)
+static bool cam_common_wr_get_unpacker_alignment(uint32_t format, uint32_t log_type)
 {
 	bool alignment = false;
 
@@ -587,7 +607,7 @@ bool cam_common_wr_get_unpacker_alignment(uint32_t format, uint32_t log_type)
 	return alignment;
 }
 
-uint32_t cam_common_wr_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t log_type)
+static uint32_t cam_common_wr_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_t log_type)
 {
 	uint32_t unpacker_cfg = 0;
 
@@ -670,7 +690,7 @@ uint32_t cam_common_wr_get_unpacker_fmt(uint32_t format, uint32_t plane, uint64_
 	return unpacker_cfg;
 }
 
-void *cam_common_bus_wr_get_usr_ptr(struct cam_common_buf_cfg *buf_cfg,
+static void *cam_common_bus_wr_get_usr_ptr(struct cam_common_buf_cfg *buf_cfg,
 	size_t expected_size, uint64_t log_type)
 {
 	void *usr_ptr = NULL;
@@ -734,7 +754,7 @@ out:
 	return usr_ptr;
 }
 
-int cam_common_wr_bus_syscache_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_syscache_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *syscache_cfg_buf,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_wr_bus_res_hw_info *wr_hw_info)
@@ -812,7 +832,7 @@ int cam_common_wr_bus_syscache_update(uint32_t *bus_ctx_hdl,
 	return 0;
 }
 
-int cam_common_bus_wr_get_mode(uint32_t mode,
+static int cam_common_bus_wr_get_mode(uint32_t mode,
 	uint64_t log_type)
 {
 	switch (mode) {
@@ -829,7 +849,7 @@ int cam_common_bus_wr_get_mode(uint32_t mode,
 	}
 }
 
-int cam_common_wr_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *stream_cfg_buf,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_wr_bus_res_hw_info *wr_hw_info)
@@ -945,7 +965,7 @@ end:
 	return rc;
 }
 
-int cam_common_wr_bus_stripe_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_stripe_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *stripe_cfg_buf,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_wr_bus_res_hw_info *wr_hw_info)
@@ -1047,7 +1067,7 @@ err_cleanup:
 	return rc;
 }
 
-int cam_common_wr_bus_ubwc_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_ubwc_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_buf_cfg *ubwc_cfg_buf,
 	struct cam_common_bus_pass_cfg *pass_cfg,
 	struct cam_common_wr_bus_res_hw_info *wr_hw_info)
@@ -1220,7 +1240,7 @@ end:
 	return rc;
 }
 
-int cam_common_wr_bus_update_cdm_buf(uint32_t num_regval_pairs, uint32_t remaining_size,
+static int cam_common_wr_bus_update_cdm_buf(uint32_t num_regval_pairs, uint32_t remaining_size,
 	uint32_t *reg_val_pair, uint32_t *cmd_buf_addr, uint32_t *used_words,
 	struct cam_cdm_utils_ops *cdm_util_ops, uint64_t log_type)
 {
@@ -1288,11 +1308,14 @@ int cam_common_wr_bus_disable_all_wm(uint32_t *bus_ctx_hdl,
 			ctx->ctx_id, num_regval_pairs);
 		disable_cmd->size = size;
 		disable_cmd->remaining_size -= (size*4);
+		cam_common_wr_bus_try_dump_pairs(disable_cmd->dump_addr,
+			disable_cmd->remaining_dump_size, regval_pair, (size_t)j,
+			ctx->bus_hdl->hw_info->log_type, ctx->ctx_id);
 	}
 	return 0;
 }
 
-int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
 	struct cam_common_bus_wr_port_cfg *port_cfg)
 {
 	int i, rc = 0;
@@ -1395,7 +1418,7 @@ int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
 	return rc;
 }
 
-int cam_common_wr_bus_validate_config(uint32_t *bus_ctx_hdl,
+static int cam_common_wr_bus_validate_config(uint32_t *bus_ctx_hdl,
 		struct cam_common_wr_bus_config *update)
 {
 	int ret = 0, i;
@@ -1618,6 +1641,10 @@ int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
 		io_update->remaining_size -= (size*4);
+		cam_common_wr_bus_try_dump_pairs(io_update->dump_addr,
+			io_update->remaining_dump_size, pass_cfg->stream_cfg.reg_val_pair,
+			pass_cfg->stream_cfg.num_val, ctx->bus_hdl->hw_info->log_type,
+			ctx->ctx_id);
 	}
 
 	if (pass_cfg->sys_cache_info.is_valid) {
@@ -1636,6 +1663,10 @@ int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
 		io_update->remaining_size -= (size*4);
+		cam_common_wr_bus_try_dump_pairs(io_update->dump_addr,
+			io_update->remaining_dump_size, pass_cfg->sys_cache_info.reg_val_pair,
+			pass_cfg->sys_cache_info.num_val, ctx->bus_hdl->hw_info->log_type,
+			ctx->ctx_id);
 	}
 
 	if (pass_cfg->ubwc_cfg.is_valid) {
@@ -1655,6 +1686,10 @@ int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
 		io_update->remaining_size -= (size*4);
+		cam_common_wr_bus_try_dump_pairs(io_update->dump_addr,
+			io_update->remaining_dump_size, pass_cfg->ubwc_cfg.reg_val_pair,
+			pass_cfg->ubwc_cfg.num_val, ctx->bus_hdl->hw_info->log_type,
+			ctx->ctx_id);
 	}
 
 	if (io_update->is_stripe_based) {
@@ -1676,6 +1711,11 @@ int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
 		io_update->remaining_size -= (size*4);
+		cam_common_wr_bus_try_dump_pairs(io_update->dump_addr,
+			io_update->remaining_dump_size,
+			pass_cfg->stripe_cfg.stripe_info[io_update->stripe_idx]->reg_val_pair,
+			pass_cfg->stripe_cfg.stripe_info[io_update->stripe_idx]->num_val,
+			ctx->bus_hdl->hw_info->log_type, ctx->ctx_id);
 	}
 
 	for (i = 0; i < io_update->num_planes; i++) {
@@ -1724,6 +1764,10 @@ int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
 		io_update->remaining_size -= (size*4);
+		cam_common_wr_bus_try_dump_pairs(io_update->dump_addr,
+			io_update->remaining_dump_size, regval_pair,
+			(size_t)j, ctx->bus_hdl->hw_info->log_type,
+			ctx->ctx_id);
 	}
 	return 0;
 }

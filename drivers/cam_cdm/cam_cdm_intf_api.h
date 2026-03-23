@@ -61,52 +61,49 @@ enum cam_cdm_bl_fifo_queue {
 };
 
 /**
- * struct cam_cdm_acquire_data - Cam CDM acquire data structure
- *
- * @identifier : Input identifier string which is the device label from dt
- *                     like vfe, ife, jpeg etc
- * @cell_index : Input integer identifier pointing to the cell index from dt
- *                     of the device. This can be used to form a unique string
- *                     with @identifier like vfe0, ife1, jpeg0 etc
- * @id : ID of a specific or any CDM HW which needs to be acquired.
- * @userdata : Input private data which will be returned as part
- *                     of callback.
- * @cam_cdm_callback : Input callback pointer for triggering the
- *                     callbacks from CDM driver
- *                     @handle : CDM Client handle
- *                     @userdata : Private data given at the time of acquire
- *                     @status : Callback status
- *                     @cookie : Cookie if the callback is gen irq status or
- *                               pf_args if it is page fault
- * @base_array_cnt : Input number of ioremapped address pair pointing
- *                     in base_array, needed only if selected cdm is a virtual.
- * @base_array : Input pointer to ioremapped address pair arrary
- *                     needed only if selected cdm is a virtual.
- * @priority : Priority of the client.
- * @cdm_version : CDM version is output while acquiring HW cdm and
- *                     it is Input while acquiring virtual cdm.
- *                     Currently fixing it to one version below
- *                     acquire API.
- * @ops : Output pointer updated by cdm driver to the CDM
- *                     util ops for this HW version of CDM acquired.
- * @handle  : Output Unique handle generated for this acquire
- * @hw_idx  : The physical CDM acquired
- *
+ * struct cam_cdm_acquire_data - Cam CDM acquire data cam_cdm_bl_fifo
+ * @identifier :         Input identifier string which is the device label from dt
+ *                       like vfe, ife, jpeg etc
+ * @base_array :         Input pointer to ioremapped address pair array
+ *                       needed only if selected cdm is a virtual.
+ * @userdata :           Input private data which will be returned as part
+ *                       of callback.
+ * @cam_cdm_callback :   Input callback pointer for triggering the
+ *                       callbacks from CDM driver
+ *                       @handle  : CDM Client handle
+ *                       @userdata : Private data given at the time of acquire
+ *                       @status  : Callback status
+ *                       @cookie  : Cookie if the callback is gen irq status or
+ *                                  pf_args if it is page fault
+ * @ops :                Output pointer updated by cdm driver to the CDM
+ *                       util ops for this HW version of CDM acquired.
+ * @cdm_version :        CDM version is output while acquiring HW cdm and
+ *                       it is Input while acquiring virtual cdm.
+ *                       Currently fixing it to one version below acquire API.
+ * @cell_index :         Input integer identifier pointing to the cell index from dt
+ *                       of the device. This can be used to form a unique string
+ *                       with @identifier like vfe0, ife1, jpeg0 etc
+ * @base_array_cnt :     Input number of ioremapped address pair pointing
+ *                       in base_array, needed only if selected cdm is a virtual.
+ * @id :                 ID of a specific or any CDM HW which needs to be acquired.
+ * @priority :           Priority of the client.
+ * @handle :             Output Unique handle generated for this acquire
+ * @hw_idx :             The physical CDM acquired
  */
 struct cam_cdm_acquire_data {
-	char identifier[128];
-	uint32_t cell_index;
-	enum cam_cdm_id id;
-	void *userdata;
-	void (*cam_cdm_callback)(uint32_t handle, void *userdata,
-		enum cam_cdm_cb_status status, void *cookie);
-	uint32_t base_array_cnt;
-	struct cam_soc_reg_map *base_array[CAM_SOC_MAX_BLOCK];
+	char                       identifier[128];
+	struct cam_soc_reg_map     *base_array[CAM_SOC_MAX_BLOCK];
+	void                       *userdata;
+	void (*cam_cdm_callback)(uint32_t handle, void *userdata, enum cam_cdm_cb_status status,
+		void *cookie);
+	struct cam_cdm_utils_ops   *ops;
+	struct cam_hw_version      cdm_version;
+	uint32_t                   cell_index;
+	uint32_t                   base_array_cnt;
+	enum cam_cdm_id            id;
 	enum cam_cdm_bl_fifo_queue priority;
-	struct cam_hw_version cdm_version;
-	struct cam_cdm_utils_ops *ops;
-	uint32_t handle;
-	uint32_t hw_idx;
+	uint32_t                   handle;
+	uint32_t                   hw_idx;
 };
 
 /**
@@ -136,30 +133,30 @@ struct cam_cdm_bl_cmd {
 
 /**
  * struct cam_cdm_bl_request - Cam CDM HW base & length (BL) request
- *
- * @flag : 1 for callback needed and 0 for no callback when this BL
- *            request is done
- * @gen_irq_arb : enum for setting arbitration in gen_irq
- * @userdata :Input private data which will be returned as part
- *             of callback if request for this bl request in flags.
- * @type : type of the submitted bl cmd address.
+ * @userdata :         Input private data which will be returned as part
+ *                     of callback if requested for this bl request in flags.
+ * @genirq_buff :      Buffer info for gen irq command
+ * @cookie :           Cookie if the callback is gen irq status
+ * @fast_complete :    Completion variable from CDM clients to be used under ISR
+ * @type :             Type of the submitted bl cmd address.
  * @cmd_arrary_count : Input number of BL commands to be submitted to CDM
- * @cookie : Cookie if the callback is gen irq status
- * @fast_complete: Completion variable from CDM clients to be used under ISR
- * @avail_buff_size: Available buffer size in bytes
- * @bl_cmd_array     : Input payload holding the BL cmd's arrary
- *                     to be sumbitted.
- *
+ * @flag :             1 for callback needed and 0 for no callback when this BL
+ *                     request is done
+ * @gen_irq_arb :      Enum for setting arbitration in gen_irq
+ * @cmd :              Input payload holding the BL cmd array to be submitted
+ *                     (fixed size variant, 1 element)
+ * @cmd_flex :         Input payload holding the BL cmd array to be submitted
+ *                     (flexible array variant)
  */
 struct cam_cdm_bl_request {
-	bool flag;
-	bool gen_irq_arb;
-	void *userdata;
+	void                          *userdata;
+	struct cam_kmd_buf_info       *genirq_buff;
+	uint64_t                      cookie;
+	struct completion             *fast_complete;
 	enum cam_cdm_bl_cmd_addr_type type;
-	uint32_t cmd_arrary_count;
-	struct cam_kmd_buf_info *genirq_buff;
-	uint64_t cookie;
-	struct completion *fast_complete;
+	uint32_t                      cmd_arrary_count;
+	bool                          flag;
+	bool                          gen_irq_arb;
 	union {
 		struct cam_cdm_bl_cmd cmd[1];
 		__DECLARE_FLEX_ARRAY(struct cam_cdm_bl_cmd, cmd_flex);
@@ -168,23 +165,22 @@ struct cam_cdm_bl_request {
 
 /**
  * struct cam_cdm_bl_data - last submiited CDM BL data
- *
+ * @hw_addr :    Hw address of submitted BL command
+ * @len :        Length of submitted BL command to CDM.
  * @mem_handle : Input mem handle of bl cmd
- * @hw_addr    : Hw address of submitted Bl command
- * @offset     : Input offset of the actual bl cmd in the memory pointed
+ * @offset :     Input offset of the actual bl cmd in the memory pointed
  *               by mem_handle
- * @len        : length of submitted Bl command to CDM.
- * @input_len  : Input length of the BL command, Cannot be more than 1MB and
- *           this is will be validated with offset+size of the memory pointed
- *           by mem_handle
- * @type       :  CDM bl cmd addr types.
+ * @input_len :  Input length of the BL command, Cannot be more than 1MB and
+ *               this will be validated with offset+size of the memory pointed
+ *               by mem_handle
+ * @type :       CDM bl cmd addr types.
  */
 struct cam_cdm_bl_data {
-	int32_t mem_handle;
-	dma_addr_t hw_addr;
-	uint32_t offset;
-	size_t len;
-	uint32_t  input_len;
+	dma_addr_t                    hw_addr;
+	size_t                        len;
+	int32_t                       mem_handle;
+	uint32_t                      offset;
+	uint32_t                      input_len;
 	enum cam_cdm_bl_cmd_addr_type type;
 };
 

@@ -231,6 +231,7 @@ static int cam_sensor_handle_res_info(struct cam_sensor_res_info *res_info,
 	s_ctrl->sensor_res[idx].fps = res_info->fps;
 	s_ctrl->sensor_res[idx].request_id = s_ctrl->last_updated_req;
 	s_ctrl->sensor_res[idx].feature_mask = CAM_SENSOR_FEATURE_NONE;
+	s_ctrl->sensor_res[idx].is_mode_switch = false;
 
 	if (res_info->num_valid_params > 0) {
 		if (res_info->valid_param_mask & CAM_SENSOR_FEATURE_MASK)
@@ -332,7 +333,7 @@ static int32_t cam_sensor_find_table_idx(struct cam_sensor_ctrl_t *s_ctrl,
 static int cam_sensor_fill_last_applied_info(struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_sensor_last_applied_info *last_applied_info)
 {
-	uint32_t idx, delta;
+	uint32_t idx, prev_idx, delta;
 	uint64_t prev_req_id;
 
 	if (s_ctrl->pipeline_delay < s_ctrl->modeswitch_delay) {
@@ -353,11 +354,18 @@ static int cam_sensor_fill_last_applied_info(struct cam_sensor_ctrl_t *s_ctrl,
 
 		cam_common_dec_idx(&idx, delta, MAX_PER_FRAME_ARRAY);
 		prev_req_id = s_ctrl->req_table[idx];
+		prev_idx = prev_req_id % MAX_PER_FRAME_ARRAY;
 
-		if (prev_req_id == 0)
+		/*
+		 * If prev req id is 0 or it isn't a mode switch req, then we just
+		 * need to take last applied req res info rather than prev applied
+		 * res info.
+		 */
+		if ((prev_req_id == 0) ||
+			(s_ctrl->sensor_res[prev_idx].is_mode_switch == false))
 			idx = s_ctrl->last_applied_req % MAX_PER_FRAME_ARRAY;
 		else
-			idx = prev_req_id % MAX_PER_FRAME_ARRAY;
+			idx = prev_idx;
 	} else if ((s_ctrl->last_applied_req > 0) && (s_ctrl->last_applied_req < delta)) {
 		idx = cam_sensor_find_table_idx(s_ctrl, s_ctrl->last_applied_req);
 		if (idx < 0) {
@@ -929,7 +937,7 @@ static int32_t cam_sensor_i2c_modes_util(
 	return rc;
 }
 
-int32_t cam_sensor_update_i2c_info(struct cam_cmd_i2c_info *i2c_info,
+static int32_t cam_sensor_update_i2c_info(struct cam_cmd_i2c_info *i2c_info,
 	struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int32_t rc = 0;
@@ -967,7 +975,7 @@ int32_t cam_sensor_update_i2c_info(struct cam_cmd_i2c_info *i2c_info,
 	return rc;
 }
 
-int32_t cam_sensor_update_slave_info(void *probe_info,
+static int32_t cam_sensor_update_slave_info(void *probe_info,
 	uint32_t cmd, struct cam_sensor_ctrl_t *s_ctrl, uint8_t probe_ver)
 {
 	int32_t rc = 0;
@@ -1030,7 +1038,7 @@ int32_t cam_sensor_update_slave_info(void *probe_info,
 	return rc;
 }
 
-int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
+static int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 	struct cam_sensor_ctrl_t *s_ctrl,
 	int32_t probe_cmd_type, uint32_t cmd,
 	uint32_t cmd_buf_length, size_t remain_len,
@@ -1128,7 +1136,7 @@ int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 	return rc;
 }
 
-int32_t cam_handle_mem_ptr(uint64_t handle, uint32_t cmd,
+static int32_t cam_handle_mem_ptr(uint64_t handle, uint32_t cmd,
 	struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int rc = 0, i;
@@ -1216,12 +1224,10 @@ int32_t cam_handle_mem_ptr(uint64_t handle, uint32_t cmd,
 		ptr = (void *) cmd_buf;
 
 		/*
-		 * Use meta_data if it's within valid range.
 		 * If it's 0, only accept it if i == 0 (likely intentional).
 		 * Otherwise, fall back to i for backward compatibility.
 		 */
-		if (cmd_desc[i].meta_data < CAM_PROBE_SENSOR_MAX_VALID_CMD &&
-			(cmd_desc[i].meta_data != 0 || i == 0)) {
+		if ((cmd_desc[i].meta_data != 0) || (i == 0)) {
 			meta_or_index = cmd_desc[i].meta_data;
 			CAM_DBG(CAM_SENSOR, "Using meta_data (%u) for cmd_desc[%d]",
 				meta_or_index,
@@ -1252,7 +1258,7 @@ put_ref:
 	return rc;
 }
 
-void cam_sensor_query_cap(struct cam_sensor_ctrl_t *s_ctrl,
+static void cam_sensor_query_cap(struct cam_sensor_ctrl_t *s_ctrl,
 	struct  cam_sensor_query_cap *query_cap)
 {
 	query_cap->pos_roll = s_ctrl->sensordata->pos_roll;
@@ -1331,7 +1337,7 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 	s_ctrl->sensor_state = CAM_SENSOR_INIT;
 }
 
-int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
+static int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int rc = 0;
 	uint32_t chipid = 0;
@@ -1384,7 +1390,7 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 	return rc;
 }
 
-int cam_sensor_stream_off(struct cam_sensor_ctrl_t *s_ctrl)
+static int cam_sensor_stream_off(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int               rc = 0;
 	struct timespec64 ts;
@@ -2400,7 +2406,7 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 	return rc;
 }
 
-int cam_sensor_apply_deferred_meta(struct cam_sensor_ctrl_t *s_ctrl,
+static int cam_sensor_apply_deferred_meta(struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_req_mgr_apply_request *apply)
 {
 	int rc = 0, idx, tbl_idx;
@@ -2429,10 +2435,13 @@ int cam_sensor_apply_deferred_meta(struct cam_sensor_ctrl_t *s_ctrl,
 			mutex_lock(&(s_ctrl->cam_sensor_mutex));
 			rc = cam_sensor_apply_settings(s_ctrl, prev_req_id,
 				CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META);
+			if (!rc)
+				s_ctrl->sensor_res[idx].is_mode_switch = true;
 			mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 			CAM_DBG(CAM_SENSOR,
-				"Sensor[%d] applying deferred settings from req id: %lld",
-				s_ctrl->soc_info.index, prev_req_id);
+				"Sensor[%d] applying deferred settings from req id: %lld is_mode_switch:%d",
+				s_ctrl->soc_info.index, prev_req_id,
+				s_ctrl->sensor_res[idx].is_mode_switch);
 		}
 	}
 

@@ -58,6 +58,8 @@
 
 #define ICP_NUM_MEM_REGIONS_FOR_GLOBAL_CNTR 1
 
+#define ICP_LOG_BUF_SIZE 1024
+
 DECLARE_RWSEM(frame_in_process_sem);
 
 static int cam_icp_vm_send_msg(struct cam_icp_hw_mgr *hw_mgr, uint32_t dest_vm,
@@ -264,6 +266,7 @@ static void cam_icp_hw_mgr_reset_clk_info(struct cam_icp_hw_mgr *hw_mgr)
 		clk_info = &hw_mgr->dev_info[i].clk_info;
 
 		clk_info->base_clk = 0;
+		clk_info->prev_base_clk = 0;
 		clk_info->curr_clk = hw_mgr->icp_svs_clk;
 		clk_info->threshold = ICP_OVER_CLK_THRESHOLD;
 		clk_info->over_clked = 0;
@@ -463,6 +466,7 @@ static int32_t cam_icp_deinit_idle_clk(void *priv, void *data)
 
 	clk_info->base_clk = 0;
 	clk_info->curr_clk = 0;
+	clk_info->prev_base_clk = 0;
 	clk_info->over_clked = 0;
 
 	for (i = 0; i < CAM_ICP_CTX_MAX; i++) {
@@ -492,7 +496,7 @@ static int32_t cam_icp_deinit_idle_clk(void *priv, void *data)
 		goto done;
 	}
 
-	if (i == CAM_ICP_CTX_MAX) {
+	if ((i == CAM_ICP_CTX_MAX) && !hw_mgr->ctxt_cnt) {
 		CAM_ERR(CAM_ICP, "[%s] No acquired ctx data found", hw_mgr->hw_mgr_name);
 		rc = -EFAULT;
 		goto done;
@@ -536,6 +540,114 @@ static inline bool cam_icp_validate_bw_path_idx(
 	} else {
 		return false;
 	}
+}
+
+static int cam_icp_update_qos(struct cam_icp_hw_mgr *hw_mgr,
+	struct cam_icp_hw_ctx_data *ctx_data)
+{
+	uint64_t total_fmin = 0, fmin, core_freq;
+	int i, total_ent = 0, len = 0;
+	struct cam_icp_hw_ctx_data *tmp_ctx_data;
+	struct hfi_cmd_prop *set_prop = NULL;
+	struct hfi_cmd_qos_params *qos_data = NULL;
+	uint64_t mul = 1000000000;
+	size_t payload_size;
+	struct cam_icp_hw_device_info *dev_info = ctx_data->device_info;
+	uint32_t curr_fc_array[CAM_ICP_CTX_MAX] = {0};
+	uint32_t fw_handle_array[CAM_ICP_CTX_MAX] = {0};
+	char log_buf[ICP_LOG_BUF_SIZE] = {'\0'};
+	uint32_t core_id;
+
+	switch (dev_info->hw_dev_type) {
+	case CAM_ICP_DEV_IPE:
+		core_id = HFI_HW_CORE_IPE;
+		break;
+	case CAM_ICP_DEV_OFE:
+		core_id = HFI_HW_CORE_OFE;
+		break;
+	default:
+		CAM_DBG(CAM_ICP, "%s: NRT QoS only supports IPE and OFE, current hw type: %u",
+			ctx_data->ctx_id_string, dev_info->hw_dev_type);
+		return 0;
+	}
+
+	/* core_freq here should be the userspace requirement for the usecase */
+	core_freq = cam_icp_get_actual_clk_rate(hw_mgr, ctx_data, dev_info->clk_info.base_clk);
+	if (core_freq > ctx_data->clk_info.clk_rate[CAM_MAX_VOTE-1])
+		core_freq = ctx_data->clk_info.clk_rate[CAM_MAX_VOTE-1];
+
+	for (i = 0; i < CAM_ICP_CTX_MAX; i++) {
+		/* Caller stream should acquire corresponding ctx mutex outside */
+		if (i != ctx_data->ctx_id)
+			mutex_lock(&hw_mgr->ctx_mutex[i]);
+
+		tmp_ctx_data = hw_mgr->ctx_data[i];
+		if (tmp_ctx_data && (tmp_ctx_data->state == CAM_ICP_CTX_STATE_ACQUIRED) &&
+			(dev_info->hw_dev_type == tmp_ctx_data->device_info->hw_dev_type) &&
+			tmp_ctx_data->clk_info.curr_fc) {
+			fmin = mul_u64_u64_div_u64(tmp_ctx_data->clk_info.curr_fc, mul,
+				tmp_ctx_data->clk_info.budget_ns);
+			curr_fc_array[total_ent] = tmp_ctx_data->clk_info.curr_fc;
+			fw_handle_array[total_ent] = tmp_ctx_data->fw_handle;
+			CAM_DBG(CAM_ICP, "%s: curr fc %llu budget_ns %llu fmin %llu",
+				tmp_ctx_data->ctx_id_string, tmp_ctx_data->clk_info.curr_fc,
+				tmp_ctx_data->clk_info.budget_ns, fmin);
+			total_fmin += fmin;
+			total_ent++;
+		}
+
+		if (i != ctx_data->ctx_id)
+			mutex_unlock(&hw_mgr->ctx_mutex[i]);
+	}
+
+	CAM_DBG(CAM_ICP, "%s: total fmin %llu total_ent %d",
+		hw_mgr->hw_mgr_name, total_fmin, total_ent);
+
+	if (!total_ent) {
+		CAM_DBG(CAM_ICP, "[%s] No valid context", hw_mgr->hw_mgr_name);
+		return 0;
+	}
+
+	payload_size = sizeof(struct hfi_cmd_prop) +
+		(sizeof(struct hfi_cmd_qos_params)) +
+		(sizeof(struct hfi_session_qos_params) * (total_ent));
+	set_prop = CAM_MEM_ZALLOC(payload_size, GFP_KERNEL);
+	if (!set_prop) {
+		CAM_ERR(CAM_ICP, "[%s] Failed at allocating QoS related prop set cmd",
+			hw_mgr->hw_mgr_name);
+		return -ENOMEM;
+	}
+
+	set_prop->size = payload_size;
+	set_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
+	set_prop->num_prop = 1;
+	set_prop->prop_data_flex[0] = HFI_PROPERTY_QOS_PARAMS;
+
+	qos_data = (struct hfi_cmd_qos_params *)&set_prop->prop_data_flex[1];
+	qos_data->num_sessions = total_ent;
+	qos_data->core_id = core_id;
+
+	log_buf[len++] = '[';
+	for (i = 0; i < total_ent; i++) {
+		/* Same to (fmin * core_freq) / (fmin_total * fps), but in concise way */
+		qos_data->qos_params[i].target_completion_cycles =
+			mul_u64_u64_div_u64(curr_fc_array[i], core_freq, total_fmin);
+		qos_data->qos_params[i].fw_handle = fw_handle_array[i];
+		len += scnprintf(log_buf + len, ICP_LOG_BUF_SIZE - len,
+			"(0x%x: %u) ",
+			qos_data->qos_params[i].fw_handle,
+			qos_data->qos_params[i].target_completion_cycles);
+	}
+	if (len > 1)
+		log_buf[len-1] = ']';
+
+	CAM_DBG(CAM_ICP,
+		"[%s] Core freq %llu, num_ent %u, payload_size %zu, target completion cycle array %s",
+		hw_mgr->hw_mgr_name, core_freq, qos_data->num_sessions, payload_size, log_buf);
+
+	hfi_write_cmd(hw_mgr->hfi_handle, set_prop);
+	CAM_MEM_FREE(set_prop);
+	return 0;
 }
 
 static inline int cam_icp_get_axi_path_index(struct cam_cpas_axi_per_path_bw_vote *axi_path,
@@ -770,6 +882,9 @@ static int cam_icp_remove_ctx_bw(struct cam_icp_hw_mgr *hw_mgr,
 				ctx_data->ctx_id_string, dev_info->dev_name, i, rc);
 		}
 	}
+
+	if (hw_mgr->enable_nrt_qos)
+		cam_icp_update_qos(hw_mgr, ctx_data);
 
 	ctx_data->clk_info.bw_included = false;
 
@@ -1166,6 +1281,7 @@ static bool cam_icp_update_clk_busy(struct cam_icp_hw_mgr *hw_mgr,
 		}
 	}
 	ctx_data->clk_info.curr_fc = request_clk_info->frame_cycles;
+	ctx_data->clk_info.budget_ns = request_clk_info->budget_ns;
 
 	return rc;
 }
@@ -1228,6 +1344,7 @@ static bool cam_icp_update_clk_free(struct cam_icp_hw_mgr *hw_mgr,
 	bool over_clocked = false;
 
 	ctx_data->clk_info.curr_fc = clk_info->frame_cycles;
+	ctx_data->clk_info.budget_ns = clk_info->budget_ns;
 	ctx_data->clk_info.base_clk = base_clk;
 	cam_icp_calc_total_clk(hw_mgr, hw_mgr_clk_info, ctx_data->device_info->hw_dev_type);
 
@@ -1508,6 +1625,9 @@ static bool cam_icp_check_clk_update(struct cam_icp_hw_mgr *hw_mgr,
 	if (hw_mgr->icp_debug_clk)
 		return cam_icp_debug_clk_update(hw_mgr, dev_clk_info);
 
+	/* Record base clk for exact userspace required clk level (not affected by DCVS) */
+	dev_clk_info->prev_base_clk = dev_clk_info->base_clk;
+
 	/* Check is there any pending frames in this context */
 	frame_info = &ctx_data->hfi_frame_process;
 	req_id = frame_info->request_id[idx];
@@ -1536,7 +1656,7 @@ static bool cam_icp_check_clk_update(struct cam_icp_hw_mgr *hw_mgr,
 		rc = cam_icp_update_clk_free(hw_mgr, ctx_data,
 			dev_clk_info, request_clk_info, base_clk);
 
-	CAM_DBG(CAM_PERF|CAM_ICP, "%s: bc = %d cc = %d busy = %d overclk = %d uc = %d",
+	CAM_DBG(CAM_PERF|CAM_ICP, "%s: bc = %u cc = %u busy = %d overclk = %d uc = %d",
 		ctx_data->ctx_id_string, dev_clk_info->base_clk, dev_clk_info->curr_clk,
 		busy, dev_clk_info->over_clked, rc);
 
@@ -1826,17 +1946,96 @@ static int cam_icp_cpas_deactivate_llcc(
 	return rc1;
 }
 
+static bool cam_icp_check_fc_update(struct cam_icp_hw_mgr *hw_mgr,
+	struct cam_icp_hw_ctx_data *ctx_data, int idx)
+{
+	struct cam_icp_clk_bw_request *clk_info = &ctx_data->hfi_frame_process.clk_info[idx];
+
+	if ((ctx_data->icp_dev_acquire_info->dev_type != CAM_ICP_RES_TYPE_BPS) &&
+		(clk_info->frame_cycles != ctx_data->clk_info.curr_fc)) {
+		CAM_DBG(CAM_ICP, "%s: frame cycle update from %u to %u",
+			ctx_data->ctx_id_string, ctx_data->clk_info.curr_fc,
+			clk_info->frame_cycles);
+		return true;
+	}
+
+	return false;
+}
+
+static bool cam_icp_check_base_clk_update(struct cam_icp_hw_mgr *hw_mgr,
+	struct cam_icp_hw_ctx_data *ctx_data)
+{
+	int prev_base_clk_idx, curr_base_clk_idx;
+	struct cam_icp_hw_device_info *dev_info = ctx_data->device_info;
+
+	prev_base_clk_idx = cam_icp_get_actual_clk_rate_idx(ctx_data,
+		dev_info->clk_info.prev_base_clk);
+
+	curr_base_clk_idx = cam_icp_get_actual_clk_rate_idx(ctx_data,
+		dev_info->clk_info.base_clk);
+
+	if (prev_base_clk_idx != curr_base_clk_idx) {
+		CAM_DBG(CAM_ICP,
+			"%s: Device base clk level updated from (level: %u, rate: %u) to (level: %u, rate: %u), need QoS update",
+			ctx_data->ctx_id_string,
+			prev_base_clk_idx, dev_info->clk_info.prev_base_clk,
+			curr_base_clk_idx, dev_info->clk_info.base_clk);
+		return true;
+	}
+
+	return false;
+}
+
 static int cam_icp_mgr_dev_clk_update(struct cam_icp_hw_mgr *hw_mgr,
 	struct cam_icp_hw_ctx_data *ctx_data, int idx)
 {
 	int rc = 0;
+	bool fc_update, base_clk_update, clk_update, bw_update;
 
-	if (cam_icp_check_clk_update(hw_mgr, ctx_data, idx))
+	/* Check fc update, this needs to be done before frame cycle update in clk update */
+	if (hw_mgr->enable_nrt_qos)
+		fc_update = cam_icp_check_fc_update(hw_mgr, ctx_data, idx);
+
+	clk_update = cam_icp_check_clk_update(hw_mgr, ctx_data, idx);
+	if (clk_update) {
 		rc = cam_icp_update_clk_rate(hw_mgr, ctx_data);
+		if (rc) {
+			CAM_ERR(CAM_ICP, "%s: CLK update failed, rc: %d",
+				ctx_data->ctx_id_string, rc);
+			goto end;
+		}
+	}
 
-	if (cam_icp_check_bw_update(hw_mgr, ctx_data, idx))
-		rc |= cam_icp_update_cpas_vote(hw_mgr, ctx_data);
+	bw_update = cam_icp_check_bw_update(hw_mgr, ctx_data, idx);
+	if (bw_update) {
+		rc = cam_icp_update_cpas_vote(hw_mgr, ctx_data);
+		if (rc) {
+			CAM_ERR(CAM_ICP, "%s: BW pdate failed, rc: %d",
+				ctx_data->ctx_id_string, rc);
+			goto end;
+		}
+	}
 
+	if (hw_mgr->enable_nrt_qos) {
+		/* Check base clk update to exclude DCVS factor */
+		base_clk_update = cam_icp_check_base_clk_update(hw_mgr, ctx_data);
+		if (fc_update || base_clk_update) {
+			CAM_DBG(CAM_ICP,
+				"%s: QoS needs to be updated, fc_update: %s, base_clk_update: %s, req_id: %llu",
+				ctx_data->ctx_id_string,
+				CAM_BOOL_TO_YESNO(fc_update),
+				CAM_BOOL_TO_YESNO(base_clk_update),
+				ctx_data->hfi_frame_process.request_id[idx]);
+			rc = cam_icp_update_qos(hw_mgr, ctx_data);
+			if (rc) {
+				CAM_ERR(CAM_ICP, "%s: QoS pdate failed, rc: %d",
+					ctx_data->ctx_id_string, rc);
+				goto end;
+			}
+		}
+	}
+
+end:
 	return rc;
 }
 
@@ -2367,6 +2566,9 @@ static int cam_icp_hw_mgr_create_debugfs_entry(struct cam_icp_hw_mgr *hw_mgr)
 	debugfs_create_bool("enable_kernel_panic", 0644,
 		hw_mgr->dentry, &hw_mgr->enable_panic);
 
+	debugfs_create_bool("enable_clock_dump", 0644,
+		hw_mgr->dentry, &hw_mgr->enable_clock_dump);
+
 	debugfs_create_bool("print_llcc_state", 0644,
 		hw_mgr->dentry, &hw_mgr->debug_llcc);
 end:
@@ -2664,6 +2866,46 @@ static int cam_icp_llcc_print_scid_state(
 	return rc;
 }
 
+static int cam_icp_mgr_dump_clk(struct cam_icp_hw_mgr *hw_mgr,
+	struct cam_icp_hw_ctx_data *ctx_data)
+{
+	uint32_t i;
+	int rc = 0;
+	struct cam_hw_intf *dev_intf = NULL;
+	struct cam_hw_intf *icp_dev_intf = NULL;
+
+	CAM_INFO(CAM_ICP, "[%s] Dumping clocks for ctx: [%s]", hw_mgr->hw_mgr_name,
+		ctx_data->ctx_id_string);
+	for (i = 0; i < ctx_data->device_info->hw_dev_cnt; i++) {
+		dev_intf = ctx_data->device_info->dev_intf[i];
+		if (!dev_intf) {
+			CAM_ERR(CAM_ICP, "Device intf for %s[%u] is NULL",
+				ctx_data->device_info->dev_name, i);
+			return -EINVAL;
+		}
+
+		rc = dev_intf->hw_ops.process_cmd(dev_intf->hw_priv, CAM_ICP_DEV_CMD_DUMP_CLK,
+			NULL, 0);
+		if (rc) {
+			CAM_ERR(CAM_ICP, "clk dump failed for %s[%u]",
+				ctx_data->device_info->dev_name, i);
+			goto end;
+		}
+	}
+
+	icp_dev_intf = hw_mgr->icp_dev_intf;
+	if (!icp_dev_intf) {
+		CAM_ERR(CAM_ICP, "icp Device intf is NULL");
+		return -EINVAL;
+	}
+
+	rc = icp_dev_intf->hw_ops.process_cmd(icp_dev_intf->hw_priv, CAM_ICP_CMD_DUMP_CLK, NULL, 0);
+	if (rc)
+		CAM_ERR(CAM_ICP, "clk dump failed for [%s]", hw_mgr->hw_mgr_name);
+end:
+	return rc;
+}
+
 static int cam_icp_mgr_handle_frame_process(
 	struct cam_icp_hw_mgr *hw_mgr,
 	uint32_t *msg_ptr, int flag)
@@ -2747,6 +2989,8 @@ static int cam_icp_mgr_handle_frame_process(
 				cam_icp_error_handle_id_to_type(ioconfig_ack->err_type),
 				request_id);
 			event_id = CAM_CTX_EVT_ID_ERROR;
+			if (hw_mgr->enable_clock_dump)
+				cam_icp_mgr_dump_clk(hw_mgr, ctx_data);
 		}
 		buf_data.evt_param = cam_icp_handle_err_type_to_evt_param(ioconfig_ack->err_type);
 	} else {
@@ -3667,7 +3911,8 @@ static int32_t cam_icp_mgr_process_cb(void *priv, void *data)
 	cam_icp_mgr_process_dbg_buf(hw_mgr);
 
 	if (task_data->recover) {
-		CAM_ERR_RATE_LIMIT(CAM_ICP, "issuing device recovery...");
+		CAM_ERR_RATE_LIMIT(CAM_ICP, "issuing device recovery for [%s]",
+			hw_mgr->hw_mgr_name);
 		rc = cam_icp_mgr_trigger_recovery(hw_mgr);
 	}
 
@@ -4450,6 +4695,9 @@ static int cam_icp_mgr_send_pc_prep(struct cam_icp_hw_mgr *hw_mgr)
 	if (!rem_jiffies) {
 		rc = -ETIMEDOUT;
 		cam_icp_dump_debug_info(hw_mgr, false);
+		if (hw_mgr->enable_clock_dump)
+			icp_dev_intf->hw_ops.process_cmd(icp_dev_intf->hw_priv,
+				CAM_ICP_CMD_DUMP_CLK, NULL, 0);
 		if (hw_mgr->enable_panic)
 			CAM_TRIGGER_PANIC("[%s] PC Prep Timeout......", hw_mgr->hw_mgr_name);
 	}
@@ -5102,6 +5350,8 @@ static int cam_icp_mgr_destroy_handle(
 			ctx_data->ctx_id_string);
 	if (!rem_jiffies) {
 		rc = -ETIMEDOUT;
+		if (hw_mgr->enable_clock_dump)
+			cam_icp_mgr_dump_clk(hw_mgr, ctx_data);
 		cam_icp_dump_debug_info(hw_mgr, ctx_data->abort_timed_out);
 		if (hw_mgr->enable_panic)
 			CAM_TRIGGER_PANIC("[%s] Destroy Timeout......",
@@ -5619,6 +5869,9 @@ static int cam_icp_mgr_send_fw_init(struct cam_icp_hw_mgr *hw_mgr)
 		hw_mgr->hw_mgr_name);
 	if (!rem_jiffies) {
 		rc = -ETIMEDOUT;
+		if (hw_mgr->enable_clock_dump)
+			icp_dev_intf->hw_ops.process_cmd(icp_dev_intf->hw_priv,
+				CAM_ICP_CMD_DUMP_CLK, NULL, 0);
 		cam_icp_dump_debug_info(hw_mgr, false);
 		if (hw_mgr->enable_panic)
 			CAM_TRIGGER_PANIC("[%s] FW INIT Timeout......", hw_mgr->hw_mgr_name);
@@ -5784,6 +6037,8 @@ static int cam_icp_mgr_icp_resume(
 	struct cam_hw_intf *icp_dev_intf = hw_mgr->icp_dev_intf;
 	bool send_freq_info;
 	struct cam_icp_mgr_hw_args *res_args = (struct cam_icp_mgr_hw_args *) resume_args;
+	int i;
+	struct cam_icp_hw_ctx_data *ctx_data;
 
 	CAM_DBG(CAM_ICP, "[%s] Enter", hw_mgr->hw_mgr_name);
 
@@ -5829,6 +6084,17 @@ static int cam_icp_mgr_icp_resume(
 		if (rc) {
 			CAM_ERR(CAM_ICP, "[%s] Failed to resume HFI rc: %d", hw_mgr->hw_mgr_name,
 				rc);
+			if (rc == -ETIMEDOUT) {
+				for (i = 0; i < CAM_ICP_CTX_MAX; i++) {
+					ctx_data = hw_mgr->ctx_data[i];
+					if (!ctx_data ||
+						(ctx_data->state != CAM_ICP_CTX_STATE_IN_USE))
+						continue;
+
+					if (hw_mgr->enable_clock_dump)
+						cam_icp_mgr_dump_clk(hw_mgr, ctx_data);
+				}
+			}
 			goto power_collapse;
 		}
 	}
@@ -5953,6 +6219,10 @@ static int cam_icp_mgr_hw_open(
 	atomic_set(&hw_mgr->load_in_process, 0);
 
 	CAM_INFO(CAM_ICP, "[%s] FW download done successfully", hw_mgr->hw_mgr_name);
+
+	hw_mgr->enable_nrt_qos = cam_cpas_is_nrt_qos_modulation_enabled();
+	CAM_DBG(CAM_ICP, "[%s] NRT QoS is enabled: %s",
+		hw_mgr->hw_mgr_name, CAM_BOOL_TO_YESNO(hw_mgr->enable_nrt_qos));
 
 	if (!open_args->skip_icp_init) {
 		rc = cam_icp_device_deint(hw_mgr);
@@ -6800,6 +7070,8 @@ static int cam_icp_process_stream_settings(
 		ctx_data->ctx_id_string);
 	if (!rem_jiffies) {
 		rc = -ETIMEDOUT;
+		if (hw_mgr->enable_clock_dump)
+			cam_icp_mgr_dump_clk(hw_mgr, ctx_data);
 		cam_icp_dump_debug_info(ctx_data->hw_mgr_priv, false);
 		if (hw_mgr->enable_panic)
 			CAM_TRIGGER_PANIC("[%s] Stream Process Timeout......", hw_mgr->hw_mgr_name);
@@ -7835,6 +8107,8 @@ static int cam_icp_mgr_enqueue_abort(
 		ctx_data->ctx_id_string);
 	if (!rem_jiffies) {
 		rc = -ETIMEDOUT;
+		if (hw_mgr->enable_clock_dump)
+			cam_icp_mgr_dump_clk(hw_mgr, ctx_data);
 		cam_icp_dump_debug_info(hw_mgr, false);
 		ctx_data->abort_timed_out = true;
 		if (hw_mgr->enable_panic)
@@ -9082,7 +9356,7 @@ static int cam_icp_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 	/* Set clk info and resume ICP on first available context */
 	rc = cam_icp_mgr_try_icp_resume(hw_mgr, &hw_args);
 	if (rc) {
-		CAM_ERR(CAM_ICP, "Trigger resume failed, rc: %d", rc);
+		CAM_ERR(CAM_ICP, "Trigger resume failed for [%s], rc: %d", hw_mgr->hw_mgr_name, rc);
 		goto icp_resume_failed;
 	}
 
@@ -9093,7 +9367,7 @@ static int cam_icp_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 		 * in terms of acquire API version and the port security configuration.
 		 */
 		CAM_DBG(CAM_ICP, "%s: number of existing secure contexts = %d",
-			hw_mgr->num_secure_contexts[hw_dev_type]);
+			ctx_data->ctx_id_string, hw_mgr->num_secure_contexts[hw_dev_type]);
 		if (hw_mgr->num_secure_contexts[hw_dev_type]) {
 			rc = cam_icp_validate_secure_port_config (hw_mgr, ctx_data);
 			if (rc)
@@ -9568,6 +9842,10 @@ static void cam_icp_mgr_free_hw_devs(struct cam_icp_hw_mgr *hw_mgr)
 {
 	int i;
 
+	/* Free ICP processor devices array */
+	CAM_MEM_FREE(hw_mgr->icp_proc_dev_intf);
+	hw_mgr->icp_proc_dev_intf = NULL;
+
 	for (i = 0; i < hw_mgr->num_dev_info; i++)
 		CAM_MEM_FREE(hw_mgr->dev_info[i].dev_intf);
 
@@ -9634,7 +9912,6 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 		CAM_ERR(CAM_ICP, "[%s] Invalid hw dev type: %u",
 			hw_mgr->hw_mgr_name, icp_hw_type);
 		rc = -EINVAL;
-		CAM_MEM_FREE(devices);
 		CAM_MEM_FREE(alloc_devices);
 		return rc;
 	}
@@ -9719,7 +9996,6 @@ static int cam_icp_mgr_alloc_devs(struct device_node *np, struct cam_icp_hw_mgr 
 	return 0;
 
 free_devs:
-	CAM_MEM_FREE(alloc_devices);
 	for (i = 0; i < CAM_ICP_HW_MAX; i++)
 		CAM_MEM_FREE(devices[i]);
 
@@ -9755,6 +10031,14 @@ static int cam_icp_mgr_set_up_dev_info(struct cam_icp_hw_mgr *hw_mgr,
 			hw_mgr->hw_mgr_name);
 		return -EINVAL;
 	}
+
+	/* Store ICP processor devices array for cleanup */
+	if (devices[CAM_ICP_HW_ICP_V1])
+		hw_mgr->icp_proc_dev_intf = devices[CAM_ICP_HW_ICP_V1];
+	else if (devices[CAM_ICP_HW_ICP_V2])
+		hw_mgr->icp_proc_dev_intf = devices[CAM_ICP_HW_ICP_V2];
+	else
+		hw_mgr->icp_proc_dev_intf = NULL;
 
 	for (i = CAM_ICP_DEV_START_IDX; i < CAM_ICP_HW_MAX; i++) {
 		if (hw_dev_cnt[i] > 0)
@@ -10006,7 +10290,7 @@ cmd_work_failed:
 	return rc;
 }
 
-void cam_icp_mgr_destroy_worker(struct cam_icp_hw_mgr *hw_mgr)
+static void cam_icp_mgr_destroy_worker(struct cam_icp_hw_mgr *hw_mgr)
 {
 	cam_worker_wrapper_deinit(hw_mgr->timer_worker_ctx);
 	CAM_MEM_FREE(hw_mgr->timer_work_data);

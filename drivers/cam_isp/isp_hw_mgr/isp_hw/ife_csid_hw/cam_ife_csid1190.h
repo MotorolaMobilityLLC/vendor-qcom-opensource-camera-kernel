@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_IFE_CSID_1190_H_
@@ -14,7 +14,7 @@
 #include "cam_irq_controller.h"
 #include "cam_isp_hw_mgr_intf.h"
 
-int cam_ife_csid_1190_override_cb(void *hw_info)
+static int cam_ife_csid_1190_override_cb(void *hw_info)
 {
 	struct cam_ife_csid_core_info *core_info = (struct cam_ife_csid_core_info *)hw_info;
 	struct cam_ife_csid_ver2_reg_info *csid_reg = NULL;

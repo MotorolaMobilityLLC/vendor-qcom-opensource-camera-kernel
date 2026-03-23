@@ -1004,6 +1004,8 @@ int cam_common_wr_bus_read_hw_query(void __iomem *base,
 	cam_common_read_lut_util(lut, base, buff, num_entries);
 
 	/* Read NUM_MSF */
+	lut_entry_offset = offsetof(struct cam_wr_bus_hw_query_info_v1, num_msf_ports) / 4;
+	cam_io_w(lut_entry_offset, base + lut->dmi_cfg);
 	buff = (uint32_t *)&query_ptr->num_msf_ports;
 	*buff = cam_io_r(base + lut->dmi_data);
 
@@ -1013,6 +1015,8 @@ int cam_common_wr_bus_read_hw_query(void __iomem *base,
 	cam_common_read_lut_util(lut, base, buff, num_entries);
 
 	/* Read ADDR width */
+	lut_entry_offset = offsetof(struct cam_wr_bus_hw_query_info_v1, msf_cfg_addr_width) / 4;
+	cam_io_w(lut_entry_offset, base + lut->dmi_cfg);
 	buff = (uint32_t *)&query_ptr->msf_cfg_addr_width;
 	*buff = cam_io_r(base + lut->dmi_data);
 
@@ -1030,11 +1034,45 @@ int cam_common_wr_bus_read_hw_query(void __iomem *base,
 
 	/* Read Valid Client information */
 	lut_entry_offset = offsetof(struct cam_wr_bus_hw_query_info_v1, client)/4;
-	num_entries = (fls(query_ptr->client_present_0) + fls(query_ptr->client_present_1)) *
-		(sizeof(struct cam_bus_wr_client) / 4);
+	num_entries = (fls(query_ptr->client_present_0) +
+		fls(query_ptr->client_present_1)) * (sizeof(struct cam_bus_wr_client) / 4);
 	buff = (uint32_t *)query_ptr->client;
 	cam_io_w(lut_entry_offset, base + lut->dmi_cfg);
 	cam_common_read_lut_util(lut, base, buff, num_entries);
 
+	return 0;
+}
+
+int cam_common_dump_reg_pairs_to_buf(
+	const uint32_t *reg_pair, size_t num_dwords,
+	uint32_t **buf, size_t *buf_size)
+{
+	size_t bytes_required;
+
+	if (!reg_pair || !buf || !*buf || !buf_size) {
+		CAM_ERR(CAM_UTIL, "Invalid params");
+		return -EINVAL;
+	}
+
+	/* reg pairs must be offset,value pairs even number of entries */
+	if (unlikely((num_dwords == 0) || (num_dwords & 0x1))) {
+		CAM_ERR(CAM_UTIL, "num_dwords: %zu not even", num_dwords);
+		return -EINVAL;
+	}
+
+	bytes_required = num_dwords * sizeof(*reg_pair);
+	if (*buf_size < bytes_required) {
+		CAM_ERR(CAM_UTIL,
+			"Insufficient size required: %zu available: %zu",
+			bytes_required, *buf_size);
+		return -ENOSPC;
+	}
+
+	/* Copy as-is offset,value,offset,value... */
+	memcpy(*buf, reg_pair, bytes_required);
+
+	/* Advance output pointer and remaining space */
+	*buf += num_dwords;
+	*buf_size -= bytes_required;
 	return 0;
 }

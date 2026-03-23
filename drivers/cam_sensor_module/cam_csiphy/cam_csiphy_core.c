@@ -43,15 +43,15 @@
 #define SETTLE_CNT_ADJUSTMENT_OFFSET 10
 
 struct g_csiphy_data {
-	void __iomem *base_address;
-	uint8_t is_3phase;
-	uint32_t cpas_handle;
-	bool is_configured_for_main;
-	uint64_t data_rate_aux_mask;
-	uint32_t computed_cdr_value;
-	uint32_t aon_cam_id;
+	void __iomem                     *base_address;
+	uint64_t                          data_rate_aux_mask;
 	struct cam_csiphy_aon_sel_params_t *aon_sel_param;
 	struct csiphy_qmargin_sweep_data *qmargin_data;
+	uint32_t                          cpas_handle;
+	uint32_t                          computed_cdr_value;
+	uint32_t                          aon_cam_id;
+	uint8_t                           is_3phase;
+	bool                              is_configured_for_main;
 };
 
 struct csiphy_lane_settings_param {
@@ -338,7 +338,7 @@ void cam_csiphy_update_qmargin_csid_vals(void *data, int phy_idx)
 	qmargin_csid_output->epd_enabled = qmargin_csid_update->epd_enabled;
 }
 
-int32_t cam_csiphy_get_instance_offset(struct csiphy_device *csiphy_dev, int32_t dev_handle)
+static int32_t cam_csiphy_get_instance_offset(struct csiphy_device *csiphy_dev, int32_t dev_handle)
 {
 	int32_t i = 0;
 
@@ -585,7 +585,7 @@ int cam_csiphy_release_from_reset_state(struct csiphy_device *csiphy_dev,
 					csiphy_reset_release_reg->delay + 5);
 			}
 
-			break;
+			config_found = false;
 		}
 
 	}
@@ -639,7 +639,7 @@ static int __csiphy_prgm_common_data(uint32_t phy_idx, struct csiphy_reg_t *csip
 	return 0;
 }
 
-void cam_csiphy_query_cap(struct csiphy_device *csiphy_dev,
+static void cam_csiphy_query_cap(struct csiphy_device *csiphy_dev,
 	struct cam_csiphy_query_cap *csiphy_cap)
 {
 	struct cam_hw_soc_info *soc_info = &csiphy_dev->soc_info;
@@ -1379,7 +1379,7 @@ static int32_t __cam_csiphy_generic_blob_handler(void *user_data,
 	return rc;
 }
 
-int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
+static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 	struct cam_config_dev_cmd *cfg_dev)
 {
 	int                      rc = 0, i;
@@ -1499,7 +1499,7 @@ void cam_csiphy_cphy_irq_config(struct csiphy_device *csiphy_dev)
 	}
 }
 
-void cam_csiphy_cphy_irq_disable(struct csiphy_device *csiphy_dev)
+static void cam_csiphy_cphy_irq_disable(struct csiphy_device *csiphy_dev)
 {
 	int32_t i;
 	void __iomem *csiphybase =
@@ -2045,7 +2045,7 @@ static int cam_csiphy_update_lane_selection(struct csiphy_device *csiphy, int in
 	return 0;
 }
 
-int32_t cam_csiphy_config_dev(struct csiphy_device *csiphy_dev,
+static int32_t cam_csiphy_config_dev(struct csiphy_device *csiphy_dev,
 	int32_t index, uint8_t datarate_variant_idx)
 {
 	int32_t       rc = 0;
@@ -2993,7 +2993,7 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			__cam_csiphy_get_preamble_status(csiphy_dev, offset);
 
 		cam_csiphy_update_lane_selection(csiphy_dev, offset, false);
-
+		cam_csiphy_cphy_irq_disable(csiphy_dev);
 		rc = cam_csiphy_disable_hw(csiphy_dev, offset);
 		if (rc < 0)
 			CAM_ERR(CAM_CSIPHY, "Failed in csiphy release");

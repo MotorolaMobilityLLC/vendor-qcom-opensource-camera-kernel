@@ -224,6 +224,21 @@ struct cam_cpas_domain_id_support_clks {
 };
 
 /**
+ * struct cam_cpas_tracenoc_support_clks : Stores all information
+ *                                          related to clocks
+ *                                          needed to turn on SWIs
+ *                                          for domain id programming
+ * @clk_names:   Clock names as declared in DT
+ * @clk_idx:     Corresponding clk index as declared in DT
+ * @number_clks: Number of clocks declared to turn all CSIDs
+ */
+struct cam_cpas_tracenoc_support_clks {
+	const char *clk_names[CAM_SOC_MAX_OPT_CLK];
+	int32_t clk_idx[CAM_SOC_MAX_OPT_CLK];
+	int number_clks;
+};
+
+/**
  * struct cam_cpas_soc_irq_data: irq data to be passed in irq handler from ISR
  *
  * @cpas_hw: cpas hw info
@@ -258,8 +273,6 @@ struct cam_cpas_sysfs_info {
  * @arch_compat: ARCH compatible string
  * @client_id_based: Whether clients are id based
  * @bus_icc_based: Interconnect based bus interaction
- * @use_cam_icc_path_str: Indicates if AXI path from interconnect is taken based on
- *                       cam specified property
  * @num_clients: Number of clients supported
  * @client_name: Client names
  * @tree_node: Array of pointers to all tree nodes required to calculate
@@ -284,6 +297,7 @@ struct cam_cpas_sysfs_info {
  * @llcc_info: Cache info
  * @enable_secure_qos_update: whether to program QoS securely on current chipset
  * @enable_smart_qos: Whether to enable Smart QoS mechanism on current chipset
+ * @enable_nrt_qos: Whether to enable nrt qos modulation on current chipset
  * @enable_cam_ddr_drv: Whether to enable Camera DDR DRV on current chipset
  * @enable_cam_clk_drv: Whether to enable Camera Clk DRV on current chipset
  * @smart_qos_info: Pointer to smart qos info
@@ -293,12 +307,13 @@ struct cam_cpas_sysfs_info {
  * @irq_data: array of data for each irq line to be passed in irq handler
  * @camnoc_qos_node: Parent node holding the list of NIU nodes per RT and NRT
  * @niu_node: DT node pointer
+ * @tracenoc_clks: All clock related information for tracenoc qchannel handshake
+ * @ahb_bus_vote_enabled: AHB vote enabled
  */
 struct cam_cpas_private_soc {
 	const char *arch_compat;
 	bool client_id_based;
 	bool bus_icc_based;
-	bool use_cam_icc_path_str;
 	uint32_t num_clients;
 	const char *client_name[CAM_CPAS_MAX_CLIENTS];
 	struct cam_cpas_tree_node *tree_node[CAM_CPAS_MAX_TREE_NODES];
@@ -320,6 +335,7 @@ struct cam_cpas_private_soc {
 	uint32_t part_info;
 	struct cam_sys_cache_info *llcc_info;
 	bool enable_smart_qos;
+	bool enable_nrt_qos;
 	bool enable_cam_ddr_drv;
 	bool enable_cam_clk_drv;
 	bool enable_secure_qos_update;
@@ -330,6 +346,8 @@ struct cam_cpas_private_soc {
 	struct cam_cpas_soc_irq_data *irq_data;
 	struct device_node *camnoc_qos_node[CAM_CAMNOC_HW_TYPE_MAX];
 	struct device_node *niu_node[CAM_CPAS_NIU_INDEX_MAX];
+	struct cam_cpas_tracenoc_support_clks *tracenoc_clks;
+	bool ahb_bus_vote_enabled;
 };
 
 void cam_cpas_dump_tree_vote_info(struct cam_hw_info *cpas_hw,
@@ -361,4 +379,6 @@ int cam_cpas_soc_disable_irq(struct cam_hw_soc_info *soc_info);
 int cam_cpas_vmrm_callback_handler(void *cb_data, void *msg, uint32_t size);
 int cam_cpastop_populate_smart_qos(struct cam_cpas_private_soc *soc_private,
 	struct device_node *of_node);
+int cam_cpas_get_tracenoc_support_clks(struct cam_hw_info *cpas_hw);
+int cam_cpas_put_tracenoc_support_clks(struct cam_hw_soc_info *soc_info);
 #endif /* _CAM_CPAS_SOC_H_ */

@@ -462,6 +462,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite108x_bus_hw_info = {
 		(BIT(0) | BIT(1) | BIT(2)), BIT(16), BIT(17), BIT(18), BIT(19),
 	},
 	.top_irq_shift   = 0,
+	.pack_align_shift = 5,
 	.max_out_res = CAM_ISP_IFE_OUT_RES_BASE + 34,
 };
 

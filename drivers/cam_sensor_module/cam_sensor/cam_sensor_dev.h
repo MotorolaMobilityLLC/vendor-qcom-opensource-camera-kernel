@@ -69,6 +69,7 @@ struct sensor_intf_params {
  * @caps             : Specifies capability sensor is configured
  *                     for, (eg, XCFA, HFR), num_exposures and
  *                     PDAF type
+ * is_mode_switch    : Flag to indicate if this req is mode switch req
  */
 struct cam_sensor_dev_res_info {
 	uint16_t   res_index;
@@ -78,6 +79,7 @@ struct cam_sensor_dev_res_info {
 	uint32_t   height;
 	int64_t    request_id;
 	char       caps[64];
+	bool       is_mode_switch;
 };
 
 /**
@@ -174,5 +176,7 @@ int cam_sensor_driver_init(void);
  * @brief : API to remove SENSOR Hw from platform framework.
  */
 void cam_sensor_driver_exit(void);
+
+struct completion *cam_sensor_get_i3c_completion(uint32_t index);
 
 #endif /* _CAM_SENSOR_DEV_H_ */

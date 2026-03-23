@@ -288,10 +288,15 @@ static struct cam_vfe_top_ver4_diag_reg_fields vfe_lite_common_reg_v1_diag_frame
 	},
 };
 
+/*
+ * DMI data register, Absolute Offsets required to Program and Read dmi data registers.
+ * Once the HM REG BASE and Bus REG BASE read successfully via Register Query, moved to
+ * relative offsets relative to core start address.
+ */
 struct cam_vfe_top_ver4_query_dmi_reg_info vfe_lite_common_reg_v1_top_query_reg = {
-	.dmi_cfg                     = 0x24,
-	.dmi_lut_cfg                 = 0x28,
-	.dmi_data                    = 0x2C,
+	.dmi_cfg                     = 0x9024,
+	.dmi_lut_cfg                 = 0x9028,
+	.dmi_data                    = 0x902C,
 	.num_entries_per_hm          = 3,
 	.hm_start_id                 = 10,
 	.num_entries_per_clc         = 15,
@@ -331,9 +336,8 @@ static struct cam_vfe_top_ver4_hw_info vfe_lite_common_reg_v1_top_hw_info = {
 	.diag_sensor_info = vfe_lite_common_reg_v1_diag_sensor_field,
 	.diag_frame_info  = vfe_lite_common_reg_v1_diag_frame_field,
 	.query_reg                       = &vfe_lite_common_reg_v1_top_query_reg,
-	.top_hm_base                      = 0x9000,
-	.bus_wr_base                      = 0x9800,
-
+	.top_hm_base                     = 0x9000,
+	.bus_wr_base                     = 0x9800,
 };
 
 /*
@@ -495,6 +499,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 		(BIT(0) | BIT(1) | BIT(2)), BIT(16), BIT(17), BIT(18), BIT(19),
 	},
 	.top_irq_shift   = 0,
+	.pack_align_shift = 5,
 	.max_out_res = CAM_ISP_IFE_OUT_RES_BASE + 34,
 };
 

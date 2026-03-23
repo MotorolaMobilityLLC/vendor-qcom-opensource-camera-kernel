@@ -686,6 +686,15 @@ static struct cam_camnoc_info cpas_camnoc_info_pdx = {
 	},
 };
 
+static struct cam_camnoc_info cpas_camnoc_info_tracenoc = {
+	.camnoc_type = CAM_CAMNOC_HW_TRACENOC,
+	.reg_base = CAM_CPAS_REG_CAMNOC_TRACENOC,
+	.test_irq_info = {
+		.sbm_enable_mask = 0x1,
+		.sbm_clear_mask = 0x1,
+	},
+};
+
 static struct cam_cpas_llcc_reg_info cam_llcc_reg_info = {
 	.base_offset = 0x1000, /* MACHX_AND_BCAST_LLCC_TRP_SCID_n_ATTRIBUTE_CFG1 */
 	.config_offset = 0x10,
@@ -710,6 +719,12 @@ static struct cam_cpas_camnoc_qchannel cpas_qchannel_info_pdx = {
 	.qchannel_status = 0x12C,
 };
 
+static struct cam_cpas_camnoc_qchannel cpas_qchannel_info_tracenoc = {
+	.camnoc_info = &cpas_camnoc_info_tracenoc,
+	.qchannel_ctrl   = 0x108,
+	.qchannel_status = 0x104,
+};
+
 /*
  * struct cam_cpas_secure_info: CPAS secure information are used only for
  * debug purpose, Register access is restricted in normal builds.
@@ -727,8 +742,9 @@ static struct cam_cpas_info cam_cpas_info = {
 	},
 	.qchannel_info = {&cpas_qchannel_info_rt,
 		&cpas_qchannel_info_nrt,
-		&cpas_qchannel_info_pdx},
-	.num_qchannel = 3,
+		&cpas_qchannel_info_pdx,
+		&cpas_qchannel_info_tracenoc},
+	.num_qchannel = 4,
 	.hw_caps_secure_info = &cpas_secure_info,
 	.cpastop_query    = {
 		.query_version       = CAM_CPAS_REG_V1_TOP_QUERY_VERSION,
@@ -745,6 +761,7 @@ static struct cam_cpas_hw_info cam_cpas_common_hw_info = {
 	.camnoc_info[CAM_CAMNOC_HW_RT]  = &cpas_camnoc_info_rt,
 	.camnoc_info[CAM_CAMNOC_HW_NRT] = &cpas_camnoc_info_nrt,
 	.camnoc_info[CAM_CAMNOC_HW_PDX] = &cpas_camnoc_info_pdx,
+	.camnoc_info[CAM_CAMNOC_HW_TRACENOC] = &cpas_camnoc_info_tracenoc,
 	.cpas_info                      = &cam_cpas_info,
 	.cesta_info                     = &cam_cesta_info,
 	.llcc_reg_info                  = &cam_llcc_reg_info,

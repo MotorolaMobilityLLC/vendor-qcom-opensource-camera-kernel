@@ -740,6 +740,8 @@ struct cam_common_wr_plane_io_cfg {
  * @cpu_addr:              Base CPU address to start writing the cmds
  * @remaining_size:        Remaining size of the cmd buffer
  * @cdm_ops:               CDM operations
+ * @dump_addr:             Pointer to the dump buffer cpu address
+ * @remaining_dump_size:   Remaining dump buf size
  * @size:                  Size of BL                               --Output
  */
 struct cam_common_wr_bus_bl_update {
@@ -754,6 +756,8 @@ struct cam_common_wr_bus_bl_update {
 	uint32_t                             *cpu_addr;
 	uint32_t                              remaining_size;
 	struct cam_cdm_utils_ops             *cdm_ops;
+	uint32_t                            **dump_addr;
+	size_t                               *remaining_dump_size;
 	uint32_t                              size;
 };
 
@@ -812,12 +816,16 @@ struct cam_common_wr_bus_debug_reg_val {
  * @cpu_addr:              Base CPU address to start writing the cmds
  * @remaining_size:        Remaining size of the cmd buffer
  * @cdm_ops:               CDM operations
+ * @dump_addr:             Pointer to the dump buffer cpu address
+ * @remaining_dump_size:   Remaining dump buf size
  * @size:                  Size of BL                               --Output
  */
 struct cam_common_wr_bus_dis_cmd {
 	uint32_t                             *cpu_addr;
 	uint32_t                              remaining_size;
 	struct cam_cdm_utils_ops             *cdm_ops;
+	uint32_t                            **dump_addr;
+	size_t                               *remaining_dump_size;
 	uint32_t                              size;
 };
 

@@ -11,6 +11,7 @@
 #include <linux/platform_device.h>
 
 #include <media/cam_cpas.h>
+#include "camera_top_query_header.h"
 #include "cam_soc_util.h"
 #include "cam_req_mgr_interface.h"
 
@@ -986,6 +987,15 @@ bool cam_cpas_is_feature_supported(uint32_t flag, uint32_t hw_map,
 	uint32_t *fuse_val);
 
 /**
+ * cam_cpas_is_nrt_qos_modulation_enabled()
+ *
+ * @brief: API to check whether nrt qos modulation is enabled or not
+ *
+ * @return True if feature is enabled
+ */
+bool cam_cpas_is_nrt_qos_modulation_enabled(void);
+
+/**
  * cam_cpas_axi_util_path_type_to_string()
  *
  * @brief: API to get string for given path type
@@ -1316,5 +1326,17 @@ int cam_cpas_query_all_port_info(uint32_t core_type, uint32_t niu_type,
  * @return 0 on success
  */
 int cam_cpas_get_icp_caps_map(struct cam_cpas_caps_map *caps_map);
+
+/**
+ * cam_cpas_query_core_info()
+ *
+ * @brief: API to fetch camera top query information for a given core ID
+ *
+ * @core_id     : Core ID as per enum CAMERA_TOP_CORE_ID
+ * @core_info   : Pointer to struct to be populated from CAMERA_TOP_QUERY
+ *
+ * @return 0 on success, negative errno on failure
+ */
+int cam_cpas_query_core_info(uint32_t core_id, struct CAMERA_TOP_CORE *core_info);
 
 #endif /* _CAM_CPAS_API_H_ */

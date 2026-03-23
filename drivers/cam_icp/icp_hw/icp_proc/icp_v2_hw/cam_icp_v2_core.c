@@ -1119,7 +1119,7 @@ static int cam_icp_v2_pc_prep(struct cam_icp_v2_core_info *core_info)
 	return 0;
 }
 
-int cam_icp_v2_set_hfi_handle(struct cam_icp_v2_core_info *core_info,
+static int cam_icp_v2_set_hfi_handle(struct cam_icp_v2_core_info *core_info,
 	void *args, uint32_t arg_size)
 {
 	if (!core_info || !args) {
@@ -1215,6 +1215,9 @@ int cam_icp_v2_process_cmd(void *priv, uint32_t cmd_type,
 		break;
 	case CAM_ICP_CMD_PREP_SHUTDOWN:
 		rc = cam_icp_v2_prepare_shutdown(icp_v2_info);
+		break;
+	case CAM_ICP_CMD_DUMP_CLK:
+		rc = cam_soc_util_dump_clk(&icp_v2_info->soc_info);
 		break;
 	default:
 		CAM_ERR(CAM_ICP, "invalid command type=%u", cmd_type);

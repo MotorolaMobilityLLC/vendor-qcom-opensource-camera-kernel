@@ -5411,7 +5411,7 @@ found:
 	return 0;
 }
 
-int cam_vfe_bus_ver3_get_out_res_mid_info(struct cam_vfe_bus_ver3_priv *bus_priv,
+static int cam_vfe_bus_ver3_get_out_res_mid_info(struct cam_vfe_bus_ver3_priv *bus_priv,
 	struct cam_isp_hw_get_res_for_mid       *get_res)
 {
 	struct cam_vfe_bus_ver3_vfe_out_data   *out_data = NULL;
@@ -6129,6 +6129,7 @@ int cam_vfe_bus_ver3_query_msf_info(struct cam_hw_soc_info *soc_info,
 		goto free_mem;
 	}
 
+	hw_info->msf_info_array = msf_info_array;
 	return 0;
 
 free_mem:
@@ -6137,24 +6138,24 @@ free_mem:
 }
 
 int cam_vfe_bus_ver3_read_hw_query(struct cam_hw_soc_info *soc_info,
-	void *bus_hw_info)
+	void *hw_info)
 {
 	struct cam_vfe_bus_ver3_query_dmi_reg_info *query_reg;
-	struct cam_vfe_bus_ver3_hw_info            *hw_info = bus_hw_info;
 	void __iomem                               *base =  NULL;
-	struct cam_vfe_hw_info                     *vfe_hw_info = NULL;
+	struct cam_vfe_hw_info                     *vfe_hw_info = hw_info;
+	struct cam_vfe_bus_ver3_hw_info            *bus_hw_info = vfe_hw_info->bus_hw_info;
 	struct cam_common_lut_info                  lut = {0};
-	struct cam_vfe_top_ver4_hw_info            *top_hw_info;
-	struct cam_wr_bus_hw_query_info_v1            *query_ptr;
+	struct cam_vfe_top_ver4_hw_info            *top_hw_info = vfe_hw_info->top_hw_info;
+	struct cam_wr_bus_hw_query_info_v1         *query_ptr;
 	int                                         rc = 0;
 
-	hw_info = (struct cam_vfe_bus_ver3_hw_info  *)bus_hw_info;
-	vfe_hw_info = (struct cam_vfe_hw_info *)
-			container_of(bus_hw_info, struct cam_vfe_hw_info, bus_hw_info);
-	top_hw_info = (struct cam_vfe_top_ver4_hw_info *)(vfe_hw_info->top_hw_info);
-	hw_info->bus_wr_base = top_hw_info->bus_wr_base;
-	base = soc_info->reg_map[VFE_CORE_BASE_IDX].mem_base;
+	if (!top_hw_info) {
+		CAM_ERR(CAM_ISP, "ERROR: top hardware info is NULL!");
+		return -EINVAL;
+	}
 
+	bus_hw_info->bus_wr_base = top_hw_info->bus_wr_base;
+	base = soc_info->reg_map[VFE_CORE_BASE_IDX].mem_base;
 	query_ptr = CAM_MEM_ZALLOC(sizeof(struct cam_wr_bus_hw_query_info_v1), GFP_KERNEL);
 
 	if (!query_ptr) {
@@ -6162,18 +6163,18 @@ int cam_vfe_bus_ver3_read_hw_query(struct cam_hw_soc_info *soc_info,
 		return -ENOMEM;
 	}
 
-	query_reg = hw_info->query_reg;
+	query_reg = bus_hw_info->query_reg;
 	lut.type = query_reg->query_sel_val;
 	lut.dmi_cfg = query_reg->dmi_cfg;
 	lut.dmi_data = query_reg->dmi_data;
 	lut.dmi_lut_cfg = query_reg->dmi_lut_cfg;
-	rc = cam_common_wr_bus_read_hw_query(base + hw_info->bus_wr_base, &lut, query_ptr);
+	rc = cam_common_wr_bus_read_hw_query(base + bus_hw_info->bus_wr_base, &lut, query_ptr);
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Read LUT failed");
 		goto free_mem;
 	}
 
-	hw_info->query_info = query_ptr;
+	bus_hw_info->query_info = query_ptr;
 	return 0;
 
 free_mem:

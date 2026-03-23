@@ -391,7 +391,7 @@ int cam_ipe_process_cmd(void *device_priv, uint32_t cmd_type,
 		uint32_t clk_rate = clk_upd_cmd->curr_clk_rate;
 		int32_t clk_level  = 0, err = 0;
 
-		CAM_DBG(CAM_PERF|CAM_ICP, "ipe_src_clk rate = %d", (int)clk_rate);
+		CAM_DBG(CAM_PERF|CAM_ICP, "ipe_src_clk rate = %u", clk_rate);
 		if (!core_info->clk_enable) {
 			if (clk_upd_cmd->dev_pc_enable) {
 				cam_ipe_handle_pc(ipe_dev);
@@ -407,19 +407,18 @@ int cam_ipe_process_cmd(void *device_priv, uint32_t cmd_type,
 			if (clk_upd_cmd->dev_pc_enable) {
 				rc = cam_ipe_handle_resume(ipe_dev);
 				if (rc)
-					CAM_ERR(CAM_ICP, "bps resume failed");
+					CAM_ERR(CAM_ICP, "ipe resume failed");
 			}
 		}
-		CAM_DBG(CAM_PERF|CAM_ICP, "clock rate %d", clk_rate);
+		CAM_DBG(CAM_PERF|CAM_ICP, "clock rate %u", clk_rate);
 
 		rc = cam_ipe_update_clk_rate(soc_info, &clk_rate);
 		if (rc)
-			CAM_ERR(CAM_PERF, "Failed to update clk %d", clk_rate);
+			CAM_ERR(CAM_PERF, "Failed to update clk %u", clk_rate);
 
 		err = cam_soc_util_get_clk_level(soc_info,
 			clk_rate, soc_info->src_clk_idx,
 			&clk_level);
-
 		if (!err) {
 			clk_upd_cmd->clk_level = clk_level;
 			ahb_vote.type = CAM_VOTE_ABSOLUTE;
@@ -446,6 +445,9 @@ int cam_ipe_process_cmd(void *device_priv, uint32_t cmd_type,
 		if (core_info->clk_enable == true)
 			cam_ipe_toggle_clk(soc_info, false);
 		core_info->clk_enable = false;
+		break;
+	case CAM_ICP_DEV_CMD_DUMP_CLK:
+		rc = cam_soc_util_dump_clk(soc_info);
 		break;
 	default:
 		CAM_ERR(CAM_ICP, "Invalid Cmd Type:%u", cmd_type);

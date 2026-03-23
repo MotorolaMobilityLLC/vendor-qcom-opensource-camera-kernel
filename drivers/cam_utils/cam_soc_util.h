@@ -25,9 +25,22 @@
 #include "cam_debug_util.h"
 #include <media/cam_defs.h>
 
+#define CAM_MMRM_START_STOP_SUPPORTED 0
 #if IS_REACHABLE(CONFIG_MSM_MMRM)
 #include <linux/soc/qcom/msm_mmrm.h>
-#endif
+#ifdef MMRM_VERSION_CODE
+#undef CAM_MMRM_START_STOP_SUPPORTED
+#define CAM_MMRM_START_STOP_SUPPORTED (MMRM_VERSION_CODE >= MMRM_VERSION(1, 2, 0))
+#endif /* MMRM_VERSION_CODE */
+#endif /* CONFIG_MSM_MMRM */
+
+
+/*
+ * Power domain tracking feature gate.
+ * Currently it is enabled for mmrm_start_stop_support, additional conditions can be added
+ * based on need.
+ */
+#define CAM_POWER_DOMAIN_TRACKING_ENABLED CAM_MMRM_START_STOP_SUPPORTED
 
 #define NO_SET_RATE  -1
 #define INIT_RATE    -2
@@ -101,23 +114,27 @@
 /**
  * enum cam_vote_level - Enum for voting level
  *
- * @CAM_SUSPEND_VOTE   : Suspend vote
- * @CAM_MINSVS_VOTE    : Min SVS vote
- * @CAM_LOWSVS_D2_VOTE : Low SVS D2 vote
- * @CAM_LOWSVS_D1_VOTE : Low SVS D1 vote
- * @CAM_LOWSVS_VOTE    : Low SVS vote
- * @CAM_SVS_VOTE       : SVS vote
- * @CAM_SVSL1_VOTE     : SVS Plus vote
- * @CAM_NOMINAL_VOTE   : Nominal vote
- * @CAM_NOMINALL1_VOTE : Nominal plus vote
- * @CAM_TURBO_VOTE     : Turbo vote
- * @CAM_MAX_VOTE       : Max voting level, This is invalid level.
+ * @CAM_SUSPEND_VOTE     : Suspend vote
+ * @CAM_MINSVS_VOTE      : Min SVS vote
+ * @CAM_LOWSVS_D2_VOTE   : Low SVS D2 vote
+ * @CAM_LOWSVS_D1_1_VOTE : Low SVS D1_1 vote
+ * @CAM_LOWSVS_D1_VOTE   : Low SVS D1 vote
+ * @CAM_LOWSVS_D0_VOTE   : Low SVS D0 vote
+ * @CAM_LOWSVS_VOTE      : Low SVS vote
+ * @CAM_SVS_VOTE         : SVS vote
+ * @CAM_SVSL1_VOTE       : SVS Plus vote
+ * @CAM_NOMINAL_VOTE     : Nominal vote
+ * @CAM_NOMINALL1_VOTE   : Nominal plus vote
+ * @CAM_TURBO_VOTE       : Turbo vote
+ * @CAM_MAX_VOTE         : Max voting level, This is invalid level.
  */
 enum cam_vote_level {
 	CAM_SUSPEND_VOTE,
 	CAM_MINSVS_VOTE,
 	CAM_LOWSVS_D2_VOTE,
+	CAM_LOWSVS_D1_1_VOTE,
 	CAM_LOWSVS_D1_VOTE,
+	CAM_LOWSVS_D0_VOTE,
 	CAM_LOWSVS_VOTE,
 	CAM_SVS_VOTE,
 	CAM_SVSL1_VOTE,
@@ -742,6 +759,17 @@ int cam_soc_util_clk_disable(struct cam_hw_soc_info *soc_info, int cesta_client_
 	bool optional_clk, int32_t clk_idx);
 
 /**
+ * cam_soc_util_dump_clk()
+ *
+ * @brief:              Dumps all the clocks of the caller hw, using
+ *                      clock api.
+ *
+ * @soc_info:           Device soc information
+ * @return:             Success or failure
+ */
+int cam_soc_util_dump_clk(struct cam_hw_soc_info *soc_info);
+
+/**
  * cam_soc_util_irq_enable()
  *
  * @brief:              Enable IRQ in SOC
@@ -1171,6 +1199,43 @@ inline int cam_soc_util_turn_off_power_domain(struct cam_hw_soc_info *soc_info);
  */
 inline int cam_soc_util_power_domain_set_mode(struct cam_hw_soc_info *soc_info,
 	enum cam_gdsc_control_mode ctrl_mode);
+
+/**
+ * cam_soc_util_power_domain_tracking_add_user()
+ * @brief:             increments the tracking refcount for camera Titan-top/GDSC usage.
+ *
+ * @soc_info:          SOC info for the device associated with the power domain.
+ *
+ * @return:            0 on success, or an error code otherwise
+ */
+#if CAM_POWER_DOMAIN_TRACKING_ENABLED
+int cam_soc_util_power_domain_tracking_add_user(struct cam_hw_soc_info *soc_info);
+#else
+static inline int cam_soc_util_power_domain_tracking_add_user(
+	struct cam_hw_soc_info *soc_info __maybe_unused)
+{
+	CAM_DBG(CAM_PWR, "skipped add_user for (%s)", soc_info->dev_name);
+	return 0;
+}
+#endif
+
+/**
+ * cam_soc_util_power_domain_tracking_remove_user()
+ * @brief:             decrements the tracking refcount for camera Titan-top/GDSC usage.
+ *
+ * @soc_info:          SOC info for the device associated with the power domain.
+ *
+ * @return:            Void
+ */
+#if CAM_POWER_DOMAIN_TRACKING_ENABLED
+void cam_soc_util_power_domain_tracking_remove_user(struct cam_hw_soc_info *soc_info);
+#else
+static inline void cam_soc_util_power_domain_tracking_remove_user(
+	struct cam_hw_soc_info *soc_info __maybe_unused)
+{
+	CAM_DBG(CAM_PWR, "skipped remove_user for (%s)", soc_info->dev_name);
+}
+#endif
 
 /**
  * cam_soc_util_register_with_opp_framework()

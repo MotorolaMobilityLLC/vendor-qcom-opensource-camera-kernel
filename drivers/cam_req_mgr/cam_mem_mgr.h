@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_MEM_MGR_H_
@@ -57,22 +57,21 @@ struct cam_presil_dmabuf_params {
 /**
  * struct cam_mem_buf_hw_vaddr_info
  *
- * @iommu_hdl:     IOMMU handle for the given bank
  * @vaddr:         IOVA of the buffer
  * @len:           cached length for a given handle
  * @ref_count:     ref count for buffer
+ * @iommu_hdl:     IOMMU handle for the given bank
  * @addr_updated:  Indicates if entry is updated only for addr caching
  * @valid_mapping: Indicates if entry is indeed a valid mapping for this buf
  *
  */
 struct cam_mem_buf_hw_hdl_info {
-	int32_t iommu_hdl;
-	dma_addr_t vaddr;
-	size_t len;
-	struct kref *ref_count;
-
-	bool addr_updated;
-	bool valid_mapping;
+	dma_addr_t   vaddr;
+	size_t       len;
+	struct kref  *ref_count;
+	int32_t      iommu_hdl;
+	bool         addr_updated;
+	bool         valid_mapping;
 };
 
 /**
@@ -160,26 +159,26 @@ struct cam_mem_trace_record_page {
  * struct cam_mem_buf_queue
  *
  * @dma_buf:           pointer to the allocated dma_buf in the table
- * @q_lock:            mutex lock for buffer
- * @fd:                file descriptor of buffer
- * @i_ino:             inode number of this dmabuf. Uniquely identifies a buffer
- * @buf_handle:        unique handle for buffer
- * @align:             alignment for allocation
- * @len:               size of buffer
- * @flags:             attributes of buffer
- * @num_hdls:          number of valid handles
  * @vaddr_info:        Array of IOVA addresses mapped for different devices
  *                     using the same indexing as SMMU
+ * @q_lock:            mutex lock for buffer
+ * @timestamp:         Timestamp at which this entry in tbl was made
+ * @krefcount:         Reference counter to track whether the buffer is
+ *                     mapped and in use by kmd
+ * @i_ino:             inode number of this dmabuf. Uniquely identifies a buffer
+ * @len:               size of buffer
  * @kmdvaddr:          Kernel virtual address
+ * @fd:                file descriptor of buffer
+ * @buf_handle:        unique handle for buffer
+ * @align:             alignment for allocation
+ * @num_hdls:          number of valid handles
+ * @flags:             attributes of buffer
+ * @smmu_mapping_client: Client buffer (User or kernel)
+ * @buf_name:            Name associated with buffer.
  * @active:            state of the buffer
  * @release_deferred:  Buffer is deferred for release.
  * @is_imported:       Flag indicating if buffer is imported from an FD in user space
  * @is_internal:       Flag indicating kernel allocated buffer
- * @timestamp:         Timestamp at which this entry in tbl was made
- * @krefcount:         Reference counter to track whether the buffer is
- *                     mapped and in use by kmd
- * @smmu_mapping_client: Client buffer (User or kernel)
- * @buf_name:            Name associated with buffer.
  * @presil_params:       Parameters specific to presil environment
  * @dma_heap_type:       Indicating memory heap type
  * @urefcount:           Reference counter to track whether the buffer is
@@ -187,25 +186,25 @@ struct cam_mem_trace_record_page {
  * @idx_lock:           spinlock for buffer
  */
 struct cam_mem_buf_queue {
-	struct dma_buf *dma_buf;
-	struct mutex q_lock;
-	int32_t fd;
-	unsigned long i_ino;
-	int32_t buf_handle;
-	int32_t align;
-	size_t len;
-	uint32_t flags;
-	uintptr_t kmdvaddr;
-	int32_t num_hdls;
-	struct cam_mem_buf_hw_hdl_info *hdls_info;
-	bool active;
-	bool release_deferred;
-	bool is_imported;
-	bool is_internal;
-	struct timespec64 timestamp;
-	struct kref krefcount;
-	enum cam_smmu_mapping_client smmu_mapping_client;
-	char buf_name[CAM_DMA_BUF_NAME_LEN];
+	struct dma_buf                  *dma_buf;
+	struct cam_mem_buf_hw_hdl_info  *hdls_info;
+	struct mutex                    q_lock;
+	struct timespec64               timestamp;
+	struct kref                     krefcount;
+	unsigned long                   i_ino;
+	size_t                          len;
+	uintptr_t                       kmdvaddr;
+	int32_t                         fd;
+	int32_t                         buf_handle;
+	int32_t                         align;
+	int32_t                         num_hdls;
+	uint32_t                        flags;
+	enum cam_smmu_mapping_client    smmu_mapping_client;
+	char                            buf_name[CAM_DMA_BUF_NAME_LEN];
+	bool                            active;
+	bool                            release_deferred;
+	bool                            is_imported;
+	bool                            is_internal;
 #ifdef CONFIG_CAM_PRESIL
 	struct cam_presil_dmabuf_params presil_params;
 #endif
@@ -427,4 +426,10 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req);
 void cam_mem_mgr_set_svm_heap_sizes(uint32_t device_heap_size,
 	uint32_t session_heap_size);
 #endif
+
+int cam_mem_mgr_alloc_presil_copy_buf(uint32_t presil_copy_buffer_len,
+	struct dma_buf **p_retrieve_buffer_dma_buf,
+	uint32_t *p_buf_handle,
+	uintptr_t *p_kvaddr);
+
 #endif /* _CAM_MEM_MGR_H_ */

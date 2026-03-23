@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_FD_HW_CORE_H_
@@ -65,14 +66,15 @@ enum cam_fd_core_state {
  *
  */
 struct cam_fd_ctx_hw_private {
-	void                          *hw_ctx;
-	struct cam_hw_info            *fd_hw;
-	uint32_t                       cdm_handle;
-	struct cam_cdm_utils_ops      *cdm_ops;
-	struct cam_cdm_bl_request     *cdm_cmd;
-	enum cam_fd_hw_mode            mode;
-	struct cam_fd_hw_req_private  *curr_req_private;
+	void                               *hw_ctx;
+	struct cam_hw_info                 *fd_hw;
+	struct cam_cdm_utils_ops           *cdm_ops;
+	struct cam_cdm_bl_request          *cdm_cmd;
+	struct cam_fd_hw_req_private       *curr_req_private;
+	uint32_t                            cdm_handle;
+	enum cam_fd_hw_mode                 mode;
 };
+
 
 /**
  * struct cam_fd_core_regs : FD HW Core register offsets info
