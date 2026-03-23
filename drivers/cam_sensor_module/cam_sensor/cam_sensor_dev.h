@@ -158,6 +158,7 @@ struct cam_sensor_ctrl_t {
 	bool                           stream_off_after_eof;
 	bool                           stream_off_on_flush;
 	bool                           is_res_info_updated;
+	bool                           i3c_dev_with_i2c_init;
 	uint64_t                       last_applied_done_timestamp;
 	bool                           hw_no_ops;
 	bool                           hw_no_probe_pw_ops;

@@ -151,6 +151,10 @@ int32_t cam_sensor_parse_dt(struct cam_sensor_ctrl_t *s_ctrl)
 		goto free_sensor_data;
 	}
 
+	s_ctrl->i3c_dev_with_i2c_init = false;
+	if (of_property_read_bool(of_node, "i3c-target-init-i2c"))
+		s_ctrl->i3c_dev_with_i2c_init = true;
+
 	rc = cam_sensor_util_parse_and_request_resources(&(s_ctrl->io_master_info),
 		soc_info);
 	if (rc < 0) {
@@ -159,10 +163,11 @@ int32_t cam_sensor_parse_dt(struct cam_sensor_ctrl_t *s_ctrl)
 	}
 
 	CAM_INFO(CAM_SENSOR,
-		"master: %d (1-CCI, 2-I2C, 3-SPI, 4-I3C) pm_ctrl_client_enable: %d",
+		"master: %d (1-CCI, 2-I2C, 3-SPI, 4-I3C) pm_ctrl_client_enable: %d i3c-target-init-i2c: %d",
 		s_ctrl->io_master_info.master_type,
 		(!s_ctrl->io_master_info.qup_client) ? 0 :
-			s_ctrl->io_master_info.qup_client->pm_ctrl_client_enable);
+			s_ctrl->io_master_info.qup_client->pm_ctrl_client_enable,
+		s_ctrl->i3c_dev_with_i2c_init);
 
 	rc =  cam_sensor_util_init_gpio_pin_tbl(soc_info,
 			&sensordata->power_info.gpio_num_info);

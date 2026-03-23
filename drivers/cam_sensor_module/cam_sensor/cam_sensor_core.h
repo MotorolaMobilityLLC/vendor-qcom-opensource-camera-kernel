@@ -105,4 +105,11 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl, void *arg);
  */
 void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl);
 
+/**
+ * @s_ctrl: Sensor ctrl structure
+ *
+ * This API switches the sensor to i3c mode from i2c
+ */
+int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl);
+
 #endif /* _CAM_SENSOR_CORE_H_ */

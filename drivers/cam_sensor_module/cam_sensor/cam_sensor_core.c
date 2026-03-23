@@ -1094,14 +1094,13 @@ static int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 	case CAM_PROBE_SENSOR_REG_BANK_UNLOCK_CMD: {
 		struct i2c_settings_array *i2c_reg_settings = NULL;
 		struct i2c_data_settings *i2c_data = NULL;
-		struct cam_buf_io_cfg *io_cfg = NULL;
 
 		CAM_DBG(CAM_SENSOR, "reg_bank unlock settings");
 		i2c_data = &(s_ctrl->i2c_data);
 		i2c_reg_settings = &i2c_data->reg_bank_unlock_settings;
 		i2c_reg_settings->request_id = 0;
 		rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
-				i2c_reg_settings, cmd_desc, 1, io_cfg);
+				i2c_reg_settings, cmd_desc, 1, NULL);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR,
 				"Failed in updating reg_bank unlock settings");
@@ -1112,17 +1111,33 @@ static int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 	case CAM_PROBE_SENSOR_REG_BANK_LOCK_CMD: {
 		struct i2c_settings_array *i2c_reg_settings = NULL;
 		struct i2c_data_settings *i2c_data = NULL;
-		struct cam_buf_io_cfg *io_cfg = NULL;
 
 		CAM_DBG(CAM_SENSOR, "reg_bank lock settings");
 		i2c_data = &(s_ctrl->i2c_data);
 		i2c_reg_settings = &i2c_data->reg_bank_lock_settings;
 		i2c_reg_settings->request_id = 0;
 		rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
-				i2c_reg_settings, cmd_desc, 1, io_cfg);
+				i2c_reg_settings, cmd_desc, 1, NULL);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR,
 				"Failed in updating reg_bank lock settings");
+			return rc;
+		}
+	}
+		break;
+	case CAM_PROBE_SENSOR_I2C_SWITCH_I3C_CMD: {
+		struct i2c_settings_array *i2c_reg_settings = NULL;
+		struct i2c_data_settings *i2c_data = NULL;
+
+		CAM_DBG(CAM_SENSOR, "Updating the switch i2c to i3c settings");
+		i2c_data = &(s_ctrl->i2c_data);
+		i2c_reg_settings = &i2c_data->i2c_switch_i3c_settings;
+		i2c_reg_settings->request_id = 0;
+		rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
+				i2c_reg_settings, cmd_desc, 1, NULL);
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR,
+				"Failed in updating switch i2c to i3c settings");
 			return rc;
 		}
 	}
@@ -1521,11 +1536,22 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 				goto free_power_settings;
 			}
 
+			if (s_ctrl->i3c_dev_with_i2c_init &&
+				(s_ctrl->io_master_info.master_type == I2C_MASTER)) {
+				rc = cam_sensor_switch_i2c_to_i3c(s_ctrl);
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR, "Failed to switch to i3c mode for %s",
+						s_ctrl->sensor_name);
+					cam_sensor_power_down(s_ctrl);
+					goto free_power_settings;
+				}
+			}
+
 			if (s_ctrl->i2c_data.reg_bank_unlock_settings.is_settings_valid) {
 				rc = cam_sensor_apply_settings(s_ctrl, 0,
 					CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_UNLOCK);
 				if (rc < 0) {
-					CAM_ERR(CAM_SENSOR, "REG_bank unlock failed");
+					CAM_ERR(CAM_SENSOR, "%s REG_bank unlock failed", s_ctrl->sensor_name);
 					cam_sensor_power_down(s_ctrl);
 					goto free_power_settings;
 				}
@@ -1556,7 +1582,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 				rc = cam_sensor_apply_settings(s_ctrl, 0,
 					CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_LOCK);
 				if (rc < 0) {
-					CAM_ERR(CAM_SENSOR, "REG_bank lock failed");
+					CAM_ERR(CAM_SENSOR, "%s REG_bank lock failed", s_ctrl->sensor_name);
 					cam_sensor_power_down(s_ctrl);
 					goto free_power_settings;
 				}
@@ -1664,6 +1690,15 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 				s_ctrl->sensordata->slave_info.sensor_slave_addr
 				);
 			goto release_mutex;
+		}
+
+		if (s_ctrl->i3c_dev_with_i2c_init &&
+				(s_ctrl->io_master_info.master_type == I2C_MASTER)) {
+			rc = cam_sensor_switch_i2c_to_i3c(s_ctrl);
+			if (rc < 0) {
+				CAM_ERR(CAM_SENSOR, "Failed to switch to i3c mode for %s", s_ctrl->sensor_name);
+				goto release_mutex;
+			}
 		}
 
 		s_ctrl->sensor_state = CAM_SENSOR_ACQUIRE;
@@ -2069,6 +2104,88 @@ int cam_sensor_establish_link(struct cam_req_mgr_core_dev_link_setup *link)
 	return 0;
 }
 
+int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl)
+{
+	int                   rc = 0;
+	struct completion    *i3c_probe_completion = NULL;
+	long                  time_left;
+
+	if (!s_ctrl) {
+		CAM_ERR(CAM_SENSOR, "failed: %pK", s_ctrl);
+		return -EINVAL;
+	}
+
+	if (s_ctrl->hw_no_ops)
+		return rc;
+
+	if (!s_ctrl->i3c_dev_with_i2c_init ||
+		!s_ctrl->io_master_info.qup_client ||
+		(s_ctrl->io_master_info.master_type != I2C_MASTER) ||
+		!s_ctrl->i2c_data.i2c_switch_i3c_settings.is_settings_valid)
+		return rc;
+
+	s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = true;
+
+	i3c_probe_completion =
+		cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
+	reinit_completion(i3c_probe_completion);
+
+	CAM_DBG(CAM_SENSOR,
+		"Sensor %s slot:%d sensor_id:0x%x - Switching I2C to I3C mode",
+		s_ctrl->sensor_name, s_ctrl->soc_info.index,
+		s_ctrl->sensordata->slave_info.sensor_id);
+	rc = cam_sensor_apply_settings(s_ctrl, 0,
+		CAM_SENSOR_PACKET_OPCODE_SENSOR_SWITCH_TO_I3C);
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "Switch %s to I3C status failed",
+			s_ctrl->sensor_name);
+		return rc;
+	}
+
+	if (!s_ctrl->is_probe_succeed) {
+		time_left = cam_common_wait_for_completion_timeout(
+			i3c_probe_completion,
+			msecs_to_jiffies(CAM_I3C_DEV_PROBE_TIMEOUT_MS));
+		if (!time_left) {
+			CAM_WARN(CAM_SENSOR, "%s wait for I3C probe timedout",
+				s_ctrl->sensor_name);
+			return -ETIMEDOUT;
+		}
+	}
+
+	if (!s_ctrl->io_master_info.qup_client->i3c_client) {
+		CAM_ERR(CAM_SENSOR, "No i3c client found for %s", s_ctrl->sensor_name);
+		s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = false;
+		return -EINVAL;
+	}
+
+	camera_io_release(&(s_ctrl->io_master_info));
+	s_ctrl->io_master_info.master_type = I3C_MASTER;
+	CAM_DBG(CAM_SENSOR, "Switch %s from I2C to I3C done", s_ctrl->sensor_name);
+	rc = camera_io_init(&(s_ctrl->io_master_info));
+	if (rc < 0) {
+		s_ctrl->io_master_info.master_type = I2C_MASTER;
+		CAM_ERR(CAM_SENSOR, "io init failed: rc: %d", rc);
+
+		if (camera_io_init(&(s_ctrl->io_master_info)) < 0)
+			CAM_ERR(CAM_SENSOR, "Failed to recover I2C master");
+
+		return rc;
+	}
+
+	if (s_ctrl->is_probe_succeed) {
+		rc = cam_sensor_match_id(s_ctrl);
+		if (rc < 0) {
+			CAM_WARN(CAM_SENSOR,
+				"Failed verifying match_id of %s after switched to I3C",
+				s_ctrl->sensor_name);
+			return -EINVAL;
+		}
+	}
+
+	return rc;
+}
+
 int cam_sensor_power(struct v4l2_subdev *sd, int on)
 {
 	struct cam_sensor_ctrl_t *s_ctrl = v4l2_get_subdevdata(sd);
@@ -2232,6 +2349,15 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 
 	camera_io_release(&(s_ctrl->io_master_info));
 
+	if (s_ctrl->i3c_dev_with_i2c_init &&
+		(s_ctrl->io_master_info.master_type == I3C_MASTER)) {
+		s_ctrl->io_master_info.master_type = I2C_MASTER;
+		CAM_DBG(CAM_SENSOR,
+			"Sensor %s slot:%d sensor_id:0x%x - I3C switch to I2C done",
+			s_ctrl->sensor_name, s_ctrl->soc_info.index,
+			s_ctrl->sensordata->slave_info.sensor_id);
+	}
+
 	return rc;
 }
 
@@ -2270,6 +2396,10 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 		case CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_LOCK: {
 			i2c_set = &s_ctrl->i2c_data.reg_bank_lock_settings;
+			break;
+		}
+		case CAM_SENSOR_PACKET_OPCODE_SENSOR_SWITCH_TO_I3C: {
+			i2c_set = &s_ctrl->i2c_data.i2c_switch_i3c_settings;
 			break;
 		}
 		case CAM_SENSOR_PACKET_OPCODE_SENSOR_UPDATE:
