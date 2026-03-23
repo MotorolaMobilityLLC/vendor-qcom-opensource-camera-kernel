@@ -16851,8 +16851,9 @@ static int cam_ife_mgr_cmd(void *hw_mgr_priv, void *cmd_args)
 				(struct cam_isp_hw_done_event_data *)(isp_hw_cmd_args->cmd_data));
 			break;
 		case CAM_ISP_HW_MGR_SET_DRV_INFO:
+			per_req_info = &ctx->per_req_info[
+				ctx->wr_per_req_index % MAX_DRV_REQUEST_DEPTH];
 			ctx->wr_per_req_index = (++ctx->wr_per_req_index) % MAX_DRV_REQUEST_DEPTH;
-			per_req_info = &ctx->per_req_info[ctx->wr_per_req_index];
 			drv_info = &per_req_info->drv_info;
 			memset(drv_info, 0, sizeof(struct cam_isp_hw_drv_info));
 			drv_info->req_id = isp_hw_cmd_args->u.drv_info.req_id;
