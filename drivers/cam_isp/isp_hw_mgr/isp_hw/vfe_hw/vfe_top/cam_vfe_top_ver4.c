@@ -3245,6 +3245,8 @@ int cam_vfe_top_ver4_init(
 	top_priv->common_data.hw_intf      = hw_intf;
 	top_priv->top_common.hw_idx        = hw_intf->hw_idx;
 	top_priv->common_data.common_reg   = hw_info->common_reg;
+	top_priv->top_common.need_clk_transition = (hw_info->common_reg->capabilities &
+							CAM_VFE_COMMON_CAP_NEED_CLK_TRANSIT);
 
 	if (top_priv->common_data.common_reg->num_perf_counters > CAM_VFE_PERF_CNT_MAX) {
 		CAM_ERR(CAM_ISP, "Invalid number of perf counters: %d max: %d",

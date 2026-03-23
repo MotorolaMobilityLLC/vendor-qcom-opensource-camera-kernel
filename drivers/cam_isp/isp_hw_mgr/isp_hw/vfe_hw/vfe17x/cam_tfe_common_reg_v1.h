@@ -955,7 +955,8 @@ static struct cam_vfe_top_ver4_reg_offset_common tfe_common_reg_v1_common_reg = 
 	 */
 	.capabilities = CAM_VFE_COMMON_CAP_SKIP_CORE_CFG |
 			CAM_VFE_COMMON_CAP_CORE_MUX_CFG |
-			CAM_VFE_COMMON_CAP_DEBUG_ERR_VEC,
+			CAM_VFE_COMMON_CAP_DEBUG_ERR_VEC|
+			CAM_VFE_COMMON_CAP_NEED_CLK_TRANSIT,
 };
 
 static struct cam_vfe_ver4_path_reg_data tfe_common_reg_v1_ipp_common_reg_data = {
