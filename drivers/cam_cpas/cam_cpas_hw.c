@@ -37,6 +37,74 @@ static void cam_cpas_dump_monitor_array(
 	struct cam_hw_info *cpas_hw);
 static int cam_cpas_log_vote(struct cam_hw_info *cpas_hw, bool ddr_only);
 
+static enum cam_vote_level cam_cpas_get_camnoc_level(const struct cam_cpas *cpas_core,
+	int camnoc_type)
+{
+	switch (camnoc_type) {
+	case CAM_CAMNOC_HW_NRT:
+		return cpas_core->hlos_nrt_tree_axi_clk_lvl;
+	default:
+		return cpas_core->hlos_full_tree_axi_clk_lvl;
+	}
+}
+
+static void cam_cpas_update_camnoc_qos_profiles(struct cam_hw_info *cpas_hw)
+{
+	struct cam_cpas *cpas_core;
+	uint32_t overlays_present;
+	uint32_t new_mask, prev_mask;
+	int camnoc_type;
+	int rc;
+
+	cpas_core = (struct cam_cpas *)cpas_hw->core_info;
+
+	if (!atomic_read(&cpas_core->soc_access_count)) {
+		CAM_DBG(CAM_CPAS, "CAMNOC QoS update skipped: CPAS not powered");
+		return;
+	}
+
+	if (!cpas_core->internal_ops.apply_camnoc_qos_profiles) {
+		CAM_ERR(CAM_CPAS, "Missing apply_camnoc_qos_profiles op");
+		return;
+	}
+
+	for (camnoc_type = 0; camnoc_type < CAM_CAMNOC_HW_TYPE_MAX; camnoc_type++) {
+		overlays_present = cpas_core->camnoc_qos_overlays_present[camnoc_type];
+		if (!overlays_present)
+			continue;
+
+		new_mask = CAM_CPAS_QOS_PROFILE_MASK_DEFAULT;
+		if (camnoc_type == CAM_CAMNOC_HW_NRT &&
+			(overlays_present & CAM_CPAS_QOS_PROFILE_MASK_NRT_DYN_DISABLE) &&
+			!cpas_core->enable_nrt_qos)
+			new_mask = CAM_CPAS_QOS_PROFILE_MASK_NRT_DYN_DISABLE;
+
+		if (cam_cpas_get_camnoc_level(cpas_core, camnoc_type) == CAM_LOWSVS_D2_VOTE &&
+			(overlays_present & CAM_CPAS_QOS_PROFILE_MASK_LOWSVSD2))
+			new_mask |= CAM_CPAS_QOS_PROFILE_MASK_LOWSVSD2;
+
+		prev_mask = cpas_core->camnoc_qos_applied_mask[camnoc_type];
+		CAM_DBG(CAM_CPAS, "CAMNOC QoS transition type=%d prev=0x%x new=0x%x",
+			camnoc_type, prev_mask, new_mask);
+
+		if (prev_mask == new_mask) {
+			CAM_DBG(CAM_CPAS, "CAMNOC QoS unchanged type=%d mask=0x%x",
+				camnoc_type, new_mask);
+			continue;
+		}
+
+		rc = cpas_core->internal_ops.apply_camnoc_qos_profiles(
+			cpas_hw, camnoc_type, new_mask);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "Failed to apply CAMNOC QoS type=%d mask=0x%x rc=%d",
+				camnoc_type, new_mask, rc);
+			continue;
+		}
+
+		cpas_core->camnoc_qos_applied_mask[camnoc_type] = new_mask;
+	}
+}
+
 static void cam_cpas_process_drv_bw_overrides(
 	struct cam_cpas_bus_client *bus_client, uint64_t *high_ab, uint64_t *high_ib,
 	uint64_t *low_ab, uint64_t *low_ib, const struct cam_cpas_debug_settings *cpas_settings)
@@ -2434,6 +2502,9 @@ vote_start_clients:
 		}
 	}
 
+	/* Keep CAMNOC QoS in sync with runtime transitions like NRT debug/corner. */
+	cam_cpas_update_camnoc_qos_profiles(cpas_hw);
+
 	if (soc_private->enable_smart_qos && apply_smart_qos) {
 		CAM_DBG(CAM_PERF|CAM_CPAS, "Apply Smart QoS after bw votes");
 
@@ -3333,7 +3404,7 @@ static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 		}
 
 		if (cpas_core->internal_ops.power_on) {
-			rc = cpas_core->internal_ops.power_on(cpas_hw);
+			rc = cpas_core->internal_ops.power_on(cpas_hw, applied_level);
 			if (rc) {
 				atomic_set(&cpas_core->soc_access_count, 0);
 				cam_cpas_soc_disable_resources(
@@ -6164,6 +6235,10 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_core->cpas_query_dump = false;
 	cpas_core->force_core_secure = false;
 	cpas_core->disable_dcd_div_program = false;
+	for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
+		cpas_core->camnoc_qos_overlays_present[i] = 0;
+		cpas_core->camnoc_qos_applied_mask[i] = CAM_CPAS_QOS_PROFILE_MASK_DEFAULT;
+	}
 
 	atomic64_set(&cpas_core->monitor_head, -1);
 
