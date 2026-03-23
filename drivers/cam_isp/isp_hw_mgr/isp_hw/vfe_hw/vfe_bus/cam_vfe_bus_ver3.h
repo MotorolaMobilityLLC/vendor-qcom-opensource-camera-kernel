@@ -222,6 +222,7 @@ struct cam_vfe_bus_ver3_reg_offset_ubwc_client {
 	uint32_t ctrl_2;
 	uint32_t lossy_thresh0;
 	uint32_t lossy_thresh1;
+	uint32_t lossy_thresh2;
 	uint32_t off_lossy_var;
 	uint32_t bw_limit;
 	uint32_t ubwc_comp_en_bit;
@@ -342,6 +343,7 @@ struct cam_vfe_bus_ver3_vfe_out_hw_info {
  * @query_reg:                       Register offsets for Query.
  * @query_info:                      Query Info.
  * @support_dyn_offset:              Flag for supporting dynamic offset
+ * @support_lossy_thresh2:           Flag for supporting lossy_thresh2 register
  */
 struct cam_vfe_bus_ver3_hw_info {
 	struct cam_vfe_bus_ver3_reg_offset_common common_reg;
@@ -382,6 +384,7 @@ struct cam_vfe_bus_ver3_hw_info {
 	void     *query_info;
 	void     *msf_info_array;
 	bool     support_dyn_offset;
+	bool     support_lossy_thresh2;
 };
 
 /**

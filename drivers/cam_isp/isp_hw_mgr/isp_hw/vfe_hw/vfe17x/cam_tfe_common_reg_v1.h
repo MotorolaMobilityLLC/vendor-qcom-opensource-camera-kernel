@@ -1301,6 +1301,7 @@ static struct cam_vfe_bus_ver3_reg_offset_ubwc_client
 	.ctrl_2           = 0x50,
 	.lossy_thresh0    = 0x54,
 	.lossy_thresh1    = 0x58,
+	.lossy_thresh2    = 0x5C,
 	.off_lossy_var    = 0x60,
 	.bw_limit         = 0x1C,
 	.ubwc_comp_en_bit = BIT(1),
@@ -1412,6 +1413,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 	},
 	.bus_wr_base                              = 0x800,
 	.support_dyn_offset                       = true,
+	.support_lossy_thresh2                    = true,
 	/*
 	 * client_base is w.r.t bus_wr_base. If bus_wr_base is 0,
 	 * make client_base relative core start address.

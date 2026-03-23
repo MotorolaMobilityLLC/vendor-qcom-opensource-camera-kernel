@@ -81,6 +81,7 @@ struct cam_vfe_bus_ver3_common_data {
 	bool                                        comp_config_needed;
 	bool                                        is_lite;
 	bool                                        hw_init;
+	bool                                        cmn_bus_cfg_updated;
 	bool                                        support_consumed_addr;
 	bool                                        support_burst_limit;
 	bool                                        disable_ubwc_comp;
@@ -106,6 +107,7 @@ struct cam_vfe_bus_ver3_wm_cfg_data {
 	uint32_t             offset;
 	uint32_t             h_init;
 	uint32_t             en_cfg;
+	uint32_t             bw_counter_limit;
 	bool                 updated;
 };
 
@@ -118,6 +120,7 @@ struct cam_vfe_bus_ver3_wm_ubwc_cfg_data {
 	uint32_t             ubwc_ctrl_2;
 	uint32_t             ubwc_lossy_threshold_0;
 	uint32_t             ubwc_lossy_threshold_1;
+	uint32_t             ubwc_lossy_threshold_2;
 	uint32_t             ubwc_offset_lossy_variance;
 	uint32_t             ubwc_bandwidth_limit;
 };
@@ -252,6 +255,41 @@ static void cam_vfe_bus_ver3_get_rd_ctxt_sel(
 	struct cam_vfe_bus_ver3_priv *bus_priv, uint32_t *rd_ctxt);
 
 static inline bool cam_vfe_bus_ver3_needs_lsb_alignment(uint32_t format);
+
+static int  cam_vfe_bus_ver3_add_reg_pair_util(
+	struct cam_isp_hw_get_cmd_update  *update_cmd,
+	struct cam_cdm_utils_ops          *cdm_util_ops,
+	struct cam_vfe_bus_ver3_priv      *bus_priv,
+	uint32_t                          *reg_val_pair,
+	uint32_t                           num_reg_pair)
+{
+	uint32_t size;
+
+	if (likely(num_reg_pair)) {
+		size = cdm_util_ops->cdm_required_size_reg_random(
+			num_reg_pair);
+
+		/* cdm util returns dwords, need to convert to bytes */
+		if ((size * 4) > update_cmd->cmd.size) {
+			CAM_ERR(CAM_ISP,
+				"VFE:%u Failed! Buf size:%d insufficient, expected size:%d",
+				bus_priv->common_data.core_index,
+				update_cmd->cmd.size, size);
+			return -ENOMEM;
+		}
+
+		cdm_util_ops->cdm_write_regrandom(
+			update_cmd->cmd.cmd_buf_addr, num_reg_pair,
+			reg_val_pair);
+
+		/* cdm util returns dwords, need to convert to bytes */
+		update_cmd->cmd.used_bytes = size * 4;
+	} else {
+		update_cmd->cmd.used_bytes = 0;
+	}
+
+	return 0;
+}
 
 void cam_vfe_bus_ver3_debug_handler(
 	void      *priv,  void  *data)
@@ -2360,6 +2398,8 @@ static int cam_vfe_bus_ver3_release_vfe_out(void *bus_priv, void *release_args,
 	if (vfe_out->res_state == CAM_ISP_RESOURCE_STATE_RESERVED)
 		vfe_out->res_state = CAM_ISP_RESOURCE_STATE_AVAILABLE;
 
+	((struct cam_vfe_bus_ver3_priv *)bus_priv)->common_data.cmn_bus_cfg_updated = false;
+
 	return 0;
 }
 
@@ -3787,7 +3827,7 @@ end:
 static int cam_vfe_bus_ver3_update_ubwc_regs(
 	struct cam_vfe_bus_ver3_wm_resource_data *wm_data,
 	struct cam_vfe_bus_ver3_wm_ubwc_cfg_data *ubwc_cfg_data,
-	uint32_t *reg_val_pair, uint32_t i, uint32_t *j)
+	uint32_t *reg_val_pair, uint32_t *j)
 {
 	struct cam_vfe_bus_ver3_reg_offset_ubwc_client *ubwc_regs;
 	int rc = 0;
@@ -4019,6 +4059,230 @@ static int cam_vfe_bus_ver3_config_wm(void *priv, void *cmd_args,
 	return 0;
 }
 
+static void cam_vfe_bus_ver3_calculate_address(dma_addr_t iova, uint32_t *iova_addr,
+	uint32_t *iova_offset)
+{
+	bool is_expanded = cam_smmu_is_expanded_memory();
+
+	if (is_expanded) {
+		*iova_addr = CAM_36BIT_INTF_GET_IOVA_BASE(iova);
+		*iova_offset = CAM_36BIT_INTF_GET_IOVA_OFFSET(iova);
+	} else {
+		*iova_addr = (uint32_t)iova;
+		*iova_offset = 0;
+	}
+}
+
+static int cam_vfe_bus_ver3_setup_frame_header_address(
+	struct cam_isp_hw_get_cmd_update         *update_buf,
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_data,
+	uint32_t                                 *reg_val_pair,
+	uint32_t                                 *j,
+	struct cam_vfe_bus_ver3_priv             *bus_priv,
+	uint32_t                                  local_id,
+	uint32_t                                 *en_cfg)
+{
+	dma_addr_t iova = update_buf->wm_update->frame_header;
+	uint32_t iova_addr, iova_offset;
+
+	cam_vfe_bus_ver3_calculate_address(iova, &iova_addr, &iova_offset);
+
+	/* Frame header has strict alignment requirements */
+	if (iova_offset) {
+		CAM_ERR(CAM_ISP, "VFE:%u Error, address not aligned! offset:0x%x",
+			bus_priv->common_data.core_index, iova_offset);
+		return -EINVAL;
+	}
+
+	/* Enable frame header in config */
+	*en_cfg |= (1 << wm_data->common_data->common_reg->frmheader_en_shift);
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *j,
+		wm_data->client_base + wm_data->hw_regs->frame_header_addr,
+		iova_addr);
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *j,
+		wm_data->client_base + wm_data->hw_regs->frame_header_cfg,
+		local_id);
+	CAM_DBG(CAM_ISP, "VFE:%u WM: %d en_cfg 0x%x frame_header %pK local_id %u",
+		bus_priv->common_data.core_index, wm_data->index, *en_cfg,
+		update_buf->wm_update->frame_header, local_id);
+
+	return 0;
+}
+
+static int cam_vfe_bus_ver3_setup_wm_address(
+	struct cam_isp_hw_get_cmd_update         *update_buf,
+	uint32_t                                  buf_idx,
+	uint32_t                                  image_buf_offset,
+	uint32_t                                 *frame_inc,
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_data,
+	uint32_t                                 *reg_val_pair,
+	uint32_t                                 *reg_val_idx,
+	struct cam_vfe_bus_ver3_priv             *bus_priv)
+{
+	dma_addr_t iova = update_buf->wm_update->image_buf[buf_idx] + image_buf_offset;
+	uint32_t iova_addr, iova_offset;
+
+	cam_vfe_bus_ver3_calculate_address(iova, &iova_addr, &iova_offset);
+
+	if (cam_smmu_is_expanded_memory()) {
+		/* Align frame increment for expanded memory mode */
+		*frame_inc = CAM_36BIT_INTF_GET_IOVA_BASE(*frame_inc);
+
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->image_addr, iova_addr);
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->addr_cfg, iova_offset);
+
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%d image address:0x%X image offset: 0x%X",
+			bus_priv->common_data.core_index, wm_data->index,
+			reg_val_pair[*reg_val_idx-3], reg_val_pair[*reg_val_idx-1]);
+	} else {
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->image_addr, iova_addr);
+
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%d image address 0x%X",
+			bus_priv->common_data.core_index, wm_data->index,
+			reg_val_pair[*reg_val_idx-1]);
+	}
+
+	/* Store the image buffer offset */
+	update_buf->wm_update->image_buf_offset[buf_idx] = image_buf_offset;
+
+	return 0;
+}
+
+static int cam_vfe_bus_ver3_update_wm_initial_config(
+	struct cam_vfe_bus_ver3_priv             *bus_priv,
+	struct cam_vfe_bus_ver3_vfe_out_data     *vfe_out_data,
+	struct cam_isp_hw_get_cmd_update         *update_buf,
+	uint32_t plane_id,
+	uint32_t *reg_val_pair,
+	uint32_t *reg_val_idx)
+{
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_data = NULL;
+	struct cam_vfe_bus_ver3_wm_cfg_data      *cfg = NULL;
+	struct cam_buf_io_cfg *io_cfg = NULL;
+	int hw_cntxt_id = -1;
+	uint32_t stride;
+	uint32_t val;
+	int rc = 0;
+
+	/* Derive wm_data from vfe_out_data */
+	wm_data = vfe_out_data->wm_res[plane_id]->res_priv;
+	if (!wm_data) {
+		CAM_ERR(CAM_ISP, "Invalid wm_data for index %u", plane_id);
+		return -EINVAL;
+	}
+
+	/* Derive io_cfg and hw_cntxt_id from update_buf */
+	if (!update_buf->use_scratch_cfg) {
+		io_cfg = update_buf->wm_update->io_cfg;
+		if (io_cfg)
+			hw_cntxt_id = io_cfg->flag ? (ffs(io_cfg->flag) - 1) : -1;
+	}
+
+	/* Derive cfg from wm_data based on multi-context configuration */
+	if ((vfe_out_data->mc_based || wm_data->out_rsrc_data->cntxt_cfg_except)
+			&& (wm_data->mc_data[hw_cntxt_id].cfg.updated))
+		cfg = &wm_data->mc_data[hw_cntxt_id].cfg;
+	else
+		cfg = &wm_data->cfg;
+
+	/* Calculate stride based on scratch config or io_cfg */
+	if (update_buf->use_scratch_cfg)
+		stride = update_buf->wm_update->stride;
+	else
+		stride = io_cfg->planes[plane_id].plane_stride;
+
+	val = (cfg->height << 16) | cfg->width;
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + wm_data->hw_regs->image_cfg_0, val);
+	CAM_DBG(CAM_ISP, "VFE:%u WM:%d image height and width 0x%X",
+		bus_priv->common_data.core_index, wm_data->index,
+		reg_val_pair[*reg_val_idx-1]);
+
+	val = stride;
+	val = ALIGNUP(val, 16);
+	if (val != stride)
+		CAM_DBG(CAM_ISP, "VFE:%u Warning unaligned stride %u expected %u",
+			bus_priv->common_data.core_index, stride, val);
+
+	if (cfg->stride != val || !wm_data->init_cfg_done ||
+		((wm_data->out_rsrc_data->mc_based ||
+		  wm_data->out_rsrc_data->cntxt_cfg_except) &&
+		 !wm_data->mc_data[hw_cntxt_id].init_cfg_done) ||
+		  wm_data->update_wm_stride) {
+		val = (cfg->stride ? cfg->stride : (cfg->stride = val));
+
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->image_cfg_2, val);
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%d image stride 0x%X",
+			bus_priv->common_data.core_index, wm_data->index,
+			reg_val_pair[*reg_val_idx-1]);
+	}
+
+	/*
+	 * For write master format update case, we check whether
+	 * the updated format matches with the io config format,
+	 * to help debug the wrong programming on a target who
+	 * doesn't support 2 decode formats on CSID.
+	 */
+	if (wm_data->update_wm_format &&
+		(!update_buf->use_scratch_cfg) && (io_cfg->format != cfg->format))
+		CAM_WARN(CAM_ISP,
+			"VFE:%u format mismatch, WM:%d %s cfg_fmt:%u io_cfg_fmt:%u",
+			bus_priv->common_data.core_index, wm_data->index,
+			vfe_out_data->wm_res[plane_id]->res_name, cfg->format,
+			io_cfg->format);
+
+	if (cam_vfe_bus_ver3_update_wm_packer_fmt(bus_priv, cfg, vfe_out_data, plane_id)) {
+		CAM_ERR(CAM_ISP,
+			"VFE[%u] update_pkt fmt failed WM:%u %s format %u pack_fmt 0x%x",
+			bus_priv->common_data.core_index, wm_data->index,
+			vfe_out_data->wm_res[plane_id]->res_name, cfg->format,
+			cfg->pack_fmt);
+		return -EINVAL;
+	}
+
+	val = cfg->pack_fmt;
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->packer_cfg, val);
+	CAM_DBG(CAM_ISP, "VFE:%u WM:%d image pack_fmt %d",
+			bus_priv->common_data.core_index, wm_data->index,
+			reg_val_pair[*reg_val_idx-1]);
+	if (wm_data->hw_regs->ubwc_regs &&
+		(bus_priv->bus_hw_info->ubwc_clients_mask &
+		 BIT_ULL(wm_data->index))) {
+		if ((wm_data->out_rsrc_data->mc_based ||
+			wm_data->out_rsrc_data->cntxt_cfg_except) &&
+			wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data.ubwc_updated) {
+
+			wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data.ubwc_updated = false;
+			cam_vfe_bus_ver3_update_ubwc_regs(wm_data,
+				&wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data,
+				reg_val_pair, reg_val_idx);
+		} else if (wm_data->ubwc_cfg_data.ubwc_updated) {
+			wm_data->ubwc_cfg_data.ubwc_updated = false;
+			cam_vfe_bus_ver3_update_ubwc_regs(wm_data,
+				&wm_data->ubwc_cfg_data,
+				reg_val_pair, reg_val_idx);
+		}
+
+	}
+	if (wm_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE) {
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->image_cfg_1,
+			cfg->h_init);
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%d h_init 0x%X",
+			bus_priv->common_data.core_index, wm_data->index,
+			reg_val_pair[*reg_val_idx-1]);
+	}
+
+	return rc;
+}
+
 static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_size)
 {
 	struct cam_isp_hw_get_cmd_update         *update_buf;
@@ -4030,12 +4294,12 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 	struct cam_vfe_bus_ver3_wm_cfg_data      *cfg;
 	uint32_t *reg_val_pair;
 	uint32_t num_regval_pairs = 0;
-	uint32_t i, j, size = 0;
+	uint32_t i, j;
 	int hw_cntxt_id = -1;
-	uint32_t frame_inc = 0, val;
-	uint32_t iova_addr, iova_offset, image_buf_offset = 0, stride, slice_h;
-	dma_addr_t iova;
+	uint32_t frame_inc = 0;
 	bool ubwc_enabled = false;
+	uint32_t image_buf_offset = 0, stride, slice_h;
+	int rc = 0;
 
 	update_buf = (struct cam_isp_hw_get_cmd_update *) cmd_args;
 	bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
@@ -4111,47 +4375,6 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 		if ((cfg->en_cfg) & (1 << wm_data->common_data->common_reg->frmheader_en_shift))
 			cfg->en_cfg &= ~(1 << wm_data->common_data->common_reg->frmheader_en_shift);
 
-		if (update_buf->wm_update->frame_header &&
-			!update_buf->wm_update->fh_enabled &&
-			wm_data->hw_regs->frame_header_addr) {
-
-			cfg->en_cfg |= (1 << wm_data->common_data->common_reg->frmheader_en_shift);
-			update_buf->wm_update->fh_enabled = true;
-			if (cam_smmu_is_expanded_memory()) {
-				iova_addr = CAM_36BIT_INTF_GET_IOVA_BASE(
-					update_buf->wm_update->frame_header);
-				iova_offset = CAM_36BIT_INTF_GET_IOVA_OFFSET(
-					update_buf->wm_update->frame_header);
-			} else {
-				iova_addr = update_buf->wm_update->frame_header;
-				iova_offset = 0;
-			}
-
-			if (iova_offset)
-				CAM_ERR(CAM_ISP, "VFE:%u Error, address not aligned! offset:0x%x",
-					bus_priv->common_data.core_index, iova_offset);
-
-			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-				wm_data->client_base + wm_data->hw_regs->frame_header_addr,
-				iova_addr);
-			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-				wm_data->client_base +
-				wm_data->hw_regs->frame_header_cfg,
-				update_buf->wm_update->local_id);
-			CAM_DBG(CAM_ISP,
-				"VFE:%u WM: %d en_cfg 0x%x frame_header %pK local_id %u",
-				bus_priv->common_data.core_index, wm_data->index, cfg->en_cfg,
-				update_buf->wm_update->frame_header,
-				update_buf->wm_update->local_id);
-		}
-
-		val = (cfg->height << 16) | cfg->width;
-
-		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-			wm_data->client_base + wm_data->hw_regs->image_cfg_0, val);
-		CAM_DBG(CAM_ISP, "VFE:%u WM:%d image height and width 0x%X",
-			bus_priv->common_data.core_index, wm_data->index, reg_val_pair[j-1]);
-
 		/* For initial configuration program all bus registers */
 		if (update_buf->use_scratch_cfg) {
 			stride = update_buf->wm_update->stride;
@@ -4161,72 +4384,16 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 			slice_h = io_cfg->planes[i].slice_height;
 		}
 
-		val = stride;
-		CAM_DBG(CAM_ISP, "VFE:%u io config stride val %u wm config stride: %u",
-			bus_priv->common_data.core_index, val, cfg->stride);
-		val = ALIGNUP(val, 16);
-		if (val != stride)
-			CAM_DBG(CAM_ISP, "VFE:%u Warning unaligned stride %u expected %u",
-				bus_priv->common_data.core_index, stride, val);
-
-		if (cfg->stride != val || !wm_data->init_cfg_done ||
-			((wm_data->out_rsrc_data->mc_based ||
-			wm_data->out_rsrc_data->cntxt_cfg_except) &&
-			!wm_data->mc_data[hw_cntxt_id].init_cfg_done) ||
-			wm_data->update_wm_stride) {
-			val = (cfg->stride ? cfg->stride : (cfg->stride = val));
-
-			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-				wm_data->client_base + wm_data->hw_regs->image_cfg_2, val);
-			CAM_DBG(CAM_ISP, "VFE:%u WM:%d image stride 0x%X",
-				bus_priv->common_data.core_index, wm_data->index,
-				reg_val_pair[j-1]);
+		/* For initial configuration program all bus registers */
+		if (!bus_priv->common_data.cmn_bus_cfg_updated) {
+			rc = cam_vfe_bus_ver3_update_wm_initial_config(bus_priv,
+					vfe_out_data, update_buf, i, reg_val_pair, &j);
+			if (rc)
+				goto error;
 		}
-
-		/*
-		 * For write master format update case, we check whether
-		 * the updated format matches with the io config format,
-		 * to help debug the wrong programming on a target who
-		 * doesn't support 2 decode formats on CSID.
-		 */
-		if (wm_data->update_wm_format &&
-			(!update_buf->use_scratch_cfg) && (io_cfg->format != cfg->format))
-			CAM_WARN(CAM_ISP,
-				"VFE:%u format mismatch, WM:%d %s cfg_fmt:%u io_cfg_fmt:%u",
-				bus_priv->common_data.core_index, wm_data->index,
-				vfe_out_data->wm_res[i]->res_name, cfg->format, io_cfg->format);
-
-		if (cam_vfe_bus_ver3_update_wm_packer_fmt(bus_priv, cfg, vfe_out_data, i)) {
-			CAM_ERR(CAM_ISP,
-				"VFE[%u] update_pkt fmt failed WM:%u %s format %u pack_fmt 0x%x",
-				bus_priv->common_data.core_index, wm_data->index,
-				vfe_out_data->wm_res[i]->res_name, cfg->format, cfg->pack_fmt);
-			return -EINVAL;
-		}
-
-		val = cfg->pack_fmt;
-		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-			wm_data->client_base + wm_data->hw_regs->packer_cfg, val);
-		CAM_DBG(CAM_ISP, "VFE:%u WM:%d image pack_fmt %d",
-			bus_priv->common_data.core_index, wm_data->index, reg_val_pair[j-1]);
 
 		if (wm_data->hw_regs->ubwc_regs && (bus_priv->bus_hw_info->ubwc_clients_mask &
 			BIT_ULL(wm_data->index))) {
-			if ((wm_data->out_rsrc_data->mc_based ||
-				wm_data->out_rsrc_data->cntxt_cfg_except) &&
-				wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data.ubwc_updated) {
-				wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data.ubwc_updated = false;
-				cam_vfe_bus_ver3_update_ubwc_regs(wm_data,
-					&wm_data->mc_data[hw_cntxt_id].ubwc_cfg_data,
-					reg_val_pair, i, &j);
-			} else if (wm_data->ubwc_cfg_data.ubwc_updated) {
-				wm_data->ubwc_cfg_data.ubwc_updated = false;
-				cam_vfe_bus_ver3_update_ubwc_regs(wm_data,
-					&wm_data->ubwc_cfg_data,
-					reg_val_pair, i, &j);
-
-			}
-
 			/* UBWC meta address */
 			if (ubwc_enabled) {
 				cam_vfe_bus_ver3_update_ubwc_meta_addr(
@@ -4254,13 +4421,6 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 			}
 		}
 
-		if (wm_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE) {
-			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-				wm_data->client_base + wm_data->hw_regs->image_cfg_1, cfg->h_init);
-			CAM_DBG(CAM_ISP, "VFE:%u WM:%d h_init 0x%X",
-				bus_priv->common_data.core_index, wm_data->index,
-				reg_val_pair[j-1]);
-		}
 
 		if (ubwc_enabled && (!update_buf->use_scratch_cfg))
 			image_buf_offset = io_cfg->planes[i].meta_size;
@@ -4270,37 +4430,11 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 		else
 			image_buf_offset = 0;
 
-		/* WM Image address */
-		iova = update_buf->wm_update->image_buf[i] +
-			image_buf_offset;
-
-		if (cam_smmu_is_expanded_memory()) {
-			iova_addr = CAM_36BIT_INTF_GET_IOVA_BASE(iova);
-			iova_offset = CAM_36BIT_INTF_GET_IOVA_OFFSET(iova);
-
-			/* Align frame inc to 256 as well */
-			frame_inc = CAM_36BIT_INTF_GET_IOVA_BASE(frame_inc);
-			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-				wm_data->client_base + wm_data->hw_regs->image_addr, iova_addr);
-
-			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-				wm_data->client_base + wm_data->hw_regs->addr_cfg, iova_offset);
-
-			CAM_DBG(CAM_ISP, "VFE:%u WM:%d image address:0x%X image offset: 0x%X",
-				bus_priv->common_data.core_index, wm_data->index,
-				reg_val_pair[j-3], reg_val_pair[j-1]);
-		} else {
-			iova_addr = iova;
-
-			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
-				wm_data->client_base + wm_data->hw_regs->image_addr, iova_addr);
-
-			CAM_DBG(CAM_ISP, "VFE:%u WM:%d image address 0x%X",
-				bus_priv->common_data.core_index,
-				wm_data->index, reg_val_pair[j-1]);
-		}
-
-		update_buf->wm_update->image_buf_offset[i] = image_buf_offset;
+		/* Setup WM addressing configuration */
+		rc = cam_vfe_bus_ver3_setup_wm_address(update_buf, i, image_buf_offset,
+			&frame_inc, wm_data, reg_val_pair, &j, bus_priv);
+		if (rc)
+			goto error;
 
 		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
 			wm_data->client_base + wm_data->hw_regs->frame_incr, frame_inc);
@@ -4319,8 +4453,26 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 					vfe_out_data->wm_res[i]->res_name, reg_val_pair[j-1]);
 			} else {
 				CAM_ERR(CAM_ISP, "io_cfg is NULL");
-				return -EINVAL;
+				rc = -EINVAL;
+				goto error;
 			}
+		}
+
+		/* Disable frame header in case it was previously enabled */
+		if ((cfg->en_cfg) & (1 << wm_data->common_data->common_reg->frmheader_en_shift))
+			cfg->en_cfg &= ~(1 << wm_data->common_data->common_reg->frmheader_en_shift);
+
+		if (update_buf->wm_update->frame_header &&
+			!update_buf->wm_update->fh_enabled &&
+			wm_data->hw_regs->frame_header_addr) {
+
+			rc = cam_vfe_bus_ver3_setup_frame_header_address(update_buf, wm_data,
+				reg_val_pair, &j, bus_priv, update_buf->wm_update->local_id,
+				&cfg->en_cfg);
+			if (rc)
+				goto error;
+
+			update_buf->wm_update->fh_enabled = true;
 		}
 
 		/* enable the WM */
@@ -4342,29 +4494,23 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 	}
 
 	num_regval_pairs = j / 2;
-	if (num_regval_pairs) {
-		size = cdm_util_ops->cdm_required_size_reg_random(num_regval_pairs);
+	rc = cam_vfe_bus_ver3_add_reg_pair_util(update_buf,
+		cdm_util_ops, bus_priv,
+		reg_val_pair, num_regval_pairs);
 
-		/* cdm util returns dwords, need to convert to bytes */
-		if ((size * 4) > update_buf->cmd.size) {
-			CAM_ERR(CAM_ISP,
-				"VFE:%u Failed! Buf size:%d insufficient, expected size:%d",
-				bus_priv->common_data.core_index, update_buf->cmd.size, size);
-			return -ENOMEM;
-		}
-
-		cdm_util_ops->cdm_write_regrandom(update_buf->cmd.cmd_buf_addr, num_regval_pairs,
-			reg_val_pair);
-
-		/* cdm util returns dwords, need to convert to bytes */
-		update_buf->cmd.used_bytes = size * 4;
-	} else {
-		CAM_DBG(CAM_ISP, "No reg val pairs. num_wms: %u VFE:%u",
-			vfe_out_data->num_wm, bus_priv->common_data.core_index);
-		update_buf->cmd.used_bytes = 0;
+	if (rc) {
+		CAM_ERR(CAM_ISP, "VFE[%u], Adding cmd buffer failed for out_type %d",
+			bus_priv->common_data.core_index, vfe_out_data->out_type);
 	}
 
-	return 0;
+	return rc;
+
+error:
+	CAM_ERR(CAM_ISP,
+		"VFE:%u WM update failed for out_type:%u num_buf:%u rc:%d",
+		bus_priv->common_data.core_index, vfe_out_data->out_type,
+		update_buf->wm_update->num_buf, rc);
+	return rc;
 }
 
 static int cam_vfe_bus_ver3_update_hfr(void *priv, void *cmd_args,
@@ -4953,6 +5099,524 @@ static int cam_vfe_bus_ver3_update_wm_config(
 
 	return 0;
 }
+
+static int cam_vfe_bus_ver3_common_update_hfr(
+	struct cam_vfe_bus_ver3_priv         *bus_priv,
+	struct cam_common_buf_cfg            *buf_cfg,
+	struct cam_vfe_bus_ver3_vfe_out_data *vfe_out_data,
+	uint32_t                              ctxt_id,
+	uint32_t                             *reg_val_idx,
+	uint32_t			     *reg_val_pair)
+
+{
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_data = NULL;
+	struct cam_common_wr_hfr_cfg              hfr_cfg = {0};
+	int                                       i = 0;
+	uintptr_t                                 src_addr = 0;
+	int                                       rc = 0;
+	size_t                                    buf_size = 0;
+
+	if (buf_cfg->handle_type == 1) {
+		if (copy_from_user(&hfr_cfg, u64_to_user_ptr(buf_cfg->mem_handle),
+			sizeof(hfr_cfg))) {
+			CAM_ERR(CAM_ISP, "Invalid User ptr");
+			return -EINVAL;
+		}
+
+	} else if (buf_cfg->handle_type == 2) {
+		rc = cam_mem_get_cpu_buf(buf_cfg->mem_handle,
+			&src_addr, &buf_size);
+		if (rc || !src_addr || !buf_size) {
+			CAM_INFO(CAM_ISP, "Invalid params for mem_handle %d", buf_cfg->mem_handle);
+			return -EINVAL;
+		}
+
+		/* Check if buffer is large enough for the config structure */
+		if (buf_cfg->offset + sizeof(hfr_cfg) > buf_size) {
+			CAM_ERR(CAM_ISP, "Buffer too small: size=%zu offset=%zu needed=%zu",
+				buf_size, buf_cfg->offset, sizeof(hfr_cfg));
+			cam_mem_put_cpu_buf(buf_cfg->mem_handle);
+			return -EINVAL;
+		}
+		src_addr += buf_cfg->offset;
+		memcpy(&hfr_cfg, (struct cam_common_wr_hfr_cfg *)src_addr, sizeof(hfr_cfg));
+
+		cam_mem_put_cpu_buf(buf_cfg->mem_handle);
+	}
+
+	for (i = 0; i < vfe_out_data->num_wm; i++) {
+
+		wm_data = vfe_out_data->wm_res[i]->res_priv;
+
+		wm_data->irq_subsample_period = hfr_cfg.irq_subsample_period;
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+			MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->irq_subsample_period,
+			hfr_cfg.irq_subsample_period);
+
+		wm_data->irq_subsample_pattern = hfr_cfg.irq_subsample_pattern;
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+			MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->irq_subsample_pattern,
+			hfr_cfg.irq_subsample_pattern);
+
+		wm_data->framedrop_period = hfr_cfg.frm_drop_period;
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+			MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->framedrop_period,
+			wm_data->framedrop_period);
+
+		wm_data->framedrop_pattern = hfr_cfg.frm_drop_pattern;
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+			MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->framedrop_pattern,
+			wm_data->framedrop_pattern);
+	}
+
+	return rc;
+}
+
+static int cam_vfe_bus_ver3_common_update_wm_cfg(
+	struct cam_vfe_bus_ver3_priv             *bus_priv,
+	struct cam_vfe_bus_ver3_wm_cfg_data      *wm_cfg,
+	struct cam_common_wr_planar_stream_cfg   *stream_cfg,
+	struct cam_vfe_bus_ver3_vfe_out_data     *vfe_out_data,
+	uint32_t                                  plane_id,
+	uint32_t                                 *reg_val_idx,
+	uint32_t				 *reg_val_pair)
+{
+	struct cam_vfe_bus_ver3_reg_offset_common *common_reg;
+	bool                                       bw_limit_en = false;
+	bool                                       virtual_frame_en = false;
+	uint32_t                                   val = 0;
+	struct cam_vfe_bus_ver3_wm_resource_data  *wm_data;
+	int rc = 0;
+
+	common_reg = bus_priv->common_data.common_reg;
+
+	wm_data = vfe_out_data->wm_res[plane_id]->res_priv;
+	wm_cfg->width = stream_cfg->image_width;
+
+	if (plane_id == PLANE_C)
+		wm_cfg->height = stream_cfg->image_height / 2;
+	else
+		wm_cfg->height = stream_cfg->image_height;
+
+	wm_cfg->stride = stream_cfg->image_stride;
+	wm_cfg->format = stream_cfg->format;
+	wm_data->wm_mode = stream_cfg->mode;
+	wm_cfg->h_init = stream_cfg->h_init;
+	wm_cfg->bw_counter_limit = stream_cfg->bw_counter_limit;
+	virtual_frame_en = stream_cfg->feature_en_mask & CAM_COMMON_WR_VIRTUAL_FRAME_EN;
+	wm_data->rcs_en = stream_cfg->feature_en_mask & CAM_COMMON_WR_RCS_EN;
+	bw_limit_en = stream_cfg->feature_en_mask & CAM_COMMON_WR_BW_LIMIT_EN;
+
+	if ((vfe_out_data->out_type >= CAM_VFE_BUS_VER3_VFE_OUT_RDI0) &&
+		(vfe_out_data->out_type <= CAM_VFE_BUS_VER3_VFE_OUT_RDI4)) {
+		rc = cam_vfe_bus_ver3_config_rdi_wm(wm_data);
+		if (rc < 0) {
+			CAM_ERR(CAM_ISP, "Config RDI WM failed for out_type=%d, rc=%d",
+				vfe_out_data->out_type, rc);
+			return rc;
+		}
+	}
+
+	/* packer_cfg */
+	rc = cam_vfe_bus_ver3_update_wm_packer_fmt(bus_priv, wm_cfg, vfe_out_data, plane_id);
+	if (rc < 0) {
+		CAM_ERR(CAM_ISP, "Update WM Packer Format failed for out_type=%d, rc=%d",
+			vfe_out_data->out_type, rc);
+		return rc;
+	}
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + wm_data->hw_regs->packer_cfg, wm_cfg->pack_fmt);
+
+	/* stride */
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + wm_data->hw_regs->image_cfg_2, wm_cfg->stride);
+
+	/* update h_init */
+	if (wm_data->wm_mode == CAM_VFE_WM_LINE_BASED_MODE) {
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->image_cfg_1, wm_cfg->h_init);
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%d h_init 0x%X",
+			bus_priv->common_data.core_index, wm_data->index,
+			reg_val_pair[*reg_val_idx - 1]);
+	}
+
+	/* update width and height */
+	val = (wm_cfg->height << 16) | wm_cfg->width;
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + wm_data->hw_regs->image_cfg_0, val);
+
+	/* enable WM, and mode */
+	if (stream_cfg->wm_enable)
+		wm_cfg->en_cfg = ((wm_data->wm_mode << common_reg->wm_mode_shift) |
+			(virtual_frame_en << common_reg->virtual_frm_en_shift) |
+			(1 << common_reg->wm_en_shift));
+	else
+		wm_cfg->en_cfg = 0;
+
+	if (wm_data->rcs_en)
+		wm_cfg->en_cfg |=
+			bus_priv->bus_hw_info->bus_client_reg[wm_data->index].rcs_en_mask;
+
+	/* update bw_limit if enabled */
+	if (bw_limit_en) {
+		val = (bw_limit_en | (wm_cfg->bw_counter_limit << 1));
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+			MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + wm_data->hw_regs->bw_limiter_addr, val);
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%d bw_limit 0x%X", wm_data->common_data->core_index,
+			wm_data->index, reg_val_pair[*reg_val_idx-1]);
+	}
+
+	return rc;
+}
+
+static int cam_vfe_bus_ver3_common_wm_stream_cfg(
+	struct cam_vfe_bus_ver3_priv         *bus_priv,
+	struct cam_common_buf_cfg            *buf_cfg,
+	struct cam_vfe_bus_ver3_vfe_out_data *vfe_out_data,
+	uint32_t                              ctxt_id,
+	uint32_t                             *reg_val_idx,
+	uint32_t                             *reg_val_pair)
+
+{
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_data = NULL;
+	struct cam_common_wr_planar_stream_cfg   *stream_cfg = NULL;
+	struct cam_vfe_bus_ver3_wm_cfg_data      *wm_cfg = NULL;
+	struct cam_common_wr_stream_cfg           cfg = {0};
+	int                                       i = 0;
+	uintptr_t                                 src_addr = 0;
+	int                                       rc = 0;
+	size_t                                    buf_size = 0;
+
+	if (buf_cfg->handle_type == 1) {
+		if (copy_from_user(&cfg, u64_to_user_ptr(buf_cfg->mem_handle), sizeof(cfg))) {
+			CAM_ERR(CAM_ISP, "Invalid User ptr");
+			return -EINVAL;
+		}
+
+	} else if (buf_cfg->handle_type == 2) {
+		rc = cam_mem_get_cpu_buf(buf_cfg->mem_handle,
+			&src_addr, &buf_size);
+		if (rc || !src_addr || !buf_size) {
+			CAM_ERR(CAM_ISP, "Invalid params for mem_handle %d", buf_cfg->mem_handle);
+			return -EINVAL;
+		}
+
+		/* Check if buffer is large enough for the config structure */
+		if (buf_cfg->offset + sizeof(cfg) > buf_size) {
+			CAM_ERR(CAM_ISP, "Buffer too small: size=%zu offset=%zu needed=%zu",
+				buf_size, buf_cfg->offset, sizeof(cfg));
+			cam_mem_put_cpu_buf(buf_cfg->mem_handle);
+			return -EINVAL;
+		}
+
+		src_addr += buf_cfg->offset;
+		memcpy(&cfg, (struct cam_common_wr_stream_cfg *)src_addr, sizeof(cfg));
+
+		cam_mem_put_cpu_buf(buf_cfg->mem_handle);
+	}
+
+	if (!cfg.num_valid_planes || cfg.num_valid_planes > CAM_PACKET_MAX_PLANES ||
+	    cfg.num_valid_planes > vfe_out_data->num_wm) {
+		CAM_ERR(CAM_ISP, "Invalid num_valid_planes:%u (max:%u, num_wm:%u)",
+			cfg.num_valid_planes, CAM_PACKET_MAX_PLANES, vfe_out_data->num_wm);
+		return -EINVAL;
+	}
+
+	for (i = 0; i < cfg.num_valid_planes; i++) {
+		stream_cfg = &cfg.stream_cfg[i];
+
+		/* Check for NULL pointer before dereferencing */
+		if (!vfe_out_data->wm_res[i]) {
+			CAM_ERR(CAM_ISP, "NULL wm_res at index %d", i);
+			return -EINVAL;
+		}
+
+		wm_data = vfe_out_data->wm_res[i]->res_priv;
+
+		if (vfe_out_data->mc_based)
+			wm_cfg = &wm_data->mc_data[ctxt_id].cfg;
+		else
+			wm_cfg = &wm_data->cfg;
+
+		rc = cam_vfe_bus_ver3_common_update_wm_cfg(bus_priv, wm_cfg,
+			stream_cfg, vfe_out_data, i, reg_val_idx, reg_val_pair);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to update WM cfg for plane %d, rc=%d", i, rc);
+			return rc;
+		}
+	}
+
+	return rc;
+}
+
+static int cam_vfe_bus_ver3_common_update_ubwc_cfg(
+	struct cam_vfe_bus_ver3_priv               *bus_priv,
+	struct cam_vfe_bus_ver3_wm_ubwc_cfg_data   *wm_cfg,
+	struct cam_common_wr_ubwc_planar_cfg     *stream_cfg,
+	struct cam_vfe_bus_ver3_vfe_out_data       *vfe_out_data,
+	uint32_t                                    plane_id,
+	uint32_t                                   *reg_val_idx,
+	uint32_t				   *reg_val_pair)
+{
+	struct cam_vfe_bus_ver3_wm_resource_data  *wm_data;
+	struct cam_vfe_bus_ver3_reg_offset_ubwc_client *ubwc_regs;
+
+	wm_data = vfe_out_data->wm_res[plane_id]->res_priv;
+	ubwc_regs = wm_data->hw_regs->ubwc_regs;
+
+	wm_cfg->ubwc_meta_cfg = stream_cfg->meta_stride;
+
+	wm_cfg->ubwc_lossy_threshold_0 = (stream_cfg->min_delta_dark[0]) |
+						(stream_cfg->min_delta_dark[1] << 8) |
+						(stream_cfg->min_delta_dark[2] << 16);
+
+	wm_cfg->ubwc_lossy_threshold_1 = (stream_cfg->bright_delta_dark[0]) |
+						(stream_cfg->bright_delta_dark[1] << 8) |
+						(stream_cfg->bright_delta_dark[2] << 16);
+
+	wm_cfg->ubwc_lossy_threshold_2 = (stream_cfg->count_thresh_min) |
+						(stream_cfg->lossy_init << 8) |
+						(stream_cfg->thresh_pix_sum_depth << 16);
+
+	wm_cfg->ubwc_ctrl_2 = (stream_cfg->lossy_mode << 4) | stream_cfg->ubwc_ver;
+
+	wm_cfg->ubwc_offset_lossy_variance = stream_cfg->offset_table_var_option_id |
+		(stream_cfg->offset_table_var_th_luma << 8) |
+		(stream_cfg->offset_table_var_th_chroma << 16);
+
+	wm_cfg->ubwc_mode_cfg = (stream_cfg->format_desc << 16) |
+		(stream_cfg->bpp_indicator << 12) | (stream_cfg->ubwc_format << 4) |
+		(stream_cfg->compress_en << 1) | (stream_cfg->ubwc_en);
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+		MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + ubwc_regs->lossy_thresh0,
+		wm_cfg->ubwc_lossy_threshold_0);
+	CAM_DBG(CAM_ISP, "VFE:%u WM:%d lossy_thresh0 0x%X", wm_data->common_data->core_index,
+		wm_data->index, reg_val_pair[*reg_val_idx-1]);
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+		MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + ubwc_regs->lossy_thresh1,
+		wm_cfg->ubwc_lossy_threshold_1);
+	CAM_DBG(CAM_ISP, "VFE:%u WM:%d lossy_thresh1 0x%X", wm_data->common_data->core_index,
+		wm_data->index, reg_val_pair[*reg_val_idx-1]);
+
+	/* Write lossy_thresh2 only if supported by target */
+	if (bus_priv->bus_hw_info->support_lossy_thresh2) {
+		CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+			MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+			wm_data->client_base + ubwc_regs->lossy_thresh2,
+			wm_cfg->ubwc_lossy_threshold_2);
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%d lossy_thresh2 0x%X",
+			wm_data->common_data->core_index,
+			wm_data->index, reg_val_pair[*reg_val_idx-1]);
+	}
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+		MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + ubwc_regs->ctrl_2,
+		wm_cfg->ubwc_ctrl_2);
+	CAM_DBG(CAM_ISP, "VFE:%u WM:%d ubwc_ctrl_2 0x%X", wm_data->common_data->core_index,
+		wm_data->index, reg_val_pair[*reg_val_idx-1]);
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+		MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + ubwc_regs->mode_cfg,
+		wm_cfg->ubwc_mode_cfg);
+	CAM_DBG(CAM_ISP, "VFE:%u WM:%d ubwc_mode_cfg 0x%X", wm_data->common_data->core_index,
+		wm_data->index, reg_val_pair[*reg_val_idx-1]);
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+		MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + ubwc_regs->off_lossy_var,
+		wm_cfg->ubwc_offset_lossy_variance);
+	CAM_DBG(CAM_ISP, "VFE:%u WM:%d off_lossy_var 0x%X", wm_data->common_data->core_index,
+		wm_data->index, reg_val_pair[*reg_val_idx-1]);
+
+	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+		MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,
+		wm_data->client_base + ubwc_regs->meta_cfg,
+		wm_cfg->ubwc_meta_cfg);
+	CAM_DBG(CAM_ISP, "VFE:%u WM:%d meta cfg 0x%X", wm_data->common_data->core_index,
+		wm_data->index, reg_val_pair[*reg_val_idx-1]);
+
+	return 0;
+}
+
+static int cam_vfe_bus_ver3_common_ubwc_stream_cfg(
+	struct cam_vfe_bus_ver3_priv         *bus_priv,
+	struct cam_common_buf_cfg            *buf_cfg,
+	struct cam_vfe_bus_ver3_vfe_out_data *vfe_out_data,
+	uint32_t                              ctxt_id,
+	uint32_t                             *reg_val_idx,
+	uint32_t                             *reg_val_pair)
+
+{
+	struct cam_vfe_bus_ver3_wm_resource_data  *wm_data = NULL;
+	struct cam_common_wr_ubwc_planar_cfg      *ubwc_cfg;
+	struct cam_vfe_bus_ver3_wm_ubwc_cfg_data  *wm_ubwc_cfg = NULL;
+	struct cam_common_wr_ubwc_cfg              cfg = {0};
+	int                                        i = 0;
+	uintptr_t                                  src_addr = 0;
+	int                                        rc = 0;
+	size_t                                     buf_size = 0;
+
+	if (buf_cfg->handle_type == 1) {
+		if (copy_from_user(&cfg, u64_to_user_ptr(buf_cfg->mem_handle), sizeof(cfg))) {
+			CAM_ERR(CAM_ISP, "Invalid User ptr");
+			return -EINVAL;
+		}
+
+	} else if (buf_cfg->handle_type == 2) {
+		rc = cam_mem_get_cpu_buf(buf_cfg->mem_handle,
+			&src_addr, &buf_size);
+
+		if (rc || !src_addr || !buf_size) {
+			CAM_ERR(CAM_ISP, "Invalid params for mem_handle %d", buf_cfg->mem_handle);
+			return -EINVAL;
+		}
+
+		/* Check if buffer is large enough for the config structure */
+		if (buf_cfg->offset + sizeof(cfg) > buf_size) {
+			CAM_ERR(CAM_ISP, "Buffer too small: size=%zu offset=%zu needed=%zu",
+				buf_size, buf_cfg->offset, sizeof(cfg));
+			cam_mem_put_cpu_buf(buf_cfg->mem_handle);
+			return -EINVAL;
+		}
+		src_addr += buf_cfg->offset;
+		memcpy(&cfg, (struct cam_common_wr_ubwc_cfg *)src_addr, sizeof(cfg));
+
+		cam_mem_put_cpu_buf(buf_cfg->mem_handle);
+	}
+
+	if (!cfg.num_valid_planes || cfg.num_valid_planes > CAM_PACKET_MAX_PLANES ||
+	    cfg.num_valid_planes > vfe_out_data->num_wm) {
+		CAM_ERR(CAM_ISP, "Invalid num_valid_planes:%u (max:%u, num_wm:%u)",
+			cfg.num_valid_planes, CAM_PACKET_MAX_PLANES, vfe_out_data->num_wm);
+		return -EINVAL;
+	}
+
+	for (i = 0; i < cfg.num_valid_planes; i++) {
+		ubwc_cfg = &cfg.ubwc_cfg[i];
+
+		/* Check for NULL pointer before dereferencing */
+		if (!vfe_out_data->wm_res[i]) {
+			CAM_ERR(CAM_ISP, "NULL wm_res at index %d", i);
+			return -EINVAL;
+		}
+
+		wm_data = vfe_out_data->wm_res[i]->res_priv;
+
+		if (vfe_out_data->mc_based)
+			wm_ubwc_cfg = &wm_data->mc_data[ctxt_id].ubwc_cfg_data;
+		else
+			wm_ubwc_cfg = &wm_data->ubwc_cfg_data;
+
+		cam_vfe_bus_ver3_common_update_ubwc_cfg(bus_priv, wm_ubwc_cfg,
+			ubwc_cfg, vfe_out_data, i, reg_val_idx, reg_val_pair);
+	}
+
+	return rc;
+}
+
+static int cam_vfe_bus_ver3_common_wr_cfg(
+	struct cam_vfe_bus_ver3_priv *bus_priv,
+	void *cmd_args, uint32_t arg_size)
+{
+	struct cam_isp_hw_get_cmd_update         *update_data;
+	struct cam_vfe_bus_ver3_vfe_out_data     *vfe_out_data = NULL;
+	struct cam_common_buf_cfg                *buf_cfg = NULL;
+	struct cam_common_bus_wr_port_cfg        *port_cfg = NULL;
+	uint32_t                                 *reg_val_pair = 0;
+	uint32_t                                  num_it = 0;
+	unsigned long                             ctxt_mask = 0;
+	uint32_t                                  ctxt_id = 0;
+	uint32_t                                  reg_val_idx = 0;
+	int                                       i, j = 0, rc = 0;
+
+	update_data = (struct cam_isp_hw_get_cmd_update *)cmd_args;
+
+	vfe_out_data = (struct cam_vfe_bus_ver3_vfe_out_data *)update_data->res->res_priv;
+	if (!vfe_out_data || !vfe_out_data->common_data->cdm_util_ops) {
+		CAM_ERR(CAM_ISP, "Invalid data");
+		return -EINVAL;
+	}
+
+	port_cfg = (struct cam_common_bus_wr_port_cfg *)update_data->data;
+	if (!port_cfg) {
+		CAM_ERR(CAM_ISP, "Invalid port cfg for out_type %d", vfe_out_data->out_type);
+		return -EINVAL;
+	}
+
+	reg_val_pair = &bus_priv->common_data.io_buf_update[0];
+
+	if (vfe_out_data->mc_based)
+		num_it = hweight32(port_cfg->hw_ctxt_mask);
+	else
+		num_it = 1;
+
+	ctxt_mask = port_cfg->hw_ctxt_mask;
+
+	for (i = 0; i < num_it; i++) {
+
+		if (vfe_out_data->mc_based) {
+			ctxt_id = ffs(ctxt_mask) - 1;
+			clear_bit(ctxt_id, &ctxt_mask);
+
+			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
+				MAX_REG_VAL_PAIR_SIZE, reg_val_idx,
+				bus_priv->common_data.bus_wr_base +
+				bus_priv->common_data.common_reg->ctxt_sel,
+				ctxt_id << bus_priv->common_data.common_reg->mc_write_sel_shift);
+		}
+
+		for (j = 0; j < port_cfg->num_valid_cfg; j++) {
+
+			buf_cfg = &port_cfg->cfg[j];
+
+			switch (buf_cfg->cfg_type) {
+			case CAM_COMMON_STREAM_CFG_TYPE:
+				rc = cam_vfe_bus_ver3_common_wm_stream_cfg(bus_priv, buf_cfg,
+					vfe_out_data, ctxt_id, &reg_val_idx, reg_val_pair);
+				break;
+
+			case CAM_COMMON_UBWC_CFG_TYPE:
+				rc = cam_vfe_bus_ver3_common_ubwc_stream_cfg(bus_priv, buf_cfg,
+					vfe_out_data, ctxt_id, &reg_val_idx, reg_val_pair);
+				break;
+
+			case CAM_COMMON_HFR_CFG_TYPE:
+				rc = cam_vfe_bus_ver3_common_update_hfr(bus_priv, buf_cfg,
+					vfe_out_data, ctxt_id, &reg_val_idx, reg_val_pair);
+				break;
+			default:
+				rc = -EINVAL;
+				break;
+			}
+
+			if (rc < 0) {
+				CAM_ERR(CAM_ISP, "Config type %u failed for ctxt %u: %d",
+					buf_cfg->cfg_type, ctxt_id, rc);
+				return rc;
+			}
+		}
+	}
+
+	rc = cam_vfe_bus_ver3_add_reg_pair_util(update_data,
+		bus_priv->common_data.cdm_util_ops, bus_priv,
+		reg_val_pair, reg_val_idx / 2);
+
+	bus_priv->common_data.cmn_bus_cfg_updated = true;
+	return rc;
+}
+
 
 static int cam_vfe_bus_update_bw_limiter(
 	void *priv, void *cmd_args, uint32_t arg_size)
@@ -5785,6 +6449,11 @@ static int cam_vfe_bus_ver3_process_cmd(
 		bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
 		rc = cam_vfe_bus_ver3_trigger_err_irq(bus_priv);
 		break;
+	case CAM_COMMON_BUS_WR_CFG_BLOB:
+		bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
+		rc = cam_vfe_bus_ver3_common_wr_cfg(bus_priv, cmd_args, arg_size);
+		break;
+
 	default:
 		CAM_ERR_RATE_LIMIT(CAM_ISP, "VFE:%u Invalid camif process command:%d",
 			priv->hw_intf->hw_idx, cmd_type);
