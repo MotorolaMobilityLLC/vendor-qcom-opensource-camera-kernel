@@ -38,22 +38,22 @@ struct cam_isp_hw_mgr_ctx {
  * struct cam_isp_hw_mgr - ISP HW Manager common object
  *
  * @worker_pool:              Worker pool
+ * @scratch_buf_addr:         scratch buffer address (not for IFE)
  * @img_iommu_hdl:            iommu memory handle for regular image buffer
  * @img_iommu_hdl_secure:     iommu memory handle for secure image buffer
  * @cmd_iommu_hdl:            iommu memory handle for regular command buffer
- * @cmd_iommu_hdl:            iommu memory handle for secure command buffer
+ * @cmd_iommu_hdl_secure:     iommu memory handle for secure command buffer
  * @scratch_buf_range:        scratch buffer range (not for IFE)
- * @scratch_buf_addr:         scratch buffer address (not for IFE)
  *
  */
 struct cam_isp_hw_mgr {
 	void                           *worker_pool[CAM_CTX_MAX];
+	dma_addr_t                      scratch_buf_addr;
 	int                             img_iommu_hdl;
 	int                             img_iommu_hdl_secure;
 	int                             cmd_iommu_hdl;
 	int                             cmd_iommu_hdl_secure;
 	uint32_t                        scratch_buf_range;
-	dma_addr_t                      scratch_buf_addr;
 };
 
 /**
@@ -79,16 +79,17 @@ struct cam_isp_framehdr_buf_done {
  * struct cam_isp_hw_mgr_res- HW resources for the ISP hw manager
  *
  * @list:                used by the resource list
+ * @hw_res:              hw layer resource array. For single ISP, only one ISP
+ *                       hw resource will be acquired. For dual ISP, two hw
+ *                       resources from different ISP HW device will be
+ *                       acquired
+ * @buf_done_frameheader_info: frame header buf done info
  * @res_type:            ISP manager resource type
  * @res_id:              resource id based on the resource type for root or
  *                       leaf resource, it matches the KMD interface port id.
  *                       For branch resource, it is defined by the ISP HW
  *                       layer
  * @is_dual_isp          is dual isp hw resource
- * @hw_res:              hw layer resource array. For single ISP, only one ISP
- *                       hw resource will be acquired. For dual ISP, two hw
- *                       resources from different ISP HW device will be
- *                       acquired
  * @is_secure            informs whether the resource is in secure mode or not
  * @num_children:        number of the child resource node.
  * @hw_ctxt_id:          HW context ID mask corresponding to this resource
@@ -99,11 +100,11 @@ struct cam_isp_framehdr_buf_done {
  */
 struct cam_isp_hw_mgr_res {
 	struct list_head                 list;
+	struct cam_isp_resource_node    *hw_res[CAM_ISP_HW_SPLIT_MAX];
+	struct cam_isp_framehdr_buf_done buf_done_frameheader_info;
 	enum cam_isp_resource_type       res_type;
 	uint32_t                         res_id;
 	uint32_t                         is_dual_isp;
-	struct cam_isp_resource_node    *hw_res[CAM_ISP_HW_SPLIT_MAX];
-	struct cam_isp_framehdr_buf_done buf_done_frameheader_info;
 	uint32_t                         is_secure;
 	uint32_t                         num_children;
 	uint32_t                         hw_ctxt_id_mask;

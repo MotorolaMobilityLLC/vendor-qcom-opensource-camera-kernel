@@ -289,19 +289,19 @@ struct cam_vfe_bus_ver3_reg_offset_bus_client {
  * @Brief:        HW capability of VFE Bus Client
  */
 struct cam_vfe_bus_ver3_vfe_out_hw_info {
-	enum cam_vfe_bus_ver3_vfe_out_type  vfe_out_type;
 	uint64_t                            pid_mask;
+	uint32_t                           *mid;
+	uint8_t                            *name[PLANE_MAX];
+	enum cam_vfe_bus_ver3_vfe_out_type  vfe_out_type;
 	uint32_t                            max_width;
 	uint32_t                            max_height;
 	uint32_t                            source_group;
-	uint32_t                           *mid;
 	uint32_t                            num_mid;
 	uint32_t                            num_wm;
 	uint32_t                            line_based;
 	uint32_t                            wm_idx[PLANE_MAX];
 	uint32_t                            mc_grp_shift;
 	uint32_t                            early_done_mask;
-	uint8_t                            *name[PLANE_MAX];
 	bool                                mc_based;
 	bool                                cntxt_cfg_except;
 };

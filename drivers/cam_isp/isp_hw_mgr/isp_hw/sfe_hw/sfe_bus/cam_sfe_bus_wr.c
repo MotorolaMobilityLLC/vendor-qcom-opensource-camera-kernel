@@ -161,26 +161,22 @@ struct cam_sfe_bus_wr_comp_grp_data {
 };
 
 struct cam_sfe_bus_wr_out_data {
-	uint32_t                              out_type;
-	uint32_t                              source_group;
-	struct cam_sfe_bus_wr_common_data    *common_data;
-	struct cam_sfe_bus_wr_priv           *bus_priv;
-
-	uint32_t                           num_wm;
-	struct cam_isp_resource_node      *wm_res;
-
-	struct cam_isp_resource_node      *comp_grp;
-	struct list_head                   sfe_out_list;
-
-	uint32_t                           is_master;
-	uint32_t                           is_dual;
-
-	uint32_t                           format;
-	uint32_t                           max_width;
-	uint32_t                           max_height;
-	struct cam_cdm_utils_ops          *cdm_util_ops;
-	uint32_t                           secure_mode;
-	void                              *priv;
+	struct cam_sfe_bus_wr_common_data  *common_data;
+	struct cam_sfe_bus_wr_priv         *bus_priv;
+	struct cam_isp_resource_node       *wm_res;
+	struct cam_isp_resource_node       *comp_grp;
+	struct list_head                    sfe_out_list;
+	struct cam_cdm_utils_ops           *cdm_util_ops;
+	void                               *priv;
+	uint32_t                            out_type;
+	uint32_t                            source_group;
+	uint32_t                            num_wm;
+	uint32_t                            is_master;
+	uint32_t                            is_dual;
+	uint32_t                            format;
+	uint32_t                            max_width;
+	uint32_t                            max_height;
+	uint32_t                            secure_mode;
 };
 
 struct cam_sfe_bus_wr_priv {

@@ -195,6 +195,7 @@ struct cam_sfe_top_irq_evt_payload {
  *                           BUS related to SFE resources
  *
  * @list:                    list_head node for the payload
+ * @ts:                      Timestamp
  * @core_index:              Index of SFE HW that generated this IRQ event
  * @irq_reg_val              Bus irq register status
  * @ccif_violation_status    ccif violation status
@@ -202,11 +203,11 @@ struct cam_sfe_top_irq_evt_payload {
  * @image_size_vio_sts       image size violations status
  * @error_type:              Identify different errors
  * @evt_id:                  IRQ event
- * @ts:                      Timestamp
  * @last_consumed_addr:      Last consumed addr for resource
  */
 struct cam_sfe_bus_wr_irq_evt_payload {
 	struct list_head           list;
+	struct cam_isp_timestamp   ts;
 	uint32_t                   core_index;
 	uint32_t                   irq_reg_val[CAM_SFE_BUS_WR_IRQ_REGISTERS_MAX];
 	uint32_t                   ccif_violation_status;
@@ -214,7 +215,6 @@ struct cam_sfe_bus_wr_irq_evt_payload {
 	uint32_t                   image_size_violation_status;
 	uint32_t                   error_type;
 	uint32_t                   evt_id;
-	struct cam_isp_timestamp   ts;
 	uint32_t                   last_consumed_addr;
 };
 
@@ -227,10 +227,10 @@ struct cam_sfe_bus_wr_irq_evt_payload {
  * @list:                    list_head node for the payload
  * @core_index:              Index of SFE HW that generated this IRQ event
  * @irq_reg_val              Bus irq register status
+ * @evt_id:                  IRQ event
  * @constraint_violation     constraint violation
  * @ccif_violation:          CCIF violation
  * @error_type:              Identify different errors
- * @evt_id:                  IRQ event
  * @ts:                      Timestamp
  */
 struct cam_sfe_bus_rd_irq_evt_payload {
@@ -238,10 +238,10 @@ struct cam_sfe_bus_rd_irq_evt_payload {
 	uint32_t                   core_index;
 	uint32_t                   irq_reg_val[
 		CAM_SFE_BUS_RD_IRQ_REGISTERS_MAX];
+	uint32_t                   evt_id;
 	uint32_t                   constraint_violation;
 	uint32_t                   ccif_violation;
 	uint32_t                   error_type;
-	uint32_t                   evt_id;
 	struct cam_isp_timestamp   ts;
 };
 
@@ -286,48 +286,47 @@ struct cam_sfe_hw_sfe_bus_rd_acquire_args {
  *
  * @rsrc_node:               Pointer to Resource Node object, filled if acquire
  *                           is successful
+ * @cdm_ops:                 CDM operations
+ * @in_port:                 in port info
  * @res_id:                  Unique Identity of port to associate with this
  *                           resource.
- * @cdm_ops:                 CDM operations
  * @is_dual:                 Dual mode usecase
- * @in_port:                 in port info
  * @is_offline:              Flag to indicate Offline IFE
  */
 struct cam_sfe_hw_sfe_in_acquire_args {
 	struct cam_isp_resource_node         *rsrc_node;
-	uint32_t                              res_id;
 	struct cam_cdm_utils_ops             *cdm_ops;
-	uint32_t                              is_dual;
 	struct cam_isp_in_port_generic_info  *in_port;
+	uint32_t                              res_id;
+	uint32_t                              is_dual;
 	bool                                  is_offline;
 };
-
 /*
  * struct cam_sfe_hw_sfe_out_acquire_args:
  *
  * @rsrc_node:               Pointer to Resource Node object, filled if acquire
  *                           is successful
  * @out_port_info:           Output Port details to acquire
+ * @cdm_ops:                 CDM operations
+ * @split_id:                In case of Dual SFE, this is Left or Right.
  * @unique_id:               Unique Identity of Context to associate with this
  *                           resource. Used for composite grouping of multiple
  *                           resources in the same context
  * @is_dual:                 Dual SFE or not
- * @split_id:                In case of Dual SFE, this is Left or Right.
- * @is_master:               In case of Dual SFE, this is Master or Slave.
- * @cdm_ops:                 CDM operations
- * @use_wm_pack:             Flag to indicalte packing at WM side
  * @comp_grp_id:             SFE bus comp group id
+ * @is_master:               In case of Dual SFE, this is Master or Slave.
+ * @use_wm_pack:             Flag to indicalte packing at WM side
  */
 struct cam_sfe_hw_sfe_out_acquire_args {
 	struct cam_isp_resource_node         *rsrc_node;
 	struct cam_isp_out_port_generic_info *out_port_info;
+	struct cam_cdm_utils_ops             *cdm_ops;
+	enum cam_isp_hw_split_id              split_id;
 	uint32_t                              unique_id;
 	uint32_t                              is_dual;
-	enum cam_isp_hw_split_id              split_id;
-	uint32_t                              is_master;
-	struct cam_cdm_utils_ops             *cdm_ops;
-	bool                                  use_wm_pack;
 	uint32_t                              comp_grp_id;
+	uint32_t                              is_master;
+	bool                                  use_wm_pack;
 };
 
 /*

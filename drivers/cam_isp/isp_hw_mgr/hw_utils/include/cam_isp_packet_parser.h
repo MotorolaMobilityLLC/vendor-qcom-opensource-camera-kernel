@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025, Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_ISP_HW_PARSER_H_
@@ -45,14 +45,14 @@ struct cam_isp_generic_blob_info {
 /*
  * struct cam_isp_frame_header_info
  *
- * @frame_header_enable:    Enable frame header
  * @frame_header_iova_addr: frame header iova
  * @frame_header_res_id:    res id for which frame header is enabled
+ * @frame_header_enable:    Enable frame header
  */
 struct cam_isp_frame_header_info {
-	bool                     frame_header_enable;
 	uint64_t                 frame_header_iova_addr;
 	uint32_t                 frame_header_res_id;
+	bool                     frame_header_enable;
 };
 
 /*

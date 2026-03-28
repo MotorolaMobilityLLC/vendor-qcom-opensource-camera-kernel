@@ -230,50 +230,44 @@ struct cam_tfe_top_hw_info {
 };
 
 struct cam_tfe_hw_info {
-	uint32_t    top_irq_mask[CAM_TFE_TOP_IRQ_REG_NUM];
-	uint32_t    top_irq_clear[CAM_TFE_TOP_IRQ_REG_NUM];
-	uint32_t    top_irq_status[CAM_TFE_TOP_IRQ_REG_NUM];
-	uint32_t    top_irq_cmd;
-	uint32_t    global_clear_bitmask;
-
-	uint32_t    bus_irq_mask[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
-	uint32_t    bus_irq_clear[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
-	uint32_t    bus_irq_status[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
-	uint32_t    bus_irq_cmd;
-
-	uint32_t    bus_violation_reg;
-	uint32_t    bus_overflow_reg;
-	uint32_t    bus_image_size_vilation_reg;
-	uint32_t    bus_overflow_clear_cmd;
-	uint32_t    debug_status_top;
-
-	uint32_t    reset_irq_mask[CAM_TFE_TOP_IRQ_REG_NUM];
-	uint32_t    error_irq_mask[CAM_TFE_TOP_IRQ_REG_NUM];
-	uint32_t    bus_reg_irq_mask[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
-	uint32_t    bus_error_irq_mask[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
-
-	uint32_t    num_clc;
 	struct cam_tfe_clc_hw_status  *clc_hw_status_info;
-
-	uint32_t    top_version;
-	void       *top_hw_info;
-
-	uint32_t    bus_version;
-	void       *bus_hw_info;
+	void        *bus_hw_info;
+	void        *top_hw_info;
+	uint32_t     top_irq_mask[CAM_TFE_TOP_IRQ_REG_NUM];
+	uint32_t     top_irq_clear[CAM_TFE_TOP_IRQ_REG_NUM];
+	uint32_t     top_irq_status[CAM_TFE_TOP_IRQ_REG_NUM];
+	uint32_t     top_irq_cmd;
+	uint32_t     global_clear_bitmask;
+	uint32_t     bus_irq_mask[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
+	uint32_t     bus_irq_clear[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
+	uint32_t     bus_irq_status[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
+	uint32_t     bus_irq_cmd;
+	uint32_t     bus_violation_reg;
+	uint32_t     bus_overflow_reg;
+	uint32_t     bus_image_size_vilation_reg;
+	uint32_t     bus_overflow_clear_cmd;
+	uint32_t     debug_status_top;
+	uint32_t     reset_irq_mask[CAM_TFE_TOP_IRQ_REG_NUM];
+	uint32_t     error_irq_mask[CAM_TFE_TOP_IRQ_REG_NUM];
+	uint32_t     bus_reg_irq_mask[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
+	uint32_t     bus_error_irq_mask[CAM_TFE_BUS_MAX_IRQ_REGISTERS];
+	uint32_t     num_clc;
+	uint32_t     top_version;
+	uint32_t     bus_version;
 };
 
 struct cam_tfe_hw_core_info {
-	uint32_t                            core_index;
 	struct cam_tfe_hw_info             *tfe_hw_info;
 	void                               *top_priv;
 	struct cam_tfe_bus                 *tfe_bus;
 	void                               *worker_ctx;
 	struct cam_tfe_irq_evt_payload      evt_payload[CAM_TFE_EVT_MAX];
 	struct list_head                    free_payload_list;
-	bool                                irq_err_config;
-	uint32_t                            irq_err_config_cnt;
-	spinlock_t                          spin_lock;
 	struct completion                   reset_complete;
+	spinlock_t                          spin_lock;
+	uint32_t                            core_index;
+	uint32_t                            irq_err_config_cnt;
+	bool                                irq_err_config;
 };
 
 int cam_tfe_get_hw_caps(void *device_priv,

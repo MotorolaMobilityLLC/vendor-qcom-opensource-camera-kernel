@@ -165,44 +165,38 @@ struct cam_vfe_bus_ver2_comp_grp_data {
 };
 
 struct cam_vfe_bus_ver2_vfe_out_data {
-	uint32_t                              out_type;
-	struct cam_vfe_bus_ver2_common_data  *common_data;
-
-	uint32_t                         num_wm;
-	struct cam_isp_resource_node    *wm_res[PLANE_MAX];
-
-	struct cam_isp_resource_node    *comp_grp;
-	enum cam_isp_hw_sync_mode        dual_comp_sync_mode;
-	uint32_t                         dual_hw_alternate_vfe_id;
-	struct list_head                 vfe_out_list;
-
-	uint32_t                         format;
-	uint32_t                         max_width;
-	uint32_t                         max_height;
-	struct cam_cdm_utils_ops        *cdm_util_ops;
-	uint32_t                         secure_mode;
-	void                            *priv;
-	uint32_t                         mid[CAM_VFE_BUS_VER2_MAX_MID_PER_PORT];
+	struct cam_isp_resource_node           *comp_grp;
+	struct cam_vfe_bus_ver2_common_data    *common_data;
+	struct cam_isp_resource_node           *wm_res[PLANE_MAX];
+	struct cam_cdm_utils_ops               *cdm_util_ops;
+	void                                   *priv;
+	struct list_head                        vfe_out_list;
+	enum cam_isp_hw_sync_mode               dual_comp_sync_mode;
+	uint32_t                                dual_hw_alternate_vfe_id;
+	uint32_t                                num_wm;
+	uint32_t                                out_type;
+	uint32_t                                format;
+	uint32_t                                max_width;
+	uint32_t                                max_height;
+	uint32_t                                secure_mode;
+	uint32_t                                mid[CAM_VFE_BUS_VER2_MAX_MID_PER_PORT];
 };
 
 struct cam_vfe_bus_ver2_priv {
 	struct cam_vfe_bus_ver2_common_data common_data;
-	uint32_t                            num_client;
-	uint32_t                            num_out;
-	uint32_t                            top_irq_shift;
-
 	struct cam_isp_resource_node  bus_client[CAM_VFE_BUS_VER2_MAX_CLIENTS];
 	struct cam_isp_resource_node  comp_grp[CAM_VFE_BUS_VER2_COMP_GRP_MAX];
 	struct cam_isp_resource_node  vfe_out[CAM_VFE_BUS_VER2_VFE_OUT_MAX];
-
 	struct list_head                    free_comp_grp;
 	struct list_head                    free_dual_comp_grp;
 	struct list_head                    used_comp_grp;
-
+	void                               *worker_ctx;
+	uint32_t                            num_client;
+	uint32_t                            num_out;
+	uint32_t                            top_irq_shift;
+	uint32_t                            max_out_res;
 	int                                 irq_handle;
 	int                                 error_irq_handle;
-	void                               *worker_ctx;
-	uint32_t                            max_out_res;
 };
 
 static int cam_vfe_bus_process_cmd(

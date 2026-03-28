@@ -169,10 +169,14 @@ struct cam_isp_ctx_irq_ops {
  *
  * @base:                      Common request object ponter
  * @cfg:                       ISP hardware configuration array
- * @num_cfg:                   Number of ISP hardware configuration entries
  * @fence_map_out:             Output fence mapping array
- * @num_fence_map_out:         Number of the output fence map
  * @fence_map_in:              Input fence mapping array
+ * @deferred_fence_map_index   Saves the indices of fence_map_out for which
+ *                             handling of buf_done is deferred.
+ * @hw_update_data:            HW update data for this request
+ * @event_timestamp:           Timestamp for different stage of request
+ * @num_cfg:                   Number of ISP hardware configuration entries
+ * @num_fence_map_out:         Number of the output fence map
  * @num_fence_map_in:          Number of input fence map
  * @num_acked:                 Count to track acked entried for output.
  *                             If count equals the number of fence out, it means
@@ -182,13 +186,10 @@ struct cam_isp_ctx_irq_ops {
  *                             Increment this count instead of num_acked and
  *                             handle the events later where eventually
  *                             increment num_acked.
- * @deferred_fence_map_index   Saves the indices of fence_map_out for which
- *                             handling of buf_done is deferred.
  * @bubble_report:             Flag to track if bubble report is active on
  *                             current request
- * @hw_update_data:            HW update data for this request
  * @reapply_type:              Determines type of settings to be re-applied
- * @event_timestamp:           Timestamp for different stage of request
+ * @bubble_detected:           Flag to track if bubble is detected
  * @cdm_reset_before_apply:    For bubble re-apply when buf done not coming set
  *                             to True
  * @is_reg_dump_triggered      check if reg dump is already triggered,in case of
@@ -197,19 +198,18 @@ struct cam_isp_ctx_irq_ops {
 struct cam_isp_ctx_req {
 	struct cam_ctx_request               *base;
 	struct cam_hw_update_entry           *cfg;
-	uint32_t                              num_cfg;
 	struct cam_hw_fence_map_entry        *fence_map_out;
-	uint32_t                              num_fence_map_out;
 	struct cam_hw_fence_map_entry        *fence_map_in;
+	uint32_t                             *deferred_fence_map_index;
+	struct cam_isp_prepare_hw_update_data hw_update_data;
+	ktime_t                               event_timestamp[CAM_ISP_CTX_EVENT_MAX];
+	uint32_t                              num_cfg;
+	uint32_t                              num_fence_map_out;
 	uint32_t                              num_fence_map_in;
 	uint32_t                              num_acked;
 	uint32_t                              num_deferred_acks;
-	uint32_t                             *deferred_fence_map_index;
 	int32_t                               bubble_report;
-	struct cam_isp_prepare_hw_update_data hw_update_data;
 	enum cam_hw_config_reapply_type       reapply_type;
-	ktime_t                               event_timestamp
-		[CAM_ISP_CTX_EVENT_MAX];
 	bool                                  bubble_detected;
 	bool                                  cdm_reset_before_apply;
 	bool                                  is_reg_dump_triggered;
@@ -252,9 +252,9 @@ struct cam_isp_context_req_id_info {
 struct shutter_event {
 	uint64_t frame_id;
 	uint64_t req_id;
-	uint32_t status;
 	ktime_t  boot_ts;
 	ktime_t  sof_ts;
+	uint32_t status;
 };
 
 /**
@@ -270,10 +270,10 @@ struct shutter_event {
 struct cam_isp_context_event_record {
 	uint64_t req_id;
 	ktime_t  timestamp;
-	int event_type;
 	union event {
 		struct shutter_event shutter_event;
 	} event;
+	int event_type;
 };
 
 /**
@@ -329,13 +329,13 @@ struct cam_isp_context_debug_monitors {
 /**
  * struct cam_isp_skip_frame_info - FIFO Queue for number of skipped frames for
  *                                  the decision of FCG prediction
+ * @list:                           List member used to append this node to a linked list
  * @num_frame_skipped:              Keep track of the number of skipped frames in between
  *                                  of the normal frames
- * @list:                           List member used to append this node to a linked list
  */
 struct cam_isp_skip_frame_info {
-	uint32_t                         num_frame_skipped;
 	struct list_head                 list;
+	uint32_t                         num_frame_skipped;
 };
 
 /**
@@ -412,93 +412,98 @@ struct cam_isp_context_flags {
  *
  * @base:                      Common context object pointer
  * @frame_id:                  Frame id tracking for the isp context
- * @frame_id_meta:             Frame id read every epoch for the ctx
- *                             meta from the sensor
- * @substate_actiavted:        Current substate for the activated state.
- * @process_bubble:            Atomic variable to check if ctx is still
- *                             processing bubble.
  * @substate_machine:          ISP substate machine for external interface
  * @substate_machine_irq:      ISP substate machine for irq handling
- * @req_base:                  Common request object storage
- * @req_isp:                   ISP private request object storage
  * @hw_ctx:                    HW object returned by the acquire device command
  * @sof_timestamp_val:         Captured time stamp value at sof hw event
  * @boot_timestamp:            Boot time stamp for a given req_id
- * @active_req_cnt:            Counter for the active request
  * @reported_req_id:           Last reported request id
- * @subscribe_event:           The irq event mask that CRM subscribes to, IFE
- *                             will invoke CRM cb at those event.
+ * @reported_frame_id:         Reported frame id
  * @last_applied_req_id:       Last applied request id
  * @recovery_req_id:           Req ID flagged for internal recovery
  * @last_sof_timestamp:        SOF timestamp of the last frame
+ * @last_bufdone_err_apply_req_id: last bufdone error apply request id
+ * @last_sof_jiffies:          Record the jiffies of last sof
+ * @last_applied_jiffies:      Record the jiffiest of last applied req
+ * @vfe_bus_comp_grp:          Vfe bus comp group record
+ * @sfe_bus_comp_grp:          Sfe bus comp group record
+ * @worker_ctx:                Worker thread for offline ife
+ * @last_sent_sof_timestamp:   SOF timestamp of the last sent SOF timestamp frame
+ * @req_base:                  Common request object storage
+ * @req_isp:                   ISP private request object storage
+ * @req_info:                  Request id information about last buf done
+ * @dbg_monitors:              Debug monitors for ISP context
+ * @evt_inject_params:         event injection parameters
+ * @fcg_tracker:               FCG prediction tracker containing number of previously skipped
+ *                             frames and indicates which prediction should be used
+ * @frame_id_meta:             Frame id read every epoch for the ctx meta from the sensor
+ * @substate_activated:        Current substate for the activated state.
+ * @process_bubble:            Atomic variable to check if ctx is still processing bubble.
+ * @active_req_cnt:            Counter for the active request
+ * @subscribe_event:           The irq event mask that CRM subscribes to, IFE
+ *                             will invoke CRM cb at those event.
  * @bubble_frame_cnt:          Count of the frame after bubble
  * @aeb_error_cnt:             Count number of times a specific AEB error scenario is
  *                             enountered
  * @out_of_sync_cnt:           Out of sync error count for AEB
  * @congestion_cnt:            Count number of times congestion was encountered
  *                             consecutively
- * @state_monitor_head:        Write index to the state monitoring array
- * @req_info                   Request id information about last buf done
- * @dbg_monitors:              Debug monitors for ISP context
- * @apply_in_progress          Whether request apply is in progress
+ * @apply_in_progress:         Whether request apply is in progress
  * @unserved_rup:              Indicate there is unserved rup
- * @last_applied_default:        Indicate last applied setting is default or not
+ * @last_applied_default:      Indicate last applied setting is default or not
+ * @internal_recovery_set:     Internal recovery set flag
  * @init_timestamp:            Timestamp at which this context is initialized
  * @isp_device_type:           ISP device type
  * @rxd_epoch:                 Indicate whether epoch has been received. Used to
  *                             decide whether to apply request in offline ctx
- * @worker_ctx:                Worker thread for offline ife
  * @trigger_id:                ID provided by CRM for each ctx on the link
- * @last_bufdone_err_apply_req_id:  last bufdone error apply request id
- * @v4l2_event_sub_ids         contains individual bits representing subscribed v4l2 ids
- * @evt_inject_params:         event injection parameters
- * @last_sof_jiffies:          Record the jiffies of last sof
- * @last_applied_jiffies:      Record the jiffiest of last applied req
- * @vfe_bus_comp_grp:          Vfe bus comp group record
- * @sfe_bus_comp_grp:          Sfe bus comp group record
+ * @v4l2_event_sub_ids:        contains individual bits representing subscribed v4l2 ids
  * @mswitch_default_apply_delay_max_cnt: Max mode switch delay among all devices connected
  *                                       on the same link as this ISP context
  * @mswitch_default_apply_delay_ref_cnt: Ref cnt for this context to decide when to apply
  *                                       mode switch settings
  * @hw_idx:                    Hardware ID
  * @num_inits_post_flush:      Number of INITs received post flush
- * @fcg_tracker:               FCG prediction tracker containing number of previously skipped
- *                             frames and indicates which prediction should be used
  * @init_pending_req_cnt:      Count of the init pending reqs received before stream on
  * @max_delay:                 The max pipeline delay
- * @flag:                      ISP context flags
- * @last_sent_sof_timestamp:   SOF timestamp of the last sent SOF timestamp frame
+ * @flags:                     ISP context flags
  *
  */
 struct cam_isp_context {
-	struct cam_context              *base;
-
-	uint64_t                         frame_id;
-	uint32_t                         frame_id_meta;
-	uint32_t                         substate_activated;
-	atomic_t                         process_bubble;
-	struct cam_ctx_ops              *substate_machine;
-	struct cam_isp_ctx_irq_ops      *substate_machine_irq;
-
-	struct cam_ctx_request           req_base[CAM_ISP_CTX_REQ_MAX];
-	struct cam_isp_ctx_req           req_isp[CAM_ISP_CTX_REQ_MAX];
-
-	void                            *hw_ctx;
-	uint64_t                         sof_timestamp_val;
-	uint64_t                         boot_timestamp;
-	int32_t                          active_req_cnt;
-	int64_t                          reported_req_id;
-	uint64_t                         reported_frame_id;
-	uint32_t                         subscribe_event;
-	int64_t                          last_applied_req_id;
-	uint64_t                         recovery_req_id;
-	uint64_t                         last_sof_timestamp;
-	uint32_t                         bubble_frame_cnt;
-	uint32_t                         aeb_error_cnt;
-	uint32_t                         out_of_sync_cnt;
-	uint32_t                         congestion_cnt;
+	struct cam_context                   *base;
+	uint64_t                              frame_id;
+	struct cam_ctx_ops                   *substate_machine;
+	struct cam_isp_ctx_irq_ops           *substate_machine_irq;
+	void                                 *hw_ctx;
+	uint64_t                              sof_timestamp_val;
+	uint64_t                              boot_timestamp;
+	int64_t                               reported_req_id;
+	uint64_t                              reported_frame_id;
+	int64_t                               last_applied_req_id;
+	uint64_t                              recovery_req_id;
+	uint64_t                              last_sof_timestamp;
+	int64_t                               last_bufdone_err_apply_req_id;
+	uint64_t                              last_sof_jiffies;
+	uint64_t                              last_applied_jiffies;
+	struct cam_isp_context_comp_record   *vfe_bus_comp_grp;
+	struct cam_isp_context_comp_record   *sfe_bus_comp_grp;
+	void                                 *worker_ctx;
+	uint64_t                              last_sent_sof_timestamp;
+	struct cam_ctx_request                req_base[CAM_ISP_CTX_REQ_MAX];
+	struct cam_isp_ctx_req                req_isp[CAM_ISP_CTX_REQ_MAX];
 	struct cam_isp_context_req_id_info    req_info;
 	struct cam_isp_context_debug_monitors dbg_monitors;
+	struct cam_hw_inject_evt_param        evt_inject_params;
+	struct cam_isp_fcg_prediction_tracker fcg_tracker;
+	uint32_t                              frame_id_meta;
+	uint32_t                              substate_activated;
+	atomic_t                              process_bubble;
+	int32_t                               active_req_cnt;
+	uint32_t                              subscribe_event;
+	uint32_t                              bubble_frame_cnt;
+	uint32_t                              aeb_error_cnt;
+	uint32_t                              out_of_sync_cnt;
+	uint32_t                              congestion_cnt;
 	atomic_t                              apply_in_progress;
 	atomic_t                              unserved_rup;
 	atomic_t                              last_applied_default;
@@ -506,24 +511,15 @@ struct cam_isp_context {
 	unsigned int                          init_timestamp;
 	uint32_t                              isp_device_type;
 	atomic_t                              rxd_epoch;
-	void                                 *worker_ctx;
 	int32_t                               trigger_id;
-	int64_t                               last_bufdone_err_apply_req_id;
 	uint32_t                              v4l2_event_sub_ids;
-	struct cam_hw_inject_evt_param        evt_inject_params;
-	uint64_t                              last_sof_jiffies;
-	uint64_t                              last_applied_jiffies;
-	struct cam_isp_context_comp_record   *vfe_bus_comp_grp;
-	struct cam_isp_context_comp_record   *sfe_bus_comp_grp;
 	int32_t                               mswitch_default_apply_delay_max_cnt;
 	atomic_t                              mswitch_default_apply_delay_ref_cnt;
 	uint32_t                              hw_idx;
 	uint32_t                              num_inits_post_flush;
-	struct cam_isp_fcg_prediction_tracker fcg_tracker;
 	uint32_t                              init_pending_req_cnt;
 	enum cam_pipeline_delay               max_delay;
 	struct cam_isp_context_flags          flags;
-	uint64_t                              last_sent_sof_timestamp;
 };
 
 /**
@@ -544,8 +540,8 @@ struct cam_isp_context_dump_header {
  * @map_out:                   Output fence mapping
  * @map_in:                    Input fence mapping
  * @io_cfg:                    IO buffer configuration
- * @reapply_type:              Determines type of settings to be re-applied
  * @request_id:                Request ID
+ * @reapply_type:              Determines type of settings to be re-applied
  * @num_fence_map_out:         Number of the output fence map
  * @num_fence_map_in:          Number of input fence map
  * @num_io_cfg:                Number of ISP hardware configuration entries
@@ -566,8 +562,8 @@ struct cam_isp_ctx_req_mini_dump {
 	struct cam_hw_fence_map_entry   *map_out;
 	struct cam_hw_fence_map_entry   *map_in;
 	struct cam_buf_io_cfg           *io_cfg;
-	enum cam_hw_config_reapply_type  reapply_type;
 	uint64_t                         request_id;
+	enum cam_hw_config_reapply_type  reapply_type;
 	uint8_t                          num_fence_map_in;
 	uint8_t                          num_fence_map_out;
 	uint8_t                          num_io_cfg;
@@ -634,6 +630,7 @@ struct cam_isp_ctx_mini_dump_info {
 	int64_t                                reported_req_id;
 	int64_t                                last_applied_req_id;
 	int64_t                                last_bufdone_err_apply_req_id;
+	uint64_t                               last_sent_sof_timestamp;
 	uint32_t                               frame_id_meta;
 	uint8_t                                ctx_id;
 	uint8_t                                subscribe_event;
@@ -657,7 +654,6 @@ struct cam_isp_ctx_mini_dump_info {
 	bool                                   use_frame_header_ts;
 	bool                                   support_consumed_addr;
 	bool                                   use_default_apply;
-	uint64_t                               last_sent_sof_timestamp;
 };
 
 /**

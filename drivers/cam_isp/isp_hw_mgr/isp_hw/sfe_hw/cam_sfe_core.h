@@ -17,15 +17,12 @@
 
 struct cam_sfe_hw_info {
 	struct cam_irq_controller_reg_info *irq_reg_info;
-
-	uint32_t                            bus_wr_version;
-	void                               *bus_wr_hw_info;
-
-	uint32_t                            bus_rd_version;
-	void                               *bus_rd_hw_info;
-
-	uint32_t                            top_version;
 	void                               *top_hw_info;
+	void                               *bus_rd_hw_info;
+	void                               *bus_wr_hw_info;
+	uint32_t                            bus_wr_version;
+	uint32_t                            bus_rd_version;
+	uint32_t                            top_version;
 };
 
 struct cam_sfe_hw_core_info {
