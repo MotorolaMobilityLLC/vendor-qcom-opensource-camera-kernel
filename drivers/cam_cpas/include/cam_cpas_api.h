@@ -524,27 +524,27 @@ typedef bool (*cam_cpas_client_cb_func)(
 /**
  * struct cam_cpas_register_params : Register params for cpas client
  *
- * @identifier        : Input identifier string which is the device label
- *                      from dt like vfe, ife, jpeg etc
+ * @dev               : device handle
+ * @userdata          : Input private data which will be passed as
+ * @cam_cpas_callback : Input callback pointer for triggering the
+ *                      callbacks from CPAS driver.
  * @cell_index        : Input integer identifier pointing to the cell index
  *                      from dt of the device. This can be used to form a
  *                      unique string with @identifier like vfe0, ife1,
  *                      jpeg0, etc
- * @dev               : device handle
- * @userdata          : Input private data which will be passed as
  *                      an argument while callback.
- * @cam_cpas_callback : Input callback pointer for triggering the
- *                      callbacks from CPAS driver.
  * @client_handle     : Output Unique handle generated for this register
+ * @identifier        : Input identifier string which is the device label
+ *                      from dt like vfe, ife, jpeg etc
  *
  */
 struct cam_cpas_register_params {
-	char            identifier[CAM_HW_IDENTIFIER_LENGTH];
-	uint32_t        cell_index;
-	struct device  *dev;
-	void           *userdata;
-	cam_cpas_client_cb_func cam_cpas_client_cb;
-	uint32_t        client_handle;
+	struct device            *dev;
+	void                     *userdata;
+	cam_cpas_client_cb_func   cam_cpas_client_cb;
+	uint32_t                  cell_index;
+	uint32_t                  client_handle;
+	char                      identifier[CAM_HW_IDENTIFIER_LENGTH];
 };
 
 /**
@@ -613,7 +613,6 @@ struct cam_axi_vote {
 /**
  * struct cam_cpas_addr_trans_data : Register value to be programmed for address translator
  *
- * @enable: Indicate whether to enable address translator
  * @val_offset0: Address delta for 0 to base1
  * @val_base1: Address from 0 to base1 is shifted by offset0
  * @val_offset1: Address delta for base1 to base2
@@ -621,10 +620,10 @@ struct cam_axi_vote {
  * @val_offset2: Address delta for base2 to base3
  * @val_base3: Address from base2 to base3 is shifted by offset2
  * @val_offset3: Address delta for the rest memory region
+ * @enable: Indicate whether to enable address translator
  *
  */
 struct cam_cpas_addr_trans_data {
-	bool                         enable;
 	uint32_t                     val_offset0;
 	uint32_t                     val_base1;
 	uint32_t                     val_offset1;
@@ -632,6 +631,7 @@ struct cam_cpas_addr_trans_data {
 	uint32_t                     val_offset2;
 	uint32_t                     val_base3;
 	uint32_t                     val_offset3;
+	bool                         enable;
 };
 
 /**
@@ -670,20 +670,20 @@ enum cam_ipe_out_port_type {
  *
  * @device_type: HW device type (IFE, IPE, OFE etc.)
  * @hw_instance_id_mask: Mask of the Indices of the devices to configure
- * @protect: Whether to configure the ports as secure or non secure
  * @phy_id: Index of the PHY that is used for this stream
  *          Applicable for only real time devices
  * @num_ports: Number of ports to be configured
  * @port_ids: IDs of the ports to be configured
+ * @protect: Whether to configure the ports as secure or non secure
  *
  */
 struct cam_cpas_cp_mapping_config_info {
 	enum cam_device_type device_type;
 	uint32_t             hw_instance_id_mask;
-	bool                 protect;
 	uint32_t             phy_id;
 	uint32_t             num_ports;
 	uint32_t             port_ids[CAM_MAX_OUTPUT_PORTS_PER_DEVICE];
+	bool                 protect;
 };
 
 /**

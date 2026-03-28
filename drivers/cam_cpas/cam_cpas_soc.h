@@ -123,39 +123,41 @@ struct cam_sys_cache_local_info {
 /**
  * struct cam_sys_cache_info : Last level camera cache info
  *
- * @ref_cnt:   Ref cnt activate/deactivate cache
- * @type: Cache type, For example cache types are
- *        CAM_LLCC_SMALL_1/CAM_LLCC_SMALL_2/CAM_LLCC_LARGE_1/ ....
- *        CAM_LLCC_IPE_SRT_IP/CAM_LLCC_IPE_RT_RF
- * @uid:       Client user ID
- * @size:      Cache size
- * @scid:      Slice ID
- * @slic_desc: Slice descriptor
- * @staling_distance:       staling_distance
- * @mode:       camera llcc's staling mode params, possible allowed values
- *              CAM_LLCC_STALING_MODE_CAPACITY/CAM_LLCC_STALING_MODE_NOTIFY
- * @op_type:    cache operation type, possible allowed values are
- *              CAM_LLCC_NOTIFY_STALING_EVICT/CAM_LLCC_NOTIFY_STALING_FORGET
- * @concur      concurrent usage is supported or not for a scid
+ * @size:               Cache size
+ * @name:               Cache name
+ * @slic_desc:          Slice descriptor
+ * @ref_cnt:            Ref cnt activate/deactivate cache
+ * @type:               Cache type, For example cache types are
+ *                      CAM_LLCC_SMALL_1/CAM_LLCC_SMALL_2/CAM_LLCC_LARGE_1/
+ *                      CAM_LLCC_IPE_SRT_IP/CAM_LLCC_IPE_RT_RF
+ * @uid:                Client user ID
+ * @scid:               Slice ID
+ * @staling_distance:   Staling distance
+ * @mode:               Camera llcc's staling mode params, possible allowed values
+ *                      CAM_LLCC_STALING_MODE_CAPACITY/CAM_LLCC_STALING_MODE_NOTIFY
+ * @op_type:            Cache operation type, possible allowed values are
+ *                      CAM_LLCC_NOTIFY_STALING_EVICT/CAM_LLCC_NOTIFY_STALING_FORGET
+ * @concur:             Concurrent usage is supported or not for a scid
  */
 struct cam_sys_cache_info {
-	uint32_t                         ref_cnt;
-	uint32_t                         type;
-	uint32_t                         uid;
-	size_t                           size;
-	int32_t                          scid;
-	const char                      *name;
-	struct llcc_slice_desc          *slic_desc;
-	uint32_t                         staling_distance;
-	int32_t                          mode;
-	int32_t                          op_type;
-	uint32_t                         concur;
+	size_t                    size;
+	const char               *name;
+	struct llcc_slice_desc   *slic_desc;
+	uint32_t                  ref_cnt;
+	uint32_t                  type;
+	uint32_t                  uid;
+	int32_t                   scid;
+	uint32_t                  staling_distance;
+	int32_t                   mode;
+	int32_t                   op_type;
+	uint32_t                  concur;
 };
 
 
 /**
  * struct cam_cpas_smart_qos_info : Smart QOS info
  *
+ * @rt_wr_niu_node:          List of level1 nodes representing rt write nius
  * @rt_wr_priority_min:      Minimum priority value for rt write nius
  * @rt_wr_priority_max:      Maximum priority value for rt write nius
  * @rt_wr_priority_clamp:    Clamp priority value for rt write nius
@@ -166,9 +168,9 @@ struct cam_sys_cache_info {
  * @lowstress_indicator_th:  Lowstress indicator threshold value for rt write nius
  * @bw_ratio_scale_factor:   BW ratio scale factor value for rt write nius
  * @num_rt_wr_nius:          Number of rt write nius
- * @rt_wr_niu_node:          List of level1 nodes representing rt write nius
  */
 struct cam_cpas_smart_qos_info {
+	struct cam_cpas_tree_node *rt_wr_niu_node[CAM_CPAS_MAX_RT_WR_NIU_NODES];
 	uint8_t rt_wr_priority_min;
 	uint8_t rt_wr_priority_max;
 	uint8_t rt_wr_priority_clamp;
@@ -179,7 +181,6 @@ struct cam_cpas_smart_qos_info {
 	uint8_t lowstress_indicator_th;
 	uint8_t bw_ratio_scale_factor;
 	uint8_t num_rt_wr_nius;
-	struct cam_cpas_tree_node *rt_wr_niu_node[CAM_CPAS_MAX_RT_WR_NIU_NODES];
 };
 
 /**
@@ -270,84 +271,87 @@ struct cam_cpas_sysfs_info {
 /**
  * struct cam_cpas_private_soc : CPAS private DT info
  *
- * @arch_compat: ARCH compatible string
- * @client_id_based: Whether clients are id based
- * @bus_icc_based: Interconnect based bus interaction
- * @num_clients: Number of clients supported
- * @client_name: Client names
- * @tree_node: Array of pointers to all tree nodes required to calculate
- *      axi bw, arranged with help of cell index in device tree
- * @camera_bus_node: Device tree node from cpas node
- * @level_node: Device tree node for each level in camera_bus_node
- * @num_vdd_ahb_mapping : Number of vdd to ahb level mapping supported
- * @vdd_ahb : AHB level mapping info for the supported vdd levels
- * @control_camnoc_axi_clk : Whether CPAS driver need to set camnoc axi clk freq
- * @camnoc_bus_width : CAMNOC Bus width
- * @camnoc_axi_clk_bw_margin : BW Margin in percentage to add while calculating
- *      camnoc axi clock
- * @camnoc_axi_min_ib_bw: Min camnoc BW which varies based on target
- * @cam_max_rt_axi_bw: Max axi BW in bytes which varies based on target
- * @fuse_info: fuse information
- * @sysfs_info: Camera subparts sysfs information
- * @rpmh_info: RPMH BCM info
- * @num_feature_info: number of feature_info entries
- * @feature_info: Structure for storing feature information
- * @num_caches: Number of last level caches
- * @part_info: Camera Hw subpart info
- * @llcc_info: Cache info
- * @enable_secure_qos_update: whether to program QoS securely on current chipset
- * @enable_smart_qos: Whether to enable Smart QoS mechanism on current chipset
- * @enable_nrt_qos: Whether to enable nrt qos modulation on current chipset
- * @enable_cam_ddr_drv: Whether to enable Camera DDR DRV on current chipset
- * @enable_cam_clk_drv: Whether to enable Camera Clk DRV on current chipset
- * @smart_qos_info: Pointer to smart qos info
- * @icp_clk_index: Index of optional icp clk
- * @domain_id_info: Stores all information related to domain id support
- * @domain_id_clks: All clock related information for domain id support
- * @irq_data: array of data for each irq line to be passed in irq handler
- * @camnoc_qos_node: Parent node holding the list of NIU nodes per RT and NRT
- * @niu_node: DT node pointer
- * @tracenoc_clks: All clock related information for tracenoc qchannel handshake
- * @ahb_bus_vote_enabled: AHB vote enabled
+ * @arch_compat:               ARCH compatible string
+ * @client_name:               Client names
+ * @tree_node:                 Array of pointers to all tree nodes required to calculate
+ *                             axi bw, arranged with help of cell index in device tree
+ * @camera_bus_node:           Device tree node from cpas node
+ * @level_node:                Device tree node for each level in camera_bus_node
+ * @camnoc_axi_min_ib_bw:      Min camnoc BW which varies based on target
+ * @cam_max_rt_axi_bw:         Max axi BW in bytes which varies based on target
+ * @llcc_info:                 Cache info
+ * @smart_qos_info:            Pointer to smart qos info
+ * @domain_id_clks:            All clock related information for domain id support
+ * @tracenoc_clks:             All clock related information for tracenoc support
+ * @irq_data:                  Array of data for each irq line to be passed in irq handler
+ * @camnoc_qos_node:           Parent node holding the list of NIU nodes per RT and NRT
+ * @niu_node:                  DT node pointer
+ * @fuse_info:                 Fuse information
+ * @sysfs_info:                Camera subparts sysfs information
+ * @domain_id_info:            Stores all information related to domain id support
+ * @vdd_ahb:                   AHB level mapping info for the supported vdd levels
+ * @feature_info:              Structure for storing feature information
+ * @rpmh_info:                 RPMH BCM info
+ * @num_clients:               Number of clients supported
+ * @num_vdd_ahb_mapping:       Number of vdd to ahb level mapping supported
+ * @camnoc_bus_width:          CAMNOC Bus width
+ * @camnoc_axi_clk_bw_margin:  BW Margin in percentage to add while calculating
+ *                             camnoc axi clock
+ * @num_feature_info:          Number of feature_info entries
+ * @num_caches:                Number of last level caches
+ * @part_info:                 Camera Hw subpart info
+ * @icp_clk_index:             Index of optional icp clk
+ * @client_id_based:           Whether clients are id based
+ * @bus_icc_based:             Interconnect based bus interaction
+ * @use_cam_icc_path_str:      Indicates if AXI path from interconnect is taken based on
+ *                             cam specified property
+ * @control_camnoc_axi_clk:    Whether CPAS driver need to set camnoc axi clk freq
+ * @enable_smart_qos:          Whether to enable Smart QoS mechanism on current chipset
+ * @enable_nrt_qos:            Whether to enable nrt qos modulation on current chipset
+ * @enable_cam_ddr_drv:        Whether to enable Camera DDR DRV on current chipset
+ * @enable_cam_clk_drv:        Whether to enable Camera Clk DRV on current chipset
+ * @enable_secure_qos_update:  Whether to program QoS securely on current chipset
+ * @ahb_bus_vote_enabled:      Whether AHB bus voting is enabled on current chipset
  */
 struct cam_cpas_private_soc {
-	const char *arch_compat;
-	bool client_id_based;
-	bool bus_icc_based;
-	uint32_t num_clients;
-	const char *client_name[CAM_CPAS_MAX_CLIENTS];
-	struct cam_cpas_tree_node *tree_node[CAM_CPAS_MAX_TREE_NODES];
-	struct device_node *camera_bus_node;
-	struct device_node *level_node[CAM_CPAS_MAX_TREE_LEVELS];
-	uint32_t num_vdd_ahb_mapping;
-	struct cam_cpas_vdd_ahb_mapping vdd_ahb[CAM_REGULATOR_LEVEL_MAX];
-	bool control_camnoc_axi_clk;
-	uint32_t camnoc_bus_width;
-	uint32_t camnoc_axi_clk_bw_margin;
-	uint64_t camnoc_axi_min_ib_bw;
-	uint64_t cam_max_rt_axi_bw;
-	struct cam_cpas_fuse_info fuse_info;
-	struct cam_cpas_sysfs_info sysfs_info;
-	uint32_t rpmh_info[CAM_RPMH_BCM_INFO_MAX];
-	uint32_t num_feature_info;
-	struct cam_cpas_feature_info  feature_info[CAM_CPAS_MAX_FUSE_FEATURE];
-	uint32_t num_caches;
-	uint32_t part_info;
-	struct cam_sys_cache_info *llcc_info;
-	bool enable_smart_qos;
-	bool enable_nrt_qos;
-	bool enable_cam_ddr_drv;
-	bool enable_cam_clk_drv;
-	bool enable_secure_qos_update;
-	struct cam_cpas_smart_qos_info *smart_qos_info;
-	int32_t icp_clk_index;
-	struct cam_cpas_domain_id_info domain_id_info;
+	const char                             *arch_compat;
+	const char                             *client_name[CAM_CPAS_MAX_CLIENTS];
+	struct cam_cpas_tree_node              *tree_node[CAM_CPAS_MAX_TREE_NODES];
+	struct device_node                     *camera_bus_node;
+	struct device_node                     *level_node[CAM_CPAS_MAX_TREE_LEVELS];
+	uint64_t                                camnoc_axi_min_ib_bw;
+	uint64_t                                cam_max_rt_axi_bw;
+	struct cam_sys_cache_info              *llcc_info;
+	struct cam_cpas_smart_qos_info         *smart_qos_info;
 	struct cam_cpas_domain_id_support_clks *domain_id_clks;
-	struct cam_cpas_soc_irq_data *irq_data;
-	struct device_node *camnoc_qos_node[CAM_CAMNOC_HW_TYPE_MAX];
-	struct device_node *niu_node[CAM_CPAS_NIU_INDEX_MAX];
-	struct cam_cpas_tracenoc_support_clks *tracenoc_clks;
-	bool ahb_bus_vote_enabled;
+	struct cam_cpas_tracenoc_support_clks  *tracenoc_clks;
+	struct cam_cpas_soc_irq_data           *irq_data;
+	struct device_node                     *camnoc_qos_node[CAM_CAMNOC_HW_TYPE_MAX];
+	struct device_node                     *niu_node[CAM_CPAS_NIU_INDEX_MAX];
+	struct cam_cpas_fuse_info               fuse_info;
+	struct cam_cpas_sysfs_info              sysfs_info;
+	struct cam_cpas_domain_id_info          domain_id_info;
+	struct cam_cpas_vdd_ahb_mapping         vdd_ahb[CAM_REGULATOR_LEVEL_MAX];
+	struct cam_cpas_feature_info            feature_info[CAM_CPAS_MAX_FUSE_FEATURE];
+	uint32_t                                rpmh_info[CAM_RPMH_BCM_INFO_MAX];
+	uint32_t                                num_clients;
+	uint32_t                                num_vdd_ahb_mapping;
+	uint32_t                                camnoc_bus_width;
+	uint32_t                                camnoc_axi_clk_bw_margin;
+	uint32_t                                num_feature_info;
+	uint32_t                                num_caches;
+	uint32_t                                part_info;
+	int32_t                                 icp_clk_index;
+	bool                                    client_id_based;
+	bool                                    bus_icc_based;
+	bool                                    use_cam_icc_path_str;
+	bool                                    control_camnoc_axi_clk;
+	bool                                    enable_smart_qos;
+	bool                                    enable_nrt_qos;
+	bool                                    enable_cam_ddr_drv;
+	bool                                    enable_cam_clk_drv;
+	bool                                    enable_secure_qos_update;
+	bool                                    ahb_bus_vote_enabled;
 };
 
 void cam_cpas_dump_tree_vote_info(struct cam_hw_info *cpas_hw,
