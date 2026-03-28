@@ -1555,6 +1555,7 @@ struct cam_ife_csid_ver2_mc_reg_info
 	.comp_rup_mask                     = 0x4000000,
 	.comp_rup_miss_mask                = 0x8000,
 	.comp_epoch0_mask                  = 0x8000000,
+	.comp_epoch1_mask                  = 0x10000000,
 	.comp_eof_mask                     = 0x20000000,
 	.comp_sof_mask                     = 0x40000000,
 	.comp_subgrp0_mask                 = 0x1000000,

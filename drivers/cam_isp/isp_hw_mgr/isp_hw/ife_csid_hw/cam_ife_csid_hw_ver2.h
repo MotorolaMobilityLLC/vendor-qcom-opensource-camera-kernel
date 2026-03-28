@@ -377,6 +377,7 @@ struct cam_ife_csid_ver2_mc_reg_info {
 	uint32_t           comp_sof_mask;
 	uint32_t           comp_eof_mask;
 	uint32_t           comp_epoch0_mask;
+	uint32_t           comp_epoch1_mask;
 	uint32_t           comp_rup_mask;
 	uint32_t           comp_rup_miss_mask;
 	uint32_t           comp_subgrp0_mask;

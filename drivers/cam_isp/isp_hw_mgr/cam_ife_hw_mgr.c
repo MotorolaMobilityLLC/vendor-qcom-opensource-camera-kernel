@@ -2323,25 +2323,11 @@ static void cam_ife_hw_mgr_dump_acq_rsrc_for_all_ctx(void)
 static inline void cam_ife_hw_mgr_decide_early_apply(struct cam_ife_hw_mgr_ctx *hw_mgr_ctx,
 	struct cam_hw_acquire_args *acquire_args)
 {
-	bool is_early_apply_applicable = false;
-	uint32_t num_exposure = 0;
-	int i;
+	bool is_early_apply_applicable = true;
 
-	if (hw_mgr_ctx->flags.is_hw_ctx_acq) {
-		for (i = 0; i < CAM_ISP_MULTI_CTXT_MAX; i++) {
-			if (!hw_mgr_ctx->acq_hw_ctxt_src_dst_map[i])
-				continue;
-
-			num_exposure += 1;
-		}
-
-		/* Only enable early apply on single exposure use case after v980 */
-		if (num_exposure == 1)
-			is_early_apply_applicable = true;
-	} else {
-		/* Backward compatible for IFE usecases for targets before v980 */
-		if (hw_mgr_ctx->ctx_type != CAM_IFE_CTX_TYPE_SFE)
-			is_early_apply_applicable = true;
+	if (!hw_mgr_ctx->flags.is_hw_ctx_acq) {
+		if (hw_mgr_ctx->ctx_type == CAM_IFE_CTX_TYPE_SFE)
+			is_early_apply_applicable = false;
 	}
 
 	if (hw_mgr_ctx->flags.is_rdi_only_context ||
