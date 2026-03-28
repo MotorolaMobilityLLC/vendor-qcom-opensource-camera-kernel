@@ -20,6 +20,7 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_vfe_core.h"
 #include "cam_worker_wrapper_api.h"
+#include "cam_cpas_api.h"
 
 #define CAM_SHIFT_TOP_CORE_VER_4_CFG_DSP_EN            8
 #define CAM_VFE_CAMIF_IRQ_SOF_DEBUG_CNT_MAX            2
@@ -3005,10 +3006,40 @@ static int cam_vfe_top_ver4_get_core_id(struct cam_hw_soc_info *soc_info,
 		struct cam_vfe_soc_private *soc_priv,
 		int *core_id)
 {
+	uint32_t num_tfe = 0, num_ife_lite = 0;
+	int      lite_inst;
+	int      rc;
+
 	*core_id = -1;
 
 	if (soc_priv->is_ife_lite) {
-		switch (soc_info->index) {
+		/*
+		 * IFE-lite cell-indices in the DT start right after all
+		 * full TFE instances.  Query the hardware-reported counts
+		 * via CPAS so the mapping is platform-independent and does
+		 * not rely on any DT layout assumption.
+		 */
+		rc = cam_cpas_query_num_instances(CORE_TYPE_TFE, &num_tfe);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to query TFE count, rc=%d", rc);
+			return rc;
+		}
+
+		rc = cam_cpas_query_num_instances(CORE_TYPE_IFE_LITE, &num_ife_lite);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to query IFE_LITE count, rc=%d", rc);
+			return rc;
+		}
+
+		lite_inst = soc_info->index - (int)num_tfe;
+		if (lite_inst < 0 || (uint32_t)lite_inst >= num_ife_lite) {
+			CAM_ERR(CAM_ISP,
+				"Invalid IFE-lite index %d: num_tfe=%u num_ife_lite=%u",
+				soc_info->index, num_tfe, num_ife_lite);
+			return -EINVAL;
+		}
+
+		switch (lite_inst) {
 		case 0:
 			*core_id = CORE_ID_IFE_LITE_0;
 			break;
@@ -3035,13 +3066,12 @@ static int cam_vfe_top_ver4_get_core_id(struct cam_hw_soc_info *soc_info,
 	}
 
 	if (*core_id == -1) {
-		/* Should never reach here due to the index check above */
-		CAM_ERR(CAM_ISP, "Unexpected TFE index: %d, is_ife_lite: %d",
+		CAM_ERR(CAM_ISP, "Unexpected index: %d, is_ife_lite: %d",
 				soc_info->index, soc_priv->is_ife_lite);
 		return -EINVAL;
 	}
 
-	CAM_DBG(CAM_ISP, "TFE core: is_ife_lite=%d, index=%d, core_id=%d",
+	CAM_DBG(CAM_ISP, "VFE core: is_ife_lite=%d, index=%d, core_id=%d",
 			soc_priv->is_ife_lite, soc_info->index, *core_id);
 	return 0;
 }
