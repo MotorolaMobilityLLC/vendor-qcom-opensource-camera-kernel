@@ -2418,8 +2418,8 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 						i2c_list);
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR,
-						"Failed to apply settings: %d",
-						rc);
+						"Sensor[%s] failed to apply settings for opcode:%d rc:%d",
+						s_ctrl->sensor_name, opcode, rc);
 					return rc;
 				}
 			}
@@ -2459,8 +2459,8 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 						i2c_list);
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR,
-						"Failed to apply settings: %d",
-						rc);
+						"Sensor[%s] failed to apply settings for req:%lld rc:%d",
+						s_ctrl->sensor_name, req_id, rc);
 					return rc;
 				}
 			}
@@ -2630,7 +2630,8 @@ int32_t cam_sensor_apply_request(struct cam_req_mgr_apply_request *apply)
 	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	rc = cam_sensor_apply_settings(s_ctrl, apply->request_id,
 		opcode);
-	apply->last_applied_done_timestamp = s_ctrl->last_applied_done_timestamp;
+	if (!rc)
+		apply->last_applied_done_timestamp = s_ctrl->last_applied_done_timestamp;
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 	return rc;
 }
@@ -2662,10 +2663,18 @@ int32_t cam_sensor_notify_frame_skip(struct cam_req_mgr_apply_request *apply)
 	 * If mode switch delay is 1, and there are no further requests
 	 */
 	if ((s_ctrl->modeswitch_delay == CAM_MODESWITCH_DELAY_1) && (apply->no_further_requests)) {
-		cam_sensor_apply_settings(s_ctrl, apply->request_id,
+		int deferred_rc;
+
+		deferred_rc = cam_sensor_apply_settings(s_ctrl, apply->request_id,
 			CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META);
-		CAM_DBG(CAM_SENSOR, "Sensor[%d] applying deferred settings from req id: %lld",
-			s_ctrl->soc_info.index, apply->request_id);
+		if (deferred_rc)
+			CAM_ERR(CAM_SENSOR,
+				"Sensor[%d] failed to apply deferred meta for req:%lld rc:%d",
+				s_ctrl->soc_info.index, apply->request_id, deferred_rc);
+		else
+			CAM_DBG(CAM_SENSOR,
+				"Sensor[%d] applying deferred settings from req id: %lld",
+				s_ctrl->soc_info.index, apply->request_id);
 	}
 
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
