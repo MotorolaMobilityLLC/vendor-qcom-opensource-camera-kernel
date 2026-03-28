@@ -3581,6 +3581,60 @@ static int cam_soc_util_get_dt_regulator_info
 	return rc;
 }
 
+static int cam_soc_util_get_dt_hw_standby_info(
+	struct cam_hw_soc_info *soc_info)
+{
+	int count = 0, hw_standby_info_count = 0, rc = 0, i = 0;
+	struct device_node *of_node = NULL;
+
+	if (!soc_info || !soc_info->dev || !soc_info->dev->of_node) {
+		CAM_ERR(CAM_UTIL, "Invalid parameters or device node");
+		return -EINVAL;
+	}
+
+	of_node = soc_info->dev->of_node;
+	soc_info->hw_standby_support = false;
+
+	count = soc_info->num_rgltr;
+	if (soc_info->gpio_data && soc_info->gpio_data->cam_gpio_common_tbl)
+		count += soc_info->gpio_data->cam_gpio_common_tbl_size;
+
+	hw_standby_info_count = of_property_count_u32_elems(of_node, "hw-standby-needed");
+	if (hw_standby_info_count == 0) {
+		CAM_DBG(CAM_UTIL, "hw standby feature disabled");
+		return 0;
+	} else if (hw_standby_info_count < 0) {
+		CAM_WARN(CAM_UTIL, "hw-standby-needed property count failed: %d",
+			hw_standby_info_count);
+		return -EINVAL;
+	}
+
+	if ((hw_standby_info_count != count) ||
+		(hw_standby_info_count > (CAM_SOC_MAX_REGULATOR + CAM_SOC_MAX_GPIO))) {
+		CAM_ERR(CAM_UTIL,
+			"count mismatch, hw standby info: %d, regulator & gpios: %d, or count exceeds max %d",
+			hw_standby_info_count, count, CAM_SOC_MAX_REGULATOR + CAM_SOC_MAX_GPIO);
+		return -EINVAL;
+	}
+
+	rc = of_property_read_u32_array(of_node, "hw-standby-needed",
+		soc_info->rgltr_gpio_hw_standby, hw_standby_info_count);
+
+	if (rc) {
+		CAM_DBG(CAM_UTIL, "hw-standby-needed property get failed, rc: %d", rc);
+		return rc;
+	}
+
+	for (i = 0; i < hw_standby_info_count; i++) {
+		if (soc_info->rgltr_gpio_hw_standby[i]) {
+			soc_info->hw_standby_support = true;
+			break;
+		}
+	}
+
+	return rc;
+}
+
 #ifdef CONFIG_CAM_PRESIL
 static uint32_t next_dummy_irq_line_num = 0x000f;
 struct resource dummy_irq_line[512];
@@ -3990,6 +4044,9 @@ int cam_soc_util_get_dt_properties(struct cam_hw_soc_info *soc_info)
 	rc = cam_soc_util_get_gpio_info(soc_info);
 	if (rc)
 		return rc;
+
+	if (cam_soc_util_get_dt_hw_standby_info(soc_info))
+		CAM_WARN(CAM_UTIL, "Invalid regulator/gpio hw info.");
 
 	if (of_find_property(of_node, "qcom,cam-cx-ipeak", NULL))
 		rc = cam_cx_ipeak_register_cx_ipeak(soc_info);

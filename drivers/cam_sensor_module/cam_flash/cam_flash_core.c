@@ -166,6 +166,8 @@ int cam_flash_i2c_power_ops(struct cam_flash_ctrl *fctrl,
 		return -EINVAL;
 	}
 	power_info->dev = soc_info->dev;
+	power_info->enter_hw_standby = false;
+	power_info->whether_in_hw_standby_state = false;
 
 	if (regulator_enable && (fctrl->is_regulator_enabled == false)) {
 		if ((power_info->power_setting == NULL) &&

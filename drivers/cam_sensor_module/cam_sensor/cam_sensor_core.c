@@ -301,7 +301,7 @@ static int cam_sensor_handle_frame_info(struct cam_sensor_ctrl_t *s_ctrl,
 	msg.u.frame_info.frame_sync_shift = frame_info->frame_sync_shift;
 	msg.u.frame_info.frame_duration = frame_info->frame_duration;
 	msg.u.frame_info.blanking_duration = frame_info->blanking_duration;
-	if ((s_ctrl->stream_off_on_flush) && (s_ctrl->sensor_state == CAM_SENSOR_STANDBY))
+	if ((s_ctrl->stream_off_on_flush) && (s_ctrl->sensor_state == CAM_SENSOR_SW_STANDBY))
 		msg.u.frame_info.use_for_wd = true;
 
 	rc = s_ctrl->bridge_intf.crm_cb->notify_msg(&msg);
@@ -441,13 +441,29 @@ static int32_t cam_sensor_generic_blob_handler(void *user_data,
 		}
 
 		if ((s_ctrl->sensor_state != CAM_SENSOR_ACQUIRE) &&
-			(s_ctrl->sensor_state != CAM_SENSOR_STANDBY) &&
+			(s_ctrl->sensor_state != CAM_SENSOR_SW_STANDBY) &&
 			(s_ctrl->sensor_state != CAM_SENSOR_CONFIG)) {
 			CAM_WARN(CAM_SENSOR, "sensor:%d get last applied info in state:%d",
 				s_ctrl->soc_info.index, s_ctrl->sensor_state);
 		}
 
 		rc = cam_sensor_fill_last_applied_info(s_ctrl, last_applied_info);
+		break;
+	}
+	case CAM_SENSOR_GENERIC_BLOB_POWER_STATUS: {
+		struct cam_sensor_power_state *current_power_state =
+			(struct cam_sensor_power_state *) blob_data;
+
+		if (blob_size < sizeof(struct cam_sensor_power_state)) {
+			CAM_ERR(CAM_SENSOR,
+				"Sensor:%d POWER_STATE_INFO: Invalid blob size expected: 0x%x actual: 0x%x",
+				s_ctrl->soc_info.index, sizeof(struct cam_sensor_power_state),
+				blob_size);
+			return -EINVAL;
+		}
+
+		current_power_state->is_hw_standby = s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY;
+		rc = 0;
 		break;
 	}
 	default:
@@ -604,7 +620,7 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 		break;
 	}
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_UPDATE: {
-		if (s_ctrl->sensor_state < CAM_SENSOR_STANDBY) {
+		if (s_ctrl->sensor_state < CAM_SENSOR_SW_STANDBY) {
 			CAM_WARN(CAM_SENSOR,
 				"Rxed Update packets without linking in state: %d",
 				s_ctrl->sensor_state);
@@ -646,7 +662,7 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 		break;
 	}
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_FRAME_SKIP_UPDATE: {
-		if (s_ctrl->sensor_state < CAM_SENSOR_STANDBY) {
+		if (s_ctrl->sensor_state < CAM_SENSOR_SW_STANDBY) {
 			CAM_WARN(CAM_SENSOR,
 				"Rxed Update packets without linking in state: %d",
 				s_ctrl->sensor_state);
@@ -662,7 +678,7 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 		break;
 	}
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_BUBBLE_UPDATE: {
-		if (s_ctrl->sensor_state < CAM_SENSOR_STANDBY) {
+		if (s_ctrl->sensor_state < CAM_SENSOR_SW_STANDBY) {
 			CAM_WARN(CAM_SENSOR,
 				"Rxed Update packets without linking in state: %d",
 				s_ctrl->sensor_state);
@@ -678,7 +694,7 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 		break;
 	}
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_NOP: {
-		if (s_ctrl->sensor_state < CAM_SENSOR_STANDBY) {
+		if (s_ctrl->sensor_state < CAM_SENSOR_SW_STANDBY) {
 			CAM_WARN(CAM_SENSOR,
 				"Rxed Update packets without linking in state: %d",
 				s_ctrl->sensor_state);
@@ -1412,7 +1428,7 @@ static int cam_sensor_stream_off(struct cam_sensor_ctrl_t *s_ctrl)
 	uint64_t          ms, sec, min, hrs;
 
 	if (s_ctrl->sensor_state != CAM_SENSOR_START &&
-		(s_ctrl->sensor_state != CAM_SENSOR_STANDBY)) {
+		(s_ctrl->sensor_state != CAM_SENSOR_SW_STANDBY)) {
 		rc = -EINVAL;
 		CAM_WARN(CAM_SENSOR,
 			"Not in right state to stop %s state: %d",
@@ -1525,7 +1541,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 
 		/* Power up and probe sensor */
 		if (!(s_ctrl->hw_no_probe_pw_ops)) {
-			rc = cam_sensor_power_up(s_ctrl);
+			rc = cam_sensor_power_up(s_ctrl, false);
 			if (rc < 0) {
 				CAM_ERR(CAM_SENSOR,
 					"Power up failed for %s sensor_id: 0x%x, slave_addr: 0x%x",
@@ -1628,7 +1644,10 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		break;
 	case CAM_ACQUIRE_DEV: {
 		struct cam_sensor_acquire_dev sensor_acq_dev;
+		struct cam_sensor_acquire_info sensor_acq_params;
 		struct cam_create_dev_hdl bridge_params;
+
+		memset(&sensor_acq_params, 0, sizeof(sensor_acq_params));
 
 		if ((s_ctrl->is_probe_succeed == 0) ||
 			(s_ctrl->sensor_state != CAM_SENSOR_INIT)) {
@@ -1652,6 +1671,17 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR, "Failed Copying from user");
 			goto release_mutex;
+		}
+
+		if (sensor_acq_dev.info_handle) {
+			rc = copy_from_user(&sensor_acq_params,
+				u64_to_user_ptr(sensor_acq_dev.info_handle),
+				sizeof(sensor_acq_params));
+			if (rc < 0) {
+				CAM_ERR(CAM_SENSOR,
+					"Failed Copying from User for params");
+				goto release_mutex;
+			}
 		}
 
 		bridge_params.session_hdl = sensor_acq_dev.session_handle;
@@ -1681,7 +1711,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			goto release_mutex;
 		}
 
-		rc = cam_sensor_power_up(s_ctrl);
+		rc = cam_sensor_power_up(s_ctrl, sensor_acq_params.whether_enter_hw_standby);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR,
 				"Sensor Power up failed for %s sensor_id:0x%x, slave_addr:0x%x",
@@ -1701,7 +1731,8 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			}
 		}
 
-		s_ctrl->sensor_state = CAM_SENSOR_ACQUIRE;
+		s_ctrl->sensor_state = sensor_acq_params.whether_enter_hw_standby ?
+			CAM_SENSOR_HW_STANDBY : CAM_SENSOR_ACQUIRE;
 		s_ctrl->last_flush_req = 0;
 		s_ctrl->is_stopped_by_user = false;
 		s_ctrl->last_updated_req = 0;
@@ -1713,10 +1744,12 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		memset(s_ctrl->sensor_res, 0, sizeof(s_ctrl->sensor_res));
 		memset(s_ctrl->req_table, 0, sizeof(s_ctrl->req_table));
 		CAM_INFO(CAM_SENSOR,
-			"CAM_ACQUIRE_DEV Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x",
+			"CAM_ACQUIRE_DEV Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x,state:%d,whether_enter_hw_standby:%d",
 			s_ctrl->sensor_name,
 			s_ctrl->sensordata->slave_info.sensor_id,
-			s_ctrl->sensordata->slave_info.sensor_slave_addr);
+			s_ctrl->sensordata->slave_info.sensor_slave_addr,
+			s_ctrl->sensor_state,
+			sensor_acq_params.whether_enter_hw_standby);
 	}
 		break;
 	case CAM_RELEASE_DEV: {
@@ -1783,6 +1816,88 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		s_ctrl->stream_off_on_flush = false;
 	}
 		break;
+	case CAM_ACQUIRE_HW: {
+		struct cam_sensor_power_ctrl_t        *power_info;
+		struct cam_hw_soc_info                *soc_info = &s_ctrl->soc_info;
+		struct cam_sensor_acquire_info         sensor_acq_hw;
+
+		rc = copy_from_user(&sensor_acq_hw,
+			u64_to_user_ptr(cmd->handle),
+			sizeof(sensor_acq_hw));
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR, "Failed Copying from user");
+			goto release_mutex;
+		}
+
+		power_info = &s_ctrl->sensordata->power_info;
+
+		s_ctrl->hw_standby_enabled =
+			sensor_acq_hw.whether_enter_hw_standby && soc_info->hw_standby_support;
+
+		if (s_ctrl->sensor_state != CAM_SENSOR_HW_STANDBY) {
+			if (s_ctrl->sensor_state >= CAM_SENSOR_ACQUIRE) {
+				CAM_WARN(CAM_SENSOR,
+					"Not in HW standby, no need to partial power up");
+				rc = 0;
+			} else {
+				CAM_ERR(CAM_SENSOR, "Invalid sensor state %d for CAM_ACQUIRE_HW",
+					s_ctrl->sensor_state);
+				rc = -EINVAL;
+				goto release_mutex;
+			}
+		} else {
+			power_info->enter_hw_standby = false;
+			power_info->whether_in_hw_standby_state =
+				(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY);
+			rc = cam_sensor_core_power_up(power_info, soc_info, NULL);
+			if (rc) {
+				CAM_ERR(CAM_SENSOR, "Sensor Exit HW Standby failed %d", rc);
+				goto release_mutex;
+			}
+
+			s_ctrl->sensor_state = CAM_SENSOR_ACQUIRE;
+			CAM_DBG(CAM_SENSOR, "Sensor Exit HW standby done");
+		}
+
+		CAM_INFO(CAM_SENSOR,
+			"CAM_ACQUIRE_HW Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x,enter_hw_standby:%d",
+			s_ctrl->sensor_name,
+			s_ctrl->sensordata->slave_info.sensor_id,
+			s_ctrl->sensordata->slave_info.sensor_slave_addr,
+			s_ctrl->hw_standby_enabled);
+	}
+		break;
+	case CAM_RELEASE_HW: {
+		struct cam_sensor_power_ctrl_t *power_info;
+		struct cam_hw_soc_info         *soc_info = &s_ctrl->soc_info;
+
+		power_info = &s_ctrl->sensordata->power_info;
+
+		if (s_ctrl->sensor_state < CAM_SENSOR_ACQUIRE) {
+			CAM_WARN(CAM_SENSOR, "Abnormal sensor state for sensor enter HW standby.");
+		} else if (soc_info->hw_standby_support && s_ctrl->hw_standby_enabled) {
+			power_info->enter_hw_standby = s_ctrl->hw_standby_enabled;
+			power_info->whether_in_hw_standby_state =
+				(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY);
+
+			rc = cam_sensor_util_power_down(power_info, soc_info);
+			if (rc) {
+				CAM_ERR(CAM_SENSOR, "Sensor Enter HW STANDBY failed");
+				goto release_mutex;
+			}
+
+			s_ctrl->sensor_state = CAM_SENSOR_HW_STANDBY;
+			CAM_DBG(CAM_SENSOR, "Sensor Enter HW standby success");
+		}
+		CAM_INFO(CAM_SENSOR,
+			"CAM_RELEASE_HW Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x,enter_hw_standby %d state %d",
+			s_ctrl->sensor_name,
+			s_ctrl->sensordata->slave_info.sensor_id,
+			s_ctrl->sensordata->slave_info.sensor_slave_addr,
+			s_ctrl->hw_standby_enabled,
+			s_ctrl->sensor_state);
+	}
+		break;
 	case CAM_QUERY_CAP: {
 		struct  cam_sensor_query_cap sensor_cap;
 
@@ -1800,7 +1915,8 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		struct cam_req_mgr_timer_notify timer;
 		if ((s_ctrl->sensor_state == CAM_SENSOR_INIT) ||
 			(s_ctrl->sensor_state == CAM_SENSOR_START) ||
-			s_ctrl->sensor_state == CAM_SENSOR_STANDBY) {
+			(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY) ||
+			(s_ctrl->sensor_state == CAM_SENSOR_SW_STANDBY)) {
 			rc = -EINVAL;
 			CAM_WARN(CAM_SENSOR,
 			"Not in right state to start %s state: %d",
@@ -2204,7 +2320,8 @@ int cam_sensor_power(struct v4l2_subdev *sd, int on)
 	return 0;
 }
 
-int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl)
+int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl,
+	bool enter_hw_standby)
 {
 	int rc = 0;
 	struct cam_sensor_power_ctrl_t *power_info;
@@ -2260,6 +2377,9 @@ int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl)
 		s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = true;
 	}
 
+	power_info->enter_hw_standby = enter_hw_standby;
+	power_info->whether_in_hw_standby_state =
+		(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY);
 	rc = cam_sensor_core_power_up(power_info, soc_info, i3c_probe_completion);
 	if (rc < 0) {
 		CAM_ERR(CAM_SENSOR, "core power up failed:%d", rc);
@@ -2275,6 +2395,12 @@ int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl)
 	return rc;
 
 cci_failure:
+	/* Here enter_hw_standby AND is_hw_standby_state opposite to power up just now,
+	 * because here need to power down the resource powered on just now only.
+	 */
+	power_info->enter_hw_standby = !power_info->enter_hw_standby;
+	power_info->whether_in_hw_standby_state =
+		!power_info->whether_in_hw_standby_state;
 	if (cam_sensor_util_power_down(power_info, soc_info))
 		CAM_ERR(CAM_SENSOR, "power down failure");
 
@@ -2317,6 +2443,9 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 			s_ctrl->sensor_name, power_info);
 		rc = -EINVAL;
 	} else {
+		power_info->enter_hw_standby = false;
+		power_info->whether_in_hw_standby_state =
+			(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY);
 		ret = cam_sensor_util_power_down(power_info, soc_info);
 		if (ret < 0) {
 			CAM_ERR(CAM_SENSOR, "%s core power down failed:%d",
@@ -2711,7 +2840,7 @@ int32_t cam_sensor_flush_request(struct cam_req_mgr_flush_request *flush_req)
 		 * for resume notification.
 		 */
 		if (flush_req->enable_sensor_standby) {
-			s_ctrl->sensor_state = CAM_SENSOR_STANDBY;
+			s_ctrl->sensor_state = CAM_SENSOR_SW_STANDBY;
 			s_ctrl->stream_off_on_flush = true;
 		}
 		mutex_unlock(&(s_ctrl->cam_sensor_mutex));
@@ -2746,7 +2875,7 @@ int32_t cam_sensor_flush_request(struct cam_req_mgr_flush_request *flush_req)
 			cam_sensor_stream_off(s_ctrl);
 			s_ctrl->is_stopped_by_user = false;
 			if (flush_req->enable_sensor_standby) {
-				s_ctrl->sensor_state = CAM_SENSOR_STANDBY;
+				s_ctrl->sensor_state = CAM_SENSOR_SW_STANDBY;
 				s_ctrl->stream_off_on_flush = true;
 			}
 		}

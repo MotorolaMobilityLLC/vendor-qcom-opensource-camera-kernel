@@ -176,6 +176,8 @@ static int cam_ois_power_up(struct cam_ois_ctrl_t *o_ctrl)
 	}
 
 	power_info->dev = soc_info->dev;
+	power_info->enter_hw_standby = false;
+	power_info->whether_in_hw_standby_state = false;
 
 	if (o_ctrl->io_master_info.master_type == I3C_MASTER)
 		i3c_probe_completion = cam_ois_get_i3c_completion(o_ctrl->soc_info.index);
