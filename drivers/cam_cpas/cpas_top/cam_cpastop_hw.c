@@ -1625,6 +1625,11 @@ static int cam_cpastop_print_poweron_settings_v1(
 	struct cam_camnoc_info *curr_camnoc_info;
 
 	for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
+		/* Only print QoS settings for COMBINED, RT and NRT */
+		if ((i != CAM_CAMNOC_HW_COMBINED) && (i != CAM_CAMNOC_HW_RT) &&
+			(i != CAM_CAMNOC_HW_NRT))
+			continue;
+
 		curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
 		if (curr_camnoc_info) {
 			CAM_INFO(CAM_CPAS, "QOS settings for %s :", g_camnoc_names[i]);
@@ -1835,10 +1840,16 @@ static int32_t cam_cpastop_print_poweron_settings_v2(
 	int rc = 0;
 
 	for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
+		/* Only print QoS settings for COMBINED, RT and NRT */
+		if ((i != CAM_CAMNOC_HW_COMBINED) && (i != CAM_CAMNOC_HW_RT) &&
+			(i != CAM_CAMNOC_HW_NRT))
+			continue;
+
 		curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
-		CAM_INFO(CAM_CPAS, "QOS settings for %s :", g_camnoc_names[i]);
 		if (!curr_camnoc_info)
-			return -EINVAL;
+			continue;
+
+		CAM_INFO(CAM_CPAS, "QOS settings for %s :", g_camnoc_names[i]);
 		camnoc_data = cpas_core->camnoc_data[i];
 		for (j = 0; j < CAM_CPAS_NIU_INDEX_MAX; j++) {
 			niu_qos = camnoc_data->niu_qos[j];
@@ -2308,8 +2319,9 @@ static int cam_cpastop_poweron(struct cam_hw_info *cpas_hw, enum cam_vote_level 
 
 	if (!soc_private->enable_secure_qos_update) {
 		for (i = 0; i < CAM_CAMNOC_HW_TYPE_MAX; i++) {
-			/* No QoS programming for camnoc PDX */
-			if (i == CAM_CAMNOC_HW_PDX)
+			/* Only program QoS for COMBINED, RT and NRT */
+			if ((i != CAM_CAMNOC_HW_COMBINED) && (i != CAM_CAMNOC_HW_RT) &&
+				(i != CAM_CAMNOC_HW_NRT))
 				continue;
 
 			curr_camnoc_info = cpas_core->hw_info->camnoc_info[i];
