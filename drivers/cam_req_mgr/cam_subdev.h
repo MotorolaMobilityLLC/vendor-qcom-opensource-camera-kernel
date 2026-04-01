@@ -27,22 +27,23 @@ enum cam_subdev_phy_csid_state {
 /**
  * struct cam_subdev_msg_phy_conn_csid_info: Contains phy num and connected CSID info
  *
- * @phy_idx:          Phy idx value indicating which phy is connected to csid core
+ * @csid_clk_rate:    CSID clock rate in Hz at the time of stream on
+ * @core_idx:         Primary(in case of dual ife) core idx for the csid to which the phy
+ *                    is connected, -1 while disconnecting
+ * @csid_clk_level:   Clock vote level corresponding to csid_clk_rate
  * @lane_cfg:         This value is similar to lane_assign in the PHY
  *                    driver, and is used to identify the particular
  *                    PHY instance with which this IFE session is
  *                    connected to.
- * @core_idx:         Primary(in case of dual ife) core idx for the csid to which the phy
- *                    is connected, -1 while disconnecting
- * @csid_clk_rate:    CSID clock rate in Hz at the time of stream on
- * @csid_clk_level:   Clock vote level corresponding to csid_clk_rate
+ * @phy_idx:          Phy idx value indicating which phy is connected to csid core
+ *
  */
 struct cam_subdev_msg_phy_conn_csid_info {
-	uint32_t phy_idx;
-	uint32_t lane_cfg;
-	int32_t  core_idx;
 	uint64_t csid_clk_rate;
+	int32_t core_idx;
 	uint32_t csid_clk_level;
+	uint32_t lane_cfg;
+	uint32_t phy_idx;
 };
 
 /**
