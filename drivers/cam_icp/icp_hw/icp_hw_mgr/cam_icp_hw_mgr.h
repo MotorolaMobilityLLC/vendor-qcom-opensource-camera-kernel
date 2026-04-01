@@ -473,6 +473,8 @@ struct cam_icp_hw_ctx_data {
  * @msg_worker_ctx: Worker ctx for hfi messages
  * @timer_worker_ctx: Worker ctx for timer watchdog
  * @icp_complete: Completion info
+ * @icp_fw_download_complete: Completion for FW download at
+ *           the time of recovery.
  * @cmd_work_data: Pointer to command work queue task
  * @msg_work_data: Pointer to message work queue task
  * @timer_work_data: Pointer to timer work queue task
@@ -527,6 +529,8 @@ struct cam_icp_hw_ctx_data {
  * @debug_llcc: this is to get the LLCC register status information
  * @enable_nrt_qos: Flag passed from CPAS to indicate whether NRT QoS modulation is enabled
  * @enable_clock_dump: Flag to enable clock dumps upon FW response timeout
+ * @all_handle_invalid: Flag to indicate if FW handles are invalid due
+ *           to FW re-download.
  */
 struct cam_icp_hw_mgr {
 	struct mutex hw_mgr_mutex;
@@ -543,6 +547,7 @@ struct cam_icp_hw_mgr {
 	void *msg_worker_ctx;
 	void *timer_worker_ctx;
 	struct completion icp_complete;
+	struct completion icp_fw_download_complete;
 	struct hfi_cmd_work_data *cmd_work_data;
 	struct hfi_msg_work_data *msg_work_data;
 	struct hfi_msg_work_data *timer_work_data;
@@ -588,6 +593,7 @@ struct cam_icp_hw_mgr {
 	bool debug_llcc;
 	bool enable_nrt_qos;
 	bool enable_clock_dump;
+	bool all_handle_invalid;
 };
 
 /**
