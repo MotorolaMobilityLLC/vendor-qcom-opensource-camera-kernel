@@ -195,6 +195,12 @@ static const struct camera_submodule_component camera_presil[] = {
 #endif
 };
 
+#ifdef CONFIG_MOT_DRV_CCI_DEBUG_INTF
+static const struct camera_submodule_component camera_cci_debug[] = {
+        {&cam_cci_debug_sub_module_init, &cam_cci_debug_sub_module_exit}
+};
+#endif
+
 static const struct camera_submodule_component camera_pp[] = {
 #ifdef CONFIG_SPECTRA_PP
 	{&cam_pp_subdev_init_module, &cam_pp_subdev_exit_module},
@@ -264,6 +270,13 @@ static const struct camera_submodule submodule_table[] = {
 		.num_component = ARRAY_SIZE(camera_presil),
 		.component = camera_presil,
 	},
+#ifdef CONFIG_MOT_DRV_CCI_DEBUG_INTF
+	{
+		.name = "Camera CCI Debug",
+		.num_component = ARRAY_SIZE(camera_cci_debug),
+		.component = camera_cci_debug,
+	},
+#endif
 	{
 		.name = "Camera Post Processor",
 		.num_component = ARRAY_SIZE(camera_pp),

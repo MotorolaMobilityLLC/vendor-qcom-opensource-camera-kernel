@@ -11,6 +11,10 @@
 #include <linux/completion.h>
 #include <linux/pm_runtime.h>
 
+#ifdef CONFIG_MOT_DRV_CCI_DEBUG_INTF
+struct camera_io_master *common_io_master_info = NULL;
+#endif
+
 static int32_t camera_qup_i3c_activate(struct camera_io_master *io_master_info)
 {
 	struct cam_sensor_qup_client *qup = io_master_info->qup_client;
@@ -433,6 +437,10 @@ int camera_io_init(struct camera_io_master *io_master_info)
 		CAM_ERR(CAM_SENSOR_IO, "Invalid Args");
 		return -EINVAL;
 	}
+
+#ifdef CONFIG_MOT_DRV_CCI_DEBUG_INTF
+	common_io_master_info = io_master_info;
+#endif
 
 	switch (io_master_info->master_type) {
 	case CCI_MASTER:

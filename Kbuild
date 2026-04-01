@@ -343,6 +343,8 @@ camera-$(CONFIG_SPECTRA_SENSOR) += \
 	drivers/cam_sensor_module/cam_flash/cam_flash_soc.o \
 	drivers/cam_sensor_module/cam_sensor_module_debug.o
 
+camera-$(CONFIG_MOT_DRV_CCI_DEBUG_INTF) += drivers/cam_sensor_module/cam_cci/cci_intf.o
+
 camera-$(CONFIG_SPECTRA_CUSTOM) += \
 	drivers/cam_cust/cam_custom_hw_mgr/cam_custom_hw1/cam_custom_sub_mod_soc.o \
 	drivers/cam_cust/cam_custom_hw_mgr/cam_custom_hw1/cam_custom_sub_mod_dev.o \
