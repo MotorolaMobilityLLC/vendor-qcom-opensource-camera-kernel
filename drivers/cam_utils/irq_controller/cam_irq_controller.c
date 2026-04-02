@@ -15,6 +15,7 @@
 #include "cam_common_util.h"
 #include "cam_mem_mgr_api.h"
 #include "cam_worker_wrapper_api.h"
+#include "cam_compat.h"
 
 #define CAM_IRQ_LINE_TEST_TIMEOUT_MS 1000
 #define CAM_IRQ_MAX_DEPENDENTS 13
@@ -192,7 +193,7 @@ static inline unsigned long cam_irq_controller_lock_irqsave(
 {
 	unsigned long flags = 0;
 
-	if (!in_irq())
+	if (!cam_in_interrupt_context())
 		spin_lock_irqsave(&controller->lock, flags);
 
 	return flags;
@@ -201,7 +202,7 @@ static inline unsigned long cam_irq_controller_lock_irqsave(
 static inline void cam_irq_controller_unlock_irqrestore(
 	struct cam_irq_controller *controller, unsigned long flags)
 {
-	if (!in_irq())
+	if (!cam_in_interrupt_context())
 		spin_unlock_irqrestore(&controller->lock, flags);
 }
 
@@ -317,7 +318,7 @@ static inline void cam_irq_controller_clear_irq(
 	/* Don't clear in IRQ context since global clear will be issued after
 	 * top half processing
 	 */
-	if (in_irq())
+	if (cam_in_interrupt_context())
 		return;
 
 	for (i = 0; i < controller->num_registers; i++) {

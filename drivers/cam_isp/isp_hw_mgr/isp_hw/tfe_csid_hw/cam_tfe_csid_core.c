@@ -24,6 +24,7 @@
 #include <dt-bindings/msm-camera.h>
 #include "cam_cpas_hw_intf.h"
 #include "cam_mem_mgr_api.h"
+#include "cam_compat.h"
 
 /* Timeout value in msec */
 #define TFE_CSID_TIMEOUT                               1000
@@ -2853,7 +2854,7 @@ static int cam_tfe_csid_sof_irq_debug(
 		csid_hw->sof_irq_triggered = false;
 	}
 
-	if (!in_irq())
+	if (!cam_in_interrupt_context())
 		CAM_INFO(CAM_ISP, "SOF freeze: CSID:%d SOF irq %s",
 			csid_hw->hw_intf->hw_idx,
 			sof_irq_enable ? "enabled" : "disabled");

@@ -189,4 +189,16 @@ void *cam_mem_heap_add_kernel_pool(struct dma_heap *heap, size_t size);
 void cam_mem_heap_remove_kernel_pool(void *handle);
 #endif
 #endif
+
+/**
+ * cam_in_interrupt_context() - Check if currently in interrupt context
+ *
+ * This wrapper handles the deprecation of in_irq() in kernel 6.19+.
+ * - < 6.19: Uses in_irq()
+ * - >= 6.19: Uses in_hardirq()
+ *
+ * Return: true if in interrupt context, false otherwise
+ */
+bool cam_in_interrupt_context(void);
+
 #endif /* _CAM_COMPAT_H_ */

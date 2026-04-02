@@ -1179,3 +1179,12 @@ void cam_mem_heap_remove_kernel_pool(void *handle)
 #endif
 #endif
 #endif
+
+bool cam_in_interrupt_context(void)
+{
+#if KERNEL_VERSION(6, 19, 0) <= LINUX_VERSION_CODE
+	return in_hardirq();
+#else
+	return in_irq();
+#endif
+}
