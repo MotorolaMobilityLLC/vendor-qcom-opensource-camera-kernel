@@ -329,6 +329,22 @@ enum cam_subparts_index {
 };
 
 /**
+ * enum cam_core_override_grp - Core override group types
+ * @CAM_CORE_OVERRIDE_GRP_TOP_COMMON: Top level common override
+ * @CAM_CORE_OVERRIDE_GRP_TOP_CUSTOM: Top level custom override
+ * @CAM_CORE_OVERRIDE_GRP_BUS_WR: Bus write override
+ * @CAM_CORE_OVERRIDE_GRP_BUS_RD: Bus read override
+ * @CAM_CORE_OVERRIDE_GRP_MAX: Maximum group types
+ */
+enum cam_core_override_grp {
+	CAM_CORE_OVERRIDE_GRP_TOP_COMMON,
+	CAM_CORE_OVERRIDE_GRP_TOP_CUSTOM,
+	CAM_CORE_OVERRIDE_GRP_BUS_WR,
+	CAM_CORE_OVERRIDE_GRP_BUS_RD,
+	CAM_CORE_OVERRIDE_GRP_MAX,
+};
+
+/**
  * struct cam_camnoc_irq_slave_err_data : Data for Slave error.
  *
  * @mainctrl     : Err logger mainctrl info
@@ -1338,5 +1354,21 @@ int cam_cpas_get_icp_caps_map(struct cam_cpas_caps_map *caps_map);
  * @return 0 on success, negative errno on failure
  */
 int cam_cpas_query_core_info(uint32_t core_id, struct CAMERA_TOP_CORE *core_info);
+
+/**
+ * cam_cpas_query_override_data()
+ *
+ * @brief: API to fetch core override data for a given core type and group
+ *
+ * @core_type   : Core type as per enum CAMERA_TOP_CORE_TYPE
+ * @grp         : Override group as per enum cam_core_override_grp:
+ *                TOP_COMMON, TOP_CUSTOM, BUS_WR, BUS_RD
+ * @out_ptr     : Pointer to output buffer where data will be copied
+ * @out_size    : Size of the output buffer
+ *
+ * @return 0 on success, negative errno on failure
+ */
+int cam_cpas_query_override_data(enum CAMERA_TOP_CORE_TYPE core_type,
+	enum cam_core_override_grp grp, uint32_t *out_ptr, uint32_t out_size);
 
 #endif /* _CAM_CPAS_API_H_ */

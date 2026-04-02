@@ -1530,6 +1530,84 @@ int cam_cpas_query_core_info(uint32_t core_id,
 }
 EXPORT_SYMBOL_GPL(cam_cpas_query_core_info);
 
+int cam_cpas_query_override_data(enum CAMERA_TOP_CORE_TYPE core_type,
+	enum cam_core_override_grp grp,
+	uint32_t *out_ptr, uint32_t out_size)
+{
+	struct cam_hw_info *cpas_hw = NULL;
+	struct cam_cpas *cpas_core;
+	struct cam_cpas_hw_info *hw_info;
+	struct cam_common_query_data *query_data = NULL;
+	uint32_t i;
+
+	if (!CAM_CPAS_INTF_INITIALIZED()) {
+		CAM_ERR(CAM_CPAS, "cpas intf not initialized");
+		return -ENODEV;
+	}
+
+	if (!out_ptr) {
+		CAM_ERR(CAM_CPAS, "Invalid output pointer");
+		return -EINVAL;
+	}
+
+	if (grp >= CAM_CORE_OVERRIDE_GRP_MAX) {
+		CAM_ERR(CAM_CPAS, "Invalid grp: %u", grp);
+		return -EINVAL;
+	}
+
+	if (core_type >= CAM_CORE_TYPE_MAX) {
+		CAM_ERR(CAM_CPAS, "Invalid core_type: %u", core_type);
+		return -EINVAL;
+	}
+
+	cpas_hw = (struct cam_hw_info *) g_cpas_intf->hw_intf->hw_priv;
+	cpas_core = (struct cam_cpas *) cpas_hw->core_info;
+	hw_info = cpas_core->hw_info;
+
+	if (!hw_info) {
+		CAM_ERR(CAM_CPAS, "hw_info not available");
+		return -ENODEV;
+	}
+
+	if (!CAM_CORE_OVERRIDE_MASK_GET(hw_info->query_override_lut.core_override_mask,
+			core_type, grp)) {
+		CAM_DBG(CAM_CPAS, "No override data for core_type: %u, grp: %u",
+			core_type, grp);
+		return 0;
+	}
+
+	query_data = &hw_info->query_override_lut.core[core_type][grp];
+
+	if (!query_data->lut) {
+		CAM_ERR(CAM_CPAS, "LUT data not available for core_type: %u, grp: %u",
+			core_type, grp);
+		return -ENODATA;
+	}
+
+	if ((out_size / sizeof(uint32_t)) < query_data->size) {
+		CAM_ERR(CAM_CPAS, "Output buffer too small. Required: %u, Provided: %u",
+			query_data->size, (out_size / sizeof(uint32_t)));
+		return -ENOSPC;
+	}
+
+	/* Copy the LUT data to output buffer */
+	for (i = 0; i < query_data->size; i++) {
+		if (query_data->lut[i].addr >= (out_size / sizeof(uint32_t))) {
+			CAM_ERR(CAM_CPAS, "Invalid LUT address %u at index %u, max allowed: %u",
+				query_data->lut[i].addr, i, (out_size / sizeof(uint32_t)) - 1);
+			return -EINVAL;
+		}
+
+		out_ptr[query_data->lut[i].addr] = query_data->lut[i].value;
+	}
+
+	CAM_DBG(CAM_CPAS, "Copied %u entries for core_type: %u, grp: %u",
+		query_data->size, core_type, grp);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(cam_cpas_query_override_data);
+
 #ifdef ITRUSTEDCAMERADRIVER_OP_DYNAMICCONFIGUREFDPORT
 static int cam_cpas_handle_fd_port_config(uint32_t is_secure)
 {
