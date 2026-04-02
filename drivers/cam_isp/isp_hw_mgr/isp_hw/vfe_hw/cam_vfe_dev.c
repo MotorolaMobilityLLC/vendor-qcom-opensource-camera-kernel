@@ -119,6 +119,16 @@ static int cam_vfe_component_bind(struct device *dev,
 		goto free_core_info;
 	}
 
+	if (hw_info->override_cb && !hw_info->override_done) {
+		CAM_DBG(CAM_ISP, "VFE[%u] calling override", vfe_hw_intf->hw_idx);
+		rc = hw_info->override_cb((void *)hw_info, &vfe_hw->soc_info);
+
+		if (rc) {
+			CAM_ERR(CAM_ISP, "VFE[%u] Failed to override", vfe_hw_intf->hw_idx);
+			goto free_core_info;
+		}
+		hw_info->override_done = true;
+	}
 	if (hw_info->hw_query_supported && !hw_info->hw_query_done) {
 
 		CAM_DBG(CAM_ISP, "VFE[%u] calling read hw query", vfe_hw_intf->hw_idx);
@@ -128,17 +138,6 @@ static int cam_vfe_component_bind(struct device *dev,
 			goto free_core_info;
 		}
 		hw_info->hw_query_done = true;
-	}
-
-	if (hw_info->override_cb && !hw_info->overrride_done) {
-		CAM_DBG(CAM_ISP, "VFE[%u] calling override", vfe_hw_intf->hw_idx);
-		rc = hw_info->override_cb((void *)&hw_info);
-
-		if (rc) {
-			CAM_ERR(CAM_ISP, "VFE[%u] Failed to override", vfe_hw_intf->hw_idx);
-			goto free_core_info;
-		}
-		hw_info->overrride_done = true;
 	}
 
 	rc = cam_vfe_core_init(core_info, &vfe_hw->soc_info,

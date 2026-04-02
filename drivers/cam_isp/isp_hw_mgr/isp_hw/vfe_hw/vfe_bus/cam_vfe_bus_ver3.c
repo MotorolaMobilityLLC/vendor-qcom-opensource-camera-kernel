@@ -2917,7 +2917,7 @@ static int cam_vfe_bus_ver3_init_vfe_out_res_dyn(struct cam_vfe_bus_ver3_priv *b
 	}
 
 	bus_priv->num_out =  i;
-	CAM_DBG(CAM_ISP, "valid out ports %u num_out %u", hw_info->valid_wm_mask,
+	CAM_DBG(CAM_ISP, "valid out ports 0x%x num_out %u", hw_info->valid_wm_mask,
 		bus_priv->num_out);
 
 	return 0;
@@ -6463,7 +6463,7 @@ static int cam_vfe_bus_ver3_process_cmd(
 	return rc;
 }
 
-static void cam_vfe_ver3_get_comp_id_util(struct cam_vfe_bus_ver3_hw_info *hw_info, uint32_t wm_id)
+static int cam_vfe_ver3_get_comp_id_util(struct cam_vfe_bus_ver3_hw_info *hw_info, uint32_t wm_id)
 {
 	struct cam_vfe_bus_ver3_reg_offset_bus_client *c_reg;
 	uint32_t sub_grp_0 = 0;
@@ -6483,10 +6483,11 @@ static void cam_vfe_ver3_get_comp_id_util(struct cam_vfe_bus_ver3_hw_info *hw_in
 			sub_grp_1 = query_info->sub_grp_info[i].sub_grp_client_present_1;
 			c_reg = &hw_info->bus_client_reg[wm_id];
 
-			if ((sub_grp_0 & BIT_ULL(wm_id))  || (sub_grp_1 & BIT_ULL(wm_id))) {
+			if ((sub_grp_0 & BIT_ULL(wm_id))  ||
+				(sub_grp_1 & BIT_ULL(wm_id))) {
 				c_reg->comp_group = i;
 				CAM_DBG(CAM_ISP, "Comp Grp %u wm_id %u", i, wm_id);
-				return;
+				return 0;
 			}
 		}
 
@@ -6496,6 +6497,7 @@ static void cam_vfe_ver3_get_comp_id_util(struct cam_vfe_bus_ver3_hw_info *hw_in
 
 	CAM_WARN(CAM_ISP, "Failed to get Comp Grp for wm_id %u, Valid_comp_grp %u",
 		wm_id, valid_comp_grp_id_mask);
+	return -EINVAL;
 }
 
 static int cam_vfe_ver3_populate_pid_info(struct cam_vfe_bus_ver3_hw_info *hw_info,
@@ -6691,9 +6693,18 @@ static int cam_vfe_ver3_populate_wm_info(struct cam_hw_soc_info *soc_info,
 			if (client->info.bits.early_done_irq_en)
 				c_reg->early_done_mask |= BIT_ULL(client_idx);
 
-			c_reg->mc_based = (bool)client->info.bits.client_cfg_num_context;
+			if (client->info.bits.client_cfg_num_context > 1)
+				c_reg->mc_based = true;
+
 			c_reg->supported_pack_formats = client->linear_format.dword;
-			cam_vfe_ver3_get_comp_id_util(hw_info, client_idx);
+
+			rc = cam_vfe_ver3_get_comp_id_util(hw_info, client_idx);
+
+			if (rc) {
+				CAM_ERR(CAM_ISP, "comp_grp population failed for client %u",
+					client_idx);
+				return rc;
+			}
 
 			rc = cam_vfe_ver3_client_pid_mid_info(soc_info, hw_info, client_idx,
 				c_reg->mc_based);
@@ -6705,6 +6716,10 @@ static int cam_vfe_ver3_populate_wm_info(struct cam_hw_soc_info *soc_info,
 		}
 		i++;
 		valid_wm_mask >>= 1;
+		CAM_DBG(CAM_ISP,
+			"wm: %d, ubwc_clients_mask %d, early_done_mask 0x%lx, supported_pack_formats 0x%lx mc_based %d",
+			client_idx, hw_info->ubwc_clients_mask, c_reg->early_done_mask,
+			c_reg->supported_pack_formats, c_reg->mc_based);
 	}
 
 	return rc;
@@ -6742,10 +6757,12 @@ static int cam_vfe_ver3_update_hw_info_from_query(struct cam_hw_soc_info *soc_in
 		}
 	}
 
-
 	hw_info->num_comp_grp = fls(query_info->sub_grp_present);
 	hw_info->valid_wm_mask = (client_present_0) | (client_present_1 << 32);
-
+	CAM_DBG(CAM_ISP,
+		"num_comp_grp 0x%x valid_wm_mask 0x%lx comp_grp_mask 0x%x",
+		hw_info->num_comp_grp, hw_info->valid_wm_mask,
+		query_info->sub_grp_present);
 	return 0;
 }
 
@@ -6816,6 +6833,8 @@ int cam_vfe_bus_ver3_read_hw_query(struct cam_hw_soc_info *soc_info,
 	struct cam_common_lut_info                  lut = {0};
 	struct cam_vfe_top_ver4_hw_info            *top_hw_info = vfe_hw_info->top_hw_info;
 	struct cam_wr_bus_hw_query_info_v1         *query_ptr;
+	struct cam_vfe_soc_private                 *soc_private = NULL;
+	int                                         core_type = CORE_TYPE_TFE;
 	int                                         rc = 0;
 
 	if (!top_hw_info) {
@@ -6843,7 +6862,16 @@ int cam_vfe_bus_ver3_read_hw_query(struct cam_hw_soc_info *soc_info,
 		goto free_mem;
 	}
 
+	soc_private  = soc_info->soc_private;
+
+	if (soc_private->is_ife_lite)
+		core_type = CORE_TYPE_IFE_LITE;
+
+	cam_cpas_query_override_data(core_type, CAM_CORE_OVERRIDE_GRP_BUS_WR,
+		(uint32_t *)query_ptr, sizeof(*query_ptr));
+
 	bus_hw_info->query_info = query_ptr;
+
 	return 0;
 
 free_mem:
@@ -7100,7 +7128,6 @@ int cam_vfe_bus_ver3_deinit(
 				bus_priv->common_data.core_index, i, rc);
 	}
 
-
 	rc = cam_irq_controller_deinit(
 		&bus_priv->common_data.bus_irq_controller);
 	if (rc)
@@ -7110,7 +7137,10 @@ int cam_vfe_bus_ver3_deinit(
 
 	CAM_MEM_FREE(bus_priv->comp_grp);
 	CAM_MEM_FREE(bus_priv->vfe_out);
-	CAM_MEM_FREE(bus_priv->bus_hw_info->query_info);
+	if (bus_priv->bus_hw_info->query_info) {
+		CAM_MEM_FREE(bus_priv->bus_hw_info->query_info);
+		bus_priv->bus_hw_info->query_info =  NULL;
+	}
 
 	mutex_destroy(&bus_priv->common_data.bus_mutex);
 	CAM_MEM_FREE(vfe_bus_local->bus_priv);

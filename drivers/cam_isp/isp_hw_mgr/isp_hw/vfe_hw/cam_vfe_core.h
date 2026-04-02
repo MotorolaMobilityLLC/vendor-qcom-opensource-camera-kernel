@@ -52,11 +52,12 @@ struct cam_vfe_hw_info {
 
 	uint32_t                          camif_lite_version;
 	void                             *camif_lite_reg;
-	int                             (*override_cb)(void **hw_info);
+	int                             (*override_cb)(void *hw_info,
+					struct cam_hw_soc_info *soc_info);
 	void                             *base;
 	bool                              hw_query_supported;
 	bool                              hw_query_done;
-	bool                              overrride_done;
+	bool                              override_done;
 };
 
 #define CAM_VFE_EVT_MAX                    256
@@ -119,4 +120,7 @@ void cam_vfe_core_debug_handler(void *hw_priv,
 
 int cam_vfe_core_read_hw_query(struct cam_hw_soc_info *soc_info,
 	struct cam_vfe_hw_info  *hw_info);
+
+void cam_vfe_core_copy_base_params(struct cam_vfe_hw_info *src,
+		struct cam_vfe_hw_info *dst);
 #endif /* _CAM_VFE_CORE_H_ */

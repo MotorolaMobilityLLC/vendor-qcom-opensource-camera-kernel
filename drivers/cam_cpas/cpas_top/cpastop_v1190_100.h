@@ -1059,6 +1059,31 @@ static struct cam_common_query_lut
 	{680,  0x0040000},
 };
 
+/* TFE BUS_WR override data */
+static struct cam_common_query_lut
+	cam1190_cpas100_tfe_bus_wr_override[] = {
+	/* Query Override   Query Override
+	 * LUT Address   ,   value
+	 */
+	{46,  0x200000},
+	{48,  0x800000},
+	{50,  0x1000000},
+	{52,  0x2000000},
+	{54,  0x4000000},
+	{56,  0x8000000},
+};
+
+/* IFE_LITE BUS_WR override data */
+static struct cam_common_query_lut
+	cam1190_cpas100_ife_lite_bus_wr_override[] = {
+	/* Query Override   Query Override
+	 * LUT Address   ,   value
+	 */
+	{42,  0x2},
+	{44,  0x4},
+	{46,  0x8},
+};
+
 /**
  * cam_cpas_hw_info_1190_override_cb - Override callback for CAM CPAS HW info
  * @hw_info: Pointer to the derived hardware info structure
@@ -1102,6 +1127,25 @@ static int cam_cpas_hw_info_1190_override_cb(void *hw_info)
 		&cam1190_cpas100_camnoc_override_nrt[0];
 	curr_hw_info->query_override_lut.camnoc[CAM_CAMNOC_HW_NRT].size =
 		ARRAY_SIZE(cam1190_cpas100_camnoc_override_nrt);
+
+	/* Initialize TFE core override data */
+	/* Initialize TFE BUS_WR override data */
+	/* Set bit field to indicate TFE BUS_WR has override data */
+	CAM_CORE_OVERRIDE_MASK_SET(curr_hw_info->query_override_lut.core_override_mask,
+		CORE_TYPE_TFE, CAM_CORE_OVERRIDE_GRP_BUS_WR);
+	curr_hw_info->query_override_lut.core[CORE_TYPE_TFE][CAM_CORE_OVERRIDE_GRP_BUS_WR].lut =
+		&cam1190_cpas100_tfe_bus_wr_override[0];
+	curr_hw_info->query_override_lut.core[CORE_TYPE_TFE][CAM_CORE_OVERRIDE_GRP_BUS_WR].size =
+		ARRAY_SIZE(cam1190_cpas100_tfe_bus_wr_override);
+
+	/* Initialize IFE_LITE BUS_WR override data */
+	/* Set bit field to indicate IFE_LITE BUS_WR has override data */
+	CAM_CORE_OVERRIDE_MASK_SET(curr_hw_info->query_override_lut.core_override_mask,
+		CORE_TYPE_IFE_LITE, CAM_CORE_OVERRIDE_GRP_BUS_WR);
+	curr_hw_info->query_override_lut.core[CORE_TYPE_IFE_LITE][CAM_CORE_OVERRIDE_GRP_BUS_WR].lut
+		= &cam1190_cpas100_ife_lite_bus_wr_override[0];
+	curr_hw_info->query_override_lut.core[CORE_TYPE_IFE_LITE][CAM_CORE_OVERRIDE_GRP_BUS_WR].size
+		= ARRAY_SIZE(cam1190_cpas100_ife_lite_bus_wr_override);
 
 	return 0;
 }
