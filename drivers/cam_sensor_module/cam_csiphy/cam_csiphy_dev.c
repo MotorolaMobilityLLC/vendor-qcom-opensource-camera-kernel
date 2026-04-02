@@ -40,6 +40,15 @@ static void cam_csiphy_clk_dump(struct csiphy_device *csiphy_dev)
 			soc_info->clk_name[i],
 			soc_info->clk_rate[csiphy_dev->curr_clk_vote_level][i]);
 	}
+
+	for (i = 0; i < CSIPHY_MAX_INSTANCES_PER_PHY; i++) {
+		if (csiphy_dev->csiphy_info[i].csid_clk_rate)
+			CAM_INFO(CAM_CSIPHY,
+				"PHY[%d] session[%d] CSID clk_rate=%llu clk_level=%u",
+				soc_info->index, i,
+				csiphy_dev->csiphy_info[i].csid_clk_rate,
+				csiphy_dev->csiphy_info[i].csid_clk_level);
+	}
 }
 
 static int cam_csiphy_format_secure_phy_lane_info(
@@ -251,9 +260,12 @@ static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
 
 		param = &csiphy_dev->csiphy_info[idx];
 		param->conn_csid_idx = conn_csid_info->core_idx;
+		param->csid_clk_rate = conn_csid_info->csid_clk_rate;
+		param->csid_clk_level = conn_csid_info->csid_clk_level;
 
-		CAM_DBG(CAM_CSIPHY, "PHY: %d, CSID: %d connected", csiphy_dev->soc_info.index,
-			param->conn_csid_idx);
+		CAM_DBG(CAM_CSIPHY, "PHY: %d, CSID: %d connected clk_rate: %u clk_lvl: %u",
+			csiphy_dev->soc_info.index, param->conn_csid_idx,
+			param->csid_clk_rate, param->csid_clk_level);
 		break;
 	}
 	case CAM_SUBDEV_MESSAGE_DRV_INFO: {

@@ -7509,10 +7509,15 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 	if (csid_hw->sync_mode != CAM_ISP_HW_SYNC_SLAVE) {
 		struct cam_csid_soc_private *soc_private =
 			(struct cam_csid_soc_private *)soc_info->soc_private;
+		uint32_t clk_lvl = 0;
 
 		conn_csid_info.phy_idx = (csid_hw->rx_cfg.phy_sel - 1);
 		conn_csid_info.lane_cfg = csid_hw->rx_cfg.lane_cfg;
 		conn_csid_info.core_idx = csid_hw->hw_intf->hw_idx;
+		cam_soc_util_get_clk_level(soc_info, csid_hw->clk_rate,
+			soc_info->src_clk_idx, &clk_lvl);
+		conn_csid_info.csid_clk_rate =  soc_info->clk_rate[clk_lvl][soc_info->src_clk_idx];
+		conn_csid_info.csid_clk_level = clk_lvl;
 		cam_subdev_notify_message(CAM_CSIPHY_DEVICE_TYPE, CAM_SUBDEV_MESSAGE_CONN_CSID_INFO,
 			(void *)&conn_csid_info);
 

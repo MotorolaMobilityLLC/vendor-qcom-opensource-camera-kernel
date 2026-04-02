@@ -316,6 +316,9 @@ struct bist_reg_settings_t {
  * @getclockvoting            : function pointer which is used to find the clock
  *                               voting for the sensor output data rate
  * @data_rate_settings_table  : Table which maintains the resgister settings specific to data rate
+ * @link_overhead             : PHY link overhead multiplier in percent (100 = 1x, 120 = 1.2x)
+ *                              The recovered clock frequency varies as a result of jitter in the
+ *                              electrical signal hence the neeed for an overhead multiplier
  */
 struct csiphy_ctrl_t {
 	struct csiphy_reg_parms_t *csiphy_reg;
@@ -331,6 +334,7 @@ struct csiphy_ctrl_t {
 	uint32_t csiphy_ln_offsets[CAM_CSIPHY_MAX_DPHY_LANES + CAM_CSIPHY_MAX_CPHY_LANES + 1];
 	enum   cam_vote_level (*getclockvoting)(struct csiphy_device *phy_dev, int32_t index);
 	struct data_rate_settings_t *data_rates_settings_table;
+	uint32_t link_overhead;
 };
 
 /**
@@ -379,6 +383,8 @@ struct cam_csiphy_param {
 	uint32_t                         channel_type;
 	uint32_t                         t3_prepare;
 	uint32_t                         t3_preamble;
+	uint64_t                         csid_clk_rate;
+	uint32_t                         csid_clk_level;
 };
 
 /**

@@ -1082,6 +1082,7 @@ struct csiphy_ctrl_t ctrl_reg_2_5_0 = {
 	.data_rates_settings_table = &data_rate_delta_table_2_5_0,
 	.csiphy_bist_reg = &bist_setting_2_5_0,
 	.getclockvoting = get_clk_voting_dynamic,
+	.link_overhead = 110,
 };
 
 #endif /* _CAM_CSIPHY_2_5_0_HWREG_H_ */

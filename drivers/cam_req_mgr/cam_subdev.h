@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_SUBDEV_H_
@@ -34,11 +34,15 @@ enum cam_subdev_phy_csid_state {
  *                    connected to.
  * @core_idx:         Primary(in case of dual ife) core idx for the csid to which the phy
  *                    is connected, -1 while disconnecting
+ * @csid_clk_rate:    CSID clock rate in Hz at the time of stream on
+ * @csid_clk_level:   Clock vote level corresponding to csid_clk_rate
  */
 struct cam_subdev_msg_phy_conn_csid_info {
 	uint32_t phy_idx;
 	uint32_t lane_cfg;
-	int32_t core_idx;
+	int32_t  core_idx;
+	uint64_t csid_clk_rate;
+	uint32_t csid_clk_level;
 };
 
 /**

@@ -158,10 +158,17 @@ enum cam_vote_level get_clk_voting_dynamic(
 	uint32_t cam_vote_level = 0;
 	uint32_t last_valid_vote = 0;
 	struct cam_hw_soc_info *soc_info;
-	uint64_t phy_data_rate = csiphy_dev->csiphy_info[index].data_rate;
+	uint64_t phy_data_rate = csiphy_dev->csiphy_info[index].data_rate, ini_phy_data_rate;
 
 	soc_info = &csiphy_dev->soc_info;
 	phy_data_rate = max(phy_data_rate, csiphy_dev->current_data_rate);
+	ini_phy_data_rate = phy_data_rate;
+
+	if (csiphy_dev->ctrl_reg->link_overhead)
+		phy_data_rate = div_u64(phy_data_rate * csiphy_dev->ctrl_reg->link_overhead, 100);
+
+	CAM_DBG(CAM_CSIPHY, "PHY:%d initial_data_rate :%llu post multiplier: %llu",
+		soc_info->index, ini_phy_data_rate, phy_data_rate);
 
 	if (csiphy_dev->csiphy_info[index].csiphy_3phase) {
 		if (csiphy_dev->is_divisor_32_comp)
@@ -182,13 +189,25 @@ enum cam_vote_level get_clk_voting_dynamic(
 
 		if (soc_info->clk_rate[cam_vote_level]
 				[csiphy_dev->rx_clk_src_idx] > phy_data_rate) {
+			if (csiphy_dev->csiphy_info[index].csid_clk_rate &&
+				soc_info->clk_rate[cam_vote_level][csiphy_dev->rx_clk_src_idx] >
+				csiphy_dev->csiphy_info[index].csid_clk_rate) {
+				CAM_ERR(CAM_CSIPHY,
+					"PHY:%d clk_rate:%d exceeds CSID clk_rate:%llu, clock requirement violation",
+					soc_info->index,
+					soc_info->clk_rate[cam_vote_level]
+						[csiphy_dev->rx_clk_src_idx],
+					csiphy_dev->csiphy_info[index].csid_clk_rate,
+					last_valid_vote);
+				return CAM_SUSPEND_VOTE;
+			}
 			CAM_DBG(CAM_CSIPHY,
-				"Found match PHY:%d clk_name:%s data_rate:%llu clk_rate:%d level:%d",
+				"Found match PHY:%d clk_name:%s data_rate:%llu clk_rate:%d level:%d csid_clk: %u",
 				soc_info->index,
 				soc_info->clk_name[csiphy_dev->rx_clk_src_idx],
 				phy_data_rate,
 				soc_info->clk_rate[cam_vote_level][csiphy_dev->rx_clk_src_idx],
-				cam_vote_level);
+				cam_vote_level, csiphy_dev->csiphy_info[index].csid_clk_rate);
 			return cam_vote_level;
 		}
 		last_valid_vote = cam_vote_level;
@@ -213,6 +232,10 @@ int32_t cam_csiphy_enable_hw(struct csiphy_device *csiphy_dev, int32_t index)
 	}
 
 	vote_level = csiphy_dev->ctrl_reg->getclockvoting(csiphy_dev, index);
+	if (vote_level <= CAM_SUSPEND_VOTE) {
+		rc = -EAGAIN;
+		goto end;
+	}
 
 	for (i = 0; i < soc_info->num_clk; i++) {
 		CAM_DBG(CAM_CSIPHY, "PHY:%d %s:%d",
