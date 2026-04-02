@@ -205,6 +205,15 @@ struct cam_sensor_ctrl_t {
 	bool                           hw_standby_enabled;
 	bool                           en_req_dump;
 	bool                           streamon_deferred_pending;
+#ifdef CONFIG_MOT_DRV_PROBE_SUB_DEVICE
+	uint8_t                        probe_sub_device;
+	uint32_t                       sub_device_addr;
+	uint8_t                        sub_device_data_type;
+	uint8_t                        sub_device_addr_type;
+	uint32_t                       sub_device_id_addr;
+	uint32_t                       expected_sub_device_id;
+	uint32_t                       sub_device_id_mask;
+#endif
 };
 
 /**

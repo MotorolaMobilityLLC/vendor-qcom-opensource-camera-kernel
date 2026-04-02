@@ -702,6 +702,15 @@ struct cam_cmd_probe_v2 {
 	__u32    logical_camera_id;
 	char     sensor_name[CAM_SENSOR_NAME_MAX_SIZE];
 	__u32    reserved[4];
+#ifdef CONFIG_MOT_DRV_PROBE_SUB_DEVICE
+	__u8     probe_sub_device;
+	__u32    sub_device_addr;
+	__u8     sub_device_data_type;
+	__u8     sub_device_addr_type;
+	__u32    sub_device_id_addr;
+	__u32    expected_sub_device_id;
+	__u32    sub_device_id_mask;
+#endif
 } __attribute__((packed));
 
 /**

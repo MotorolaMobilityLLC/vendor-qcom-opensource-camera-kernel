@@ -1153,6 +1153,16 @@ static int32_t cam_sensor_update_slave_info(void *probe_info,
 			sensor_probe_info_v2->reserved[0];
 		memcpy(s_ctrl->io_master_info.sensor_name, sensor_probe_info_v2->sensor_name,
 			CAM_SENSOR_NAME_MAX_SIZE-1);
+
+#ifdef CONFIG_MOT_DRV_PROBE_SUB_DEVICE
+		s_ctrl->probe_sub_device          =  sensor_probe_info_v2->probe_sub_device;
+		s_ctrl->sub_device_addr           =  sensor_probe_info_v2->sub_device_addr;
+		s_ctrl->sub_device_data_type      =  sensor_probe_info_v2->sub_device_data_type;
+		s_ctrl->sub_device_addr_type      =  sensor_probe_info_v2->sub_device_addr_type;
+		s_ctrl->sub_device_id_addr        =  sensor_probe_info_v2->sub_device_id_addr;
+		s_ctrl->expected_sub_device_id    =  sensor_probe_info_v2->expected_sub_device_id;
+		s_ctrl->sub_device_id_mask        =  sensor_probe_info_v2->sub_device_id_mask;
+#endif
 	}
 
 	CAM_DBG(CAM_SENSOR,
@@ -1598,6 +1608,102 @@ static bool cam_sensor_cancel_deferred_streamon(
 	return true;
 }
 
+#ifdef CONFIG_MOT_DRV_PROBE_SUB_DEVICE
+int cam_sensor_match_sub_device_id(struct cam_sensor_ctrl_t *s_ctrl)
+{
+	int rc = 0;
+	uint32_t sub_device_id = 0;
+	uint16_t sensor_address = 0;
+#ifdef CONFIG_CAM_SENSOR_PROBE_DEBUG
+	int retries = 5;
+	bool readSuccess = false;
+#endif
+
+	/* if hal doesn't config ProbeSubDevice parameter in sensor xml, return success immediately */
+	if (!s_ctrl->probe_sub_device) {
+		return 0;
+	}
+
+	/* save sensor i2c address */
+	sensor_address = s_ctrl->io_master_info.cci_client->sid;
+
+	/* set sub-device i2c address */
+	if (s_ctrl->sub_device_addr) {
+		s_ctrl->io_master_info.cci_client->sid = s_ctrl->sub_device_addr >> 1;
+	}
+
+#ifdef CONFIG_MOT_DRV_CAM_SENSOR_PROBE_DEBUG
+	while (retries-- && !readSuccess) {
+		rc = camera_io_dev_read(
+			&(s_ctrl->io_master_info),
+			s_ctrl->sub_device_id_addr,
+			&sub_device_id,
+			s_ctrl->sub_device_addr_type,
+			s_ctrl->sub_device_data_type, true);
+
+		CAM_INFO(CAM_SENSOR, "Read sub device id: 0x%x expected sub device id 0x%x subDevicIdMask:0x%x",
+			sub_device_id, s_ctrl->expected_sub_device_id, s_ctrl->sub_device_id_mask);
+
+		sub_device_id &= s_ctrl->sub_device_id_mask;
+		uint32_t expected_id = s_ctrl->expected_sub_device_id & s_ctrl->sub_device_id_mask;
+
+		if (sub_device_id == expected_id) {
+			CAM_INFO(CAM_SENSOR,
+				"Probe sub device success,slot:%d, sub_device_addr:0x%x, expected_sub_device_id:0x%x, sub_device_id:0x%x",
+				s_ctrl->soc_info.index,
+				s_ctrl->sub_device_addr,
+				s_ctrl->expected_sub_device_id,
+				sub_device_id);
+			rc = 0;
+			readSuccess = true;
+		} else if (rc) {
+			CAM_ERR(CAM_SENSOR, "read sub device id failed!!! delay and retry!!! rc=%d", rc);
+			readSuccess = false;
+			rc = -EINVAL;
+			usleep_range(1000, 1010);
+		} else {
+			readSuccess = true;
+			rc = -ENODEV;
+			CAM_INFO(CAM_SENSOR, "read sub device id success, but not matched! read:0x%x, expected:0x%x, skip probe process!",
+				sub_device_id, s_ctrl->expected_sub_device_id);
+		}
+	}
+#else
+	rc = camera_io_dev_read(
+		&(s_ctrl->io_master_info),
+		s_ctrl->sub_device_id_addr,
+		&sub_device_id,
+		s_ctrl->sub_device_addr_type,
+		s_ctrl->sub_device_data_type, true);
+
+	CAM_INFO(CAM_SENSOR, "Read sub device id: 0x%x expected sub device id 0x%x subDevicIdMask:0x%x",
+		sub_device_id, s_ctrl->expected_sub_device_id, s_ctrl->sub_device_id_mask);
+
+	sub_device_id &= s_ctrl->sub_device_id_mask;
+	uint32_t expected_id = s_ctrl->expected_sub_device_id & s_ctrl->sub_device_id_mask;
+
+	if (sub_device_id == expected_id) {
+		CAM_INFO(CAM_SENSOR,
+			"Probe sub device success,slot:%d, sub_device_addr:0x%x, expected_sub_device_id:0x%x, sub_device_id:0x%x",
+			s_ctrl->soc_info.index,
+			s_ctrl->sub_device_addr,
+			s_ctrl->expected_sub_device_id,
+			sub_device_id);
+		rc = 0;
+	}
+	else {
+		CAM_INFO(CAM_SENSOR, "sub device id not matched, skip probe process");
+		rc = -ENODEV;
+	}
+#endif
+
+	/* restore sensor i2c address */
+	s_ctrl->io_master_info.cci_client->sid = sensor_address;
+
+	return rc;
+}
+#endif
+
 static int cam_sensor_stream_off(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int               rc = 0;
@@ -1950,6 +2056,15 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 				msleep(20);
 				goto free_power_settings;
 			}
+
+#ifdef CONFIG_MOT_DRV_PROBE_SUB_DEVICE
+			/* Match sub-device ID */
+			rc = cam_sensor_match_sub_device_id(s_ctrl);
+			if (rc < 0) {
+				cam_sensor_power_down(s_ctrl);
+				goto free_power_settings;
+			}
+#endif
 
 			if (s_ctrl->i2c_data.reg_bank_lock_settings.is_settings_valid) {
 				rc = cam_sensor_apply_settings(s_ctrl, 0,
