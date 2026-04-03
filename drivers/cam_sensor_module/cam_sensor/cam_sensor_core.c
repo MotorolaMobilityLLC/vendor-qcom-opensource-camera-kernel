@@ -17,6 +17,13 @@
 #define CAM_SENSOR_PIPELINE_DELAY_MASK        0xFF
 #define CAM_SENSOR_MODESWITCH_DELAY_SHIFT     8
 #define CAM_SENSOR_MAX_PER_REQ_SETTINGS       4
+// BEGIN Motorola, Camera Driver, yangmf3, 07/29/2024, IKSWV-6133
+// gc32e1 reads two  register addresses with two low 8 bits value to
+// combine into a 16 bits sensor_id.
+#ifdef CONFIG_MOT_DRV_CAM_SENSOR_PROBE
+#define GC32E1_SENSOR_ID                      0x32e1
+#endif
+// END Motorola, IKSWV-6133
 
 extern struct completion *cam_sensor_get_i3c_completion(uint32_t index);
 
@@ -1536,6 +1543,11 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 static int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int rc = 0;
+#ifdef CONFIG_MOT_DRV_CAM_SENSOR_PROBE
+	int retries = 5;
+	bool matched = false;
+	uint32_t chipid_h = 0, chipid_l = 0;
+#endif
 	uint32_t chipid = 0;
 	struct cam_camera_slave_info *slave_info;
 
@@ -1568,6 +1580,53 @@ static int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 		}
 	}
 
+#ifdef CONFIG_MOT_DRV_CAM_SENSOR_PROBE
+	while (retries-- && !matched) {
+		if (GC32E1_SENSOR_ID == slave_info->sensor_id) {
+			rc = camera_io_dev_read(
+				&(s_ctrl->io_master_info),
+				slave_info->sensor_id_reg_addr,
+				&chipid_h, CAMERA_SENSOR_I2C_TYPE_WORD,
+				CAMERA_SENSOR_I2C_TYPE_BYTE,true);
+			if (rc) {
+				CAM_ERR(CAM_SENSOR, "Failed read sensor_id_reg_addr rc=%d", rc);
+				continue;
+			}
+			rc = camera_io_dev_read(
+				&(s_ctrl->io_master_info),
+				slave_info->sensor_id_reg_addr + 1,
+				&chipid_l, CAMERA_SENSOR_I2C_TYPE_WORD,
+				CAMERA_SENSOR_I2C_TYPE_BYTE,true);
+			if (rc) {
+				CAM_ERR(CAM_SENSOR, "Failed read sensor_id_reg_addr + 1 rc=%d", rc);
+				continue;
+			}
+			chipid = (chipid_h << 8) | chipid_l;
+
+			CAM_INFO(CAM_SENSOR, "sensor read id gc32e1_read_id: 0x%x, 0x%x, 0x%x", chipid_h, chipid_l, chipid);
+		} else {
+			rc = camera_io_dev_read(
+				&(s_ctrl->io_master_info),
+				slave_info->sensor_id_reg_addr,
+				&chipid,
+				s_ctrl->sensor_probe_addr_type,
+			s_ctrl->sensor_probe_data_type, true);
+		}
+
+		CAM_INFO(CAM_SENSOR, "%s read id: 0x%x expected id 0x%x",
+			s_ctrl->sensor_name, chipid, slave_info->sensor_id);
+
+		if (cam_sensor_id_by_mask(s_ctrl, chipid) == slave_info->sensor_id)
+			matched = true;
+
+		if (!matched && !retries) {
+			CAM_ERR(CAM_SENSOR, "Failed %s read id: 0x%x expected id 0x%x",
+					s_ctrl->sensor_name, chipid,
+					slave_info->sensor_id);
+			return -ENODEV;
+		}
+	}
+#else
 	rc = camera_io_dev_read(
 		&(s_ctrl->io_master_info),
 		slave_info->sensor_id_reg_addr,
@@ -1583,6 +1642,7 @@ static int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 				slave_info->sensor_id);
 		return -ENODEV;
 	}
+#endif
 	return rc;
 }
 
@@ -1614,7 +1674,7 @@ int cam_sensor_match_sub_device_id(struct cam_sensor_ctrl_t *s_ctrl)
 	int rc = 0;
 	uint32_t sub_device_id = 0;
 	uint16_t sensor_address = 0;
-#ifdef CONFIG_CAM_SENSOR_PROBE_DEBUG
+#ifdef CONFIG_MOT_DRV_CAM_SENSOR_PROBE
 	int retries = 5;
 	bool readSuccess = false;
 #endif
@@ -1632,7 +1692,7 @@ int cam_sensor_match_sub_device_id(struct cam_sensor_ctrl_t *s_ctrl)
 		s_ctrl->io_master_info.cci_client->sid = s_ctrl->sub_device_addr >> 1;
 	}
 
-#ifdef CONFIG_MOT_DRV_CAM_SENSOR_PROBE_DEBUG
+#ifdef CONFIG_MOT_DRV_CAM_SENSOR_PROBE
 	while (retries-- && !readSuccess) {
 		rc = camera_io_dev_read(
 			&(s_ctrl->io_master_info),
