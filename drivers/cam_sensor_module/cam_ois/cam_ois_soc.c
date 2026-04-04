@@ -47,6 +47,10 @@ int cam_ois_driver_soc_init(struct cam_ois_ctrl_t *o_ctrl)
 		return rc;
 	}
 
+#ifdef CONFIG_MOT_DRV_OIS_AF_USE_SAME_IC
+        o_ctrl->af_ois_use_same_ic = of_property_read_bool(of_node, "af-ois-use-same-ic");
+        CAM_INFO(CAM_OIS, "af_ois_use_same_ic %d", o_ctrl->af_ois_use_same_ic);
+#endif
 	if (!soc_info->gpio_data) {
 		CAM_INFO(CAM_OIS, "No GPIO found");
 		goto end;

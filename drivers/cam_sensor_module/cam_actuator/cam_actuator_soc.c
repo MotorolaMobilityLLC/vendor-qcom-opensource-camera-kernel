@@ -28,6 +28,10 @@ int32_t cam_actuator_parse_dt(struct cam_actuator_ctrl_t *a_ctrl,
 		CAM_ERR(CAM_ACTUATOR, "Failed in parse_and_request_resources rc : %d", rc);
 		return rc;
 	}
+#ifdef CONFIG_MOT_DRV_OIS_AF_USE_SAME_IC
+	a_ctrl->af_ois_use_same_ic = of_property_read_bool(soc_info->dev->of_node, "af-ois-use-same-ic");
+	CAM_INFO(CAM_ACTUATOR, "af_ois_use_same_ic %d", a_ctrl->af_ois_use_same_ic);
+#endif
 
 	if (!soc_info->gpio_data) {
 		CAM_DBG(CAM_ACTUATOR, "No GPIO found");

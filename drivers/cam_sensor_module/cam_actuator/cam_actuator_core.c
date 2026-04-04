@@ -12,6 +12,9 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 #include "cam_mem_mgr_api.h"
+#ifdef CONFIG_MOT_DRV_OIS_AF_USE_SAME_IC
+extern atomic_t g_ois_init_finished;
+#endif
 
 int32_t cam_actuator_construct_default_power_setting(
 	struct cam_sensor_power_ctrl_t *power_info)
@@ -258,6 +261,13 @@ static int32_t cam_actuator_apply_settings(struct cam_actuator_ctrl_t *a_ctrl,
 	struct i2c_settings_list *i2c_list;
 	int32_t rc = 0;
 
+#ifdef CONFIG_MOT_DRV_OIS_AF_USE_SAME_IC
+	if ((a_ctrl->af_ois_use_same_ic == true) &&
+		(atomic_read(&g_ois_init_finished) == 0)) {
+			CAM_INFO(CAM_ACTUATOR, "OIS has not finished initializing, skipping writing AF settings to avoid breaking AF function");
+			return -EAGAIN;
+	}
+#endif
 	if (a_ctrl == NULL || i2c_set == NULL) {
 		CAM_ERR(CAM_ACTUATOR, "Invalid Args");
 		return -EINVAL;
