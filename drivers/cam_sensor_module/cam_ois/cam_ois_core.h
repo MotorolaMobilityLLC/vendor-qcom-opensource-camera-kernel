@@ -20,6 +20,9 @@
 
 #define MOT_CAM_OIS_PACKET_OPCODE_OIS_FW_UPGRADE    20     /* keep same with HAL opcode MotCSLPacketOpcodesOisFwUpgrade */
 #endif
+#ifdef CONFIG_MOT_DRV_OIS_AFTER_SALES_SERVICE
+#define MOT_CAM_OIS_PACKET_OPCODE_OIS_GYRO_OFFSET   22     /* keep same with HAL opcode MotCSLPacketOpcodesOisGyroOffset */
+#endif
 
 /**
  * @power_info: power setting info to control the power
