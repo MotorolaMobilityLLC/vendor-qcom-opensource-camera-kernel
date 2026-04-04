@@ -3291,20 +3291,32 @@ end:
 }
 
 static void *cam_vfe_bus_ver3_user_dump_info(
-	void *dump_struct, uint8_t *addr_ptr)
+	void *dump_struct,
+	uint8_t *addr_ptr)
 {
-	struct cam_vfe_bus_ver3_wm_resource_data  *wm = NULL;
-	uint32_t                                  *addr;
-	uint32_t                                   addr_status0;
-	uint32_t                                   addr_status1;
-	uint32_t                                   addr_status2;
-	uint32_t                                   addr_status3;
-	void __iomem                               *reg_base;
-
+	int                                       i = 0;
+	bool                                      mc_based;
+	uint32_t                                 *addr;
+	struct cam_vfe_bus_ver3_wm_resource_data *wm = NULL;
+	/* register list */
+	uint32_t                                  frame_incr;
+	uint32_t                                  image_cfg0;
+	uint32_t                                  image_cfg2;
+	uint32_t                                  packer_cfg;
+	uint32_t                                  addr_status0;
+	uint32_t                                  addr_status1;
+	uint32_t                                  addr_status2;
+	uint32_t                                  addr_status3;
+	void __iomem                             *reg_base;
 
 	wm = (struct cam_vfe_bus_ver3_wm_resource_data *)dump_struct;
-	reg_base =  wm->common_data->mem_base + wm->client_base;
+	mc_based = wm->out_rsrc_data->mc_based;
+	reg_base = wm->common_data->mem_base + wm->client_base;
 
+	frame_incr = cam_io_r_mb(reg_base + wm->hw_regs->frame_incr);
+	image_cfg0 = cam_io_r_mb(reg_base + wm->hw_regs->image_cfg_0);
+	image_cfg2 = cam_io_r_mb(reg_base + wm->hw_regs->image_cfg_2);
+	packer_cfg = cam_io_r_mb(reg_base + wm->hw_regs->packer_cfg);
 	addr_status0 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_0);
 	addr_status1 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_1);
 	addr_status2 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_2);
@@ -3314,6 +3326,53 @@ static void *cam_vfe_bus_ver3_user_dump_info(
 
 	*addr++ = wm->common_data->hw_intf->hw_idx;
 	*addr++ = wm->index;
+
+	*addr++ = mc_based;
+	if (mc_based) {
+		/* Deal with multi-context data */
+		*addr++ = CAM_ISP_MULTI_CTXT_MAX;
+		for (i = 0; i < CAM_ISP_MULTI_CTXT_MAX; ++i) {
+			if (!(wm->out_rsrc_data->dst_hw_ctxt_id_mask & BIT(i))) {
+				*addr++ = false;
+				continue;
+			}
+			*addr++ = true;
+			*addr++ = wm->mc_data[i].cfg.width;
+			*addr++ = wm->mc_data[i].cfg.height;
+			*addr++ = wm->mc_data[i].cfg.format;
+			*addr++ = wm->mc_data[i].cfg.stride;
+			*addr++ = wm->mc_data[i].cfg.offset;
+			*addr++ = wm->mc_data[i].cfg.updated;
+			*addr++ = wm->mc_data[i].ubwc_cfg_data.ubwc_meta_addr;
+			*addr++ = wm->mc_data[i].ubwc_cfg_data.ubwc_meta_cfg;
+			*addr++ = wm->mc_data[i].ubwc_cfg_data.ubwc_offset_lossy_variance;
+			*addr++ = wm->mc_data[i].ubwc_cfg_data.ubwc_bandwidth_limit;
+		}
+	} else {
+		*addr++ = wm->cfg.width;
+		*addr++ = wm->cfg.height;
+		*addr++ = wm->cfg.format;
+		*addr++ = wm->cfg.stride;
+		*addr++ = wm->cfg.offset;
+		*addr++ = wm->cfg.updated;
+		*addr++ = wm->ubwc_cfg_data.ubwc_meta_addr;
+		*addr++ = wm->ubwc_cfg_data.ubwc_meta_cfg;
+		*addr++ = wm->ubwc_cfg_data.ubwc_offset_lossy_variance;
+		*addr++ = wm->ubwc_cfg_data.ubwc_bandwidth_limit;
+	}
+
+	/* Read back latest WM config info */
+	/* width */
+	*addr++ = image_cfg0 & 0xFFFF;
+	/* height */
+	*addr++ = image_cfg0 >> 16;
+	/* stride */
+	*addr++ = image_cfg2;
+	/* format */
+	*addr++ = packer_cfg & 0x1F;
+	/* offset */
+	*addr++ = frame_incr;
+
 	*addr++ = addr_status0;
 	*addr++ = addr_status1;
 	*addr++ = addr_status2;

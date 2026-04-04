@@ -20,7 +20,7 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_cpas_api.h"
 
-#define CAM_SESSION_DUMP_VERSION "1.0.2"
+#define CAM_SESSION_DUMP_VERSION "1.0.3"
 
 static struct cam_req_mgr_core_device *g_crm_core_dev;
 static struct cam_req_mgr_core_link g_links[MAXIMUM_LINKS_CAPACITY];
