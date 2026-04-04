@@ -51,6 +51,12 @@ int cam_ois_driver_soc_init(struct cam_ois_ctrl_t *o_ctrl)
         o_ctrl->af_ois_use_same_ic = of_property_read_bool(of_node, "af-ois-use-same-ic");
         CAM_INFO(CAM_OIS, "af_ois_use_same_ic %d", o_ctrl->af_ois_use_same_ic);
 #endif
+
+#ifdef CONFIG_MOT_DRV_OIS_AF_DRIFT
+        o_ctrl->af_drift_supported = of_property_read_bool(of_node, "af-drift-support");
+        CAM_WARN(CAM_OIS, "af-drift-support %d", o_ctrl->af_drift_supported);
+#endif
+
 	if (!soc_info->gpio_data) {
 		CAM_INFO(CAM_OIS, "No GPIO found");
 		goto end;

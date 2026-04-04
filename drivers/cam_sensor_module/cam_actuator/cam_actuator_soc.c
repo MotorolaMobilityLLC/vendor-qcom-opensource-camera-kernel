@@ -33,6 +33,11 @@ int32_t cam_actuator_parse_dt(struct cam_actuator_ctrl_t *a_ctrl,
 	CAM_INFO(CAM_ACTUATOR, "af_ois_use_same_ic %d", a_ctrl->af_ois_use_same_ic);
 #endif
 
+#ifdef CONFIG_MOT_DRV_OIS_AF_DRIFT
+	a_ctrl->af_drift_supported = of_property_read_bool(soc_info->dev->of_node, "af-drift-support");
+	CAM_INFO(CAM_ACTUATOR, "af-drift-support %d", a_ctrl->af_drift_supported);
+#endif
+
 	if (!soc_info->gpio_data) {
 		CAM_DBG(CAM_ACTUATOR, "No GPIO found");
 		rc = 0;

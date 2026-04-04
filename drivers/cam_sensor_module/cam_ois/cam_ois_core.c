@@ -28,6 +28,11 @@ extern int32_t dw9785_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firm
 #ifdef CONFIG_MOT_DRV_OIS_AF_USE_SAME_IC
 atomic_t g_ois_init_finished = ATOMIC_INIT(0);
 #endif
+
+#ifdef CONFIG_MOT_DRV_OIS_AF_DRIFT
+atomic_t m_ois_init = ATOMIC_INIT(0);
+#endif
+
 #ifdef CONFIG_MOT_DRV_OIS_DEINIT
 extern void dw9784_deinit_gyro(struct camera_io_master * io_master_info);
 extern void sem1218s_deinit_gyro(struct camera_io_master * io_master_info);
@@ -272,8 +277,15 @@ static int cam_ois_power_down(struct cam_ois_ctrl_t *o_ctrl)
 	}
 #endif
 
+#ifdef CONFIG_MOT_DRV_OIS_AF_DRIFT
+	// TODO: deal with one of dual OIS  need apply af drift
+	if (o_ctrl->af_drift_supported == true) {
+		atomic_set(&m_ois_init, 0);
+	}
+#endif
+
 #ifdef CONFIG_MOT_DRV_OIS_AVOID_DOUBLE_POWER_DOWN
-	CAM_INFO(CAM_OIS, "OIS power down succeeded");
+	CAM_INFO(CAM_OIS, "OIS power down successfully");
 #endif
 
 	camera_io_release(&o_ctrl->io_master_info);
@@ -1692,6 +1704,13 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			atomic_set(&g_ois_init_finished, 1);
 		}
 #endif
+
+#ifdef CONFIG_MOT_DRV_OIS_AF_DRIFT
+		if (o_ctrl->af_drift_supported == true) {
+			atomic_set(&m_ois_init, 1);
+		}
+#endif
+
 		if (o_ctrl->is_ois_calib) {
 			rc = cam_ois_apply_settings(o_ctrl,
 				&o_ctrl->i2c_calib_data);

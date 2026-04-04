@@ -149,6 +149,9 @@ struct cam_ois_ctrl_t {
 	struct i2c_settings_array* i2c_fw_finalize_data;
 	struct i2c_settings_array i2c_fw_version_data;
 	struct list_head read_buf_list;
+#ifdef CONFIG_MOT_DRV_OIS_AF_DRIFT
+	bool af_drift_supported;
+#endif
 };
 
 /**
