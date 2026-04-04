@@ -9,6 +9,11 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <linux/ratelimit.h>
+#include <linux/rhashtable.h>
+#include <linux/rcupdate.h>
+#include <linux/spinlock.h>
+#include <linux/mutex.h>
+#include <linux/jhash.h>
 
 #include "cam_mem_mgr.h"
 #include "cam_sync_api.h"
@@ -83,6 +88,406 @@ static const char *__cam_isp_evt_val_to_type(
 	default:
 		return "CAM_ISP_EVENT_INVALID";
 	}
+}
+
+#define MAX_REQ_FENCE_ENTRIES \
+	(CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES * CAM_ISP_CTX_RES_MAX)
+
+/*
+ * The combination of req, port_id, and sync_id uniquely identifies an image
+ * buffer address. Therefore, we can use (req, port_id, sync_id) to compute a
+ * unique hash value that indexes a specific cell in the tracking array.
+ *
+ *      hash(req, port_id, sync_id)
+ *
+ * When dump requests arrive, the system must verify whether the clients of the
+ * last N configured requests have received their corresponding buf-done
+ * notifications. This requires frequent insertion and removal of tracking
+ * records.
+ *
+ * A hash table backed by a memory pool is well‑suited for this pattern. Each
+ * slot stores an `receive_bufdone` flag. When a new request configuration is
+ * introduced, the monitor entries are refreshed, and all outdated hash-table
+ * items are flushed.
+ */
+struct cam_req_fence_monitor_key {
+	int64_t  req_id;
+	uint32_t port_id;
+	int32_t  sync_id;
+};
+
+/**
+ * struct cam_req_fence_monitor_hash_entry - rhashtable entry for recording fence info
+ *
+ * @node:             Embedded rhashtable hash node
+ * @key:              Composite lookup key (req_id, port_id, sync_id) that
+ *                    uniquely identifies one output buffer slot
+ * @free_node:        List node used to link this entry back into the memory pool
+ * @rcu:              RCU callback head
+ * @receive_bufdone:  Flag set to true once the bufdone received for this
+ */
+struct cam_req_fence_monitor_hash_entry {
+	struct rhash_head                node;
+	struct cam_req_fence_monitor_key key;
+	struct list_head                 free_node;
+	struct rcu_head                  rcu;
+	bool                             receive_bufdone;
+};
+
+/**
+ * struct cam_req_fence_monitor_handler - Singleton handler that owns the
+ *                                        hash table and its backing memory pool
+ *
+ * @cache:  kmem_cache slab allocator used to allocate and free entry object
+ * @list:   Intrusive free list of pre-allocated hash entries
+ * @rht:    rhashtable instance that maps keys to their corresponding hash entries
+ * @lock:   Spinlock that serializes all accesses to list
+ * @ready:  Non-zero once rht initialised and zero once it has been destroyed
+ */
+struct cam_req_fence_monitor_handler {
+	struct kmem_cache *cache;
+	struct list_head   list;
+	struct rhashtable  rht;
+	spinlock_t         lock;
+	atomic_t           ready;
+};
+
+
+static struct cam_req_fence_monitor_handler fence_monitor_hdl;
+
+static void cam_req_fence_monitor_pool_deinit(void)
+{
+	unsigned long                            flags;
+	struct cam_req_fence_monitor_hash_entry *entry, *tmp;
+
+	/* Make sure all callbacks finish before destroying the pool */
+	rcu_barrier();
+
+	spin_lock_irqsave(&fence_monitor_hdl.lock, flags);
+	list_for_each_entry_safe(entry, tmp, &fence_monitor_hdl.list, free_node) {
+		list_del(&entry->free_node);
+		kmem_cache_free(fence_monitor_hdl.cache, entry);
+	}
+	spin_unlock_irqrestore(&fence_monitor_hdl.lock, flags);
+	kmem_cache_destroy(fence_monitor_hdl.cache);
+}
+
+static int cam_req_fence_monitor_pool_init(void)
+{
+	int                                      i;
+	struct cam_req_fence_monitor_hash_entry *entry;
+
+	fence_monitor_hdl.cache = kmem_cache_create("cam_req_fence_monitor_cache",
+		sizeof(struct cam_req_fence_monitor_hash_entry), 0, SLAB_HWCACHE_ALIGN,
+		NULL);
+	if (!fence_monitor_hdl.cache)
+		return -ENOMEM;
+
+	INIT_LIST_HEAD(&fence_monitor_hdl.list);
+	spin_lock_init(&fence_monitor_hdl.lock);
+
+	for (i = 0; i < MAX_REQ_FENCE_ENTRIES; i++) {
+		entry = kmem_cache_alloc(fence_monitor_hdl.cache, GFP_KERNEL);
+		if (!entry) {
+			cam_req_fence_monitor_pool_deinit();
+			return -ENOMEM;
+		}
+		list_add(&entry->free_node, &fence_monitor_hdl.list);
+	}
+
+	return 0;
+}
+
+static struct cam_req_fence_monitor_hash_entry *alloc_req_fence_monitor_entry(void)
+{
+	unsigned long                            flags;
+	struct cam_req_fence_monitor_hash_entry *entry = NULL;
+
+	spin_lock_irqsave(&fence_monitor_hdl.lock, flags);
+	if (!list_empty(&fence_monitor_hdl.list)) {
+		entry = list_first_entry(&fence_monitor_hdl.list,
+			struct cam_req_fence_monitor_hash_entry, free_node);
+		list_del(&entry->free_node);
+	}
+	spin_unlock_irqrestore(&fence_monitor_hdl.lock, flags);
+
+	if (!entry)
+		entry = kmem_cache_alloc(fence_monitor_hdl.cache, GFP_KERNEL);
+
+	return entry;
+}
+
+static void cam_req_fence_monitor_free_rcu(struct rcu_head *head)
+{
+	unsigned long                            flags;
+	struct cam_req_fence_monitor_hash_entry *entry = NULL;
+
+	if (head == NULL)
+		return;
+
+	entry = container_of(head, struct cam_req_fence_monitor_hash_entry, rcu);
+
+	spin_lock_irqsave(&fence_monitor_hdl.lock, flags);
+	list_add(&entry->free_node, &fence_monitor_hdl.list);
+	spin_unlock_irqrestore(&fence_monitor_hdl.lock, flags);
+}
+
+static void free_req_fence_monitor_entry(
+	struct cam_req_fence_monitor_hash_entry *entry)
+{
+	call_rcu(&entry->rcu, cam_req_fence_monitor_free_rcu);
+}
+
+static inline uint32_t cam_req_fence_monitor_hash_fn(
+	const void *data,
+	uint32_t len,
+	uint32_t seed)
+{
+	const struct cam_req_fence_monitor_key *k = data;
+
+	return jhash_3words((u32)k->req_id, (u32)(k->req_id >> 32),
+		((u32)k->port_id << 16) | (u32)k->sync_id, seed);
+}
+
+static int cam_req_fence_monitor_cmp_fn(
+	struct rhashtable_compare_arg *arg,
+	const void *obj)
+{
+	const struct cam_req_fence_monitor_key        *key = arg->key;
+	const struct cam_req_fence_monitor_hash_entry *entry = obj;
+
+	return !(entry->key.req_id == key->req_id &&
+		entry->key.port_id == key->port_id &&
+		entry->key.sync_id == key->sync_id);
+}
+
+static struct rhashtable_params cam_req_fence_monitor_rht_params = {
+	.head_offset = offsetof(struct cam_req_fence_monitor_hash_entry, node),
+	.key_offset = offsetof(struct cam_req_fence_monitor_hash_entry, key),
+	.key_len = sizeof(struct cam_req_fence_monitor_key),
+	.hashfn = cam_req_fence_monitor_hash_fn,
+	.obj_cmpfn = cam_req_fence_monitor_cmp_fn,
+	.automatic_shrinking = true,
+};
+
+static int cam_req_fence_monitor_insert(
+	int64_t req_id,
+	uint32_t port_id,
+	int32_t sync_id)
+{
+	int                                      rc = 0;
+	struct cam_req_fence_monitor_hash_entry *entry;
+	unsigned long                            flags;
+
+	if (!atomic_read(&fence_monitor_hdl.ready))
+		return -ESHUTDOWN;
+
+	entry = alloc_req_fence_monitor_entry();
+	if (!entry)
+		return -ENOMEM;
+
+	entry->key.req_id = req_id;
+	entry->key.port_id = port_id;
+	entry->key.sync_id = sync_id;
+	entry->receive_bufdone = false;
+
+	rc = rhashtable_insert_fast(
+		&fence_monitor_hdl.rht, &entry->node, cam_req_fence_monitor_rht_params);
+	if (rc) {
+		/*
+		 * SAFETY: No other threads will see this node due to insert operation
+		 * failure. We can free it immediately without call_rcu overhead.
+		 */
+		spin_lock_irqsave(&fence_monitor_hdl.lock, flags);
+		list_add(&entry->free_node, &fence_monitor_hdl.list);
+		spin_unlock_irqrestore(&fence_monitor_hdl.lock, flags);
+
+		CAM_DBG(CAM_ISP,
+			"Failed to insert req fence monitor entry: req=%lld port=%u sync=%d rc=%d",
+			req_id, port_id, sync_id, rc);
+	}
+
+	return rc;
+}
+
+static int cam_req_fence_monitor_lookup_and_set(
+	int64_t req_id,
+	uint32_t port_id,
+	int32_t sync_id,
+	bool set_value)
+{
+	struct cam_req_fence_monitor_key         key = {req_id, port_id, sync_id};
+	struct cam_req_fence_monitor_hash_entry *found;
+	int                                      ret = -ENOENT;
+
+	rcu_read_lock();
+	found = rhashtable_lookup_fast(
+		&fence_monitor_hdl.rht, &key, cam_req_fence_monitor_rht_params);
+	if (found) {
+		if (set_value) {
+			WRITE_ONCE(found->receive_bufdone, true);
+			ret = 0;
+		} else {
+			ret = READ_ONCE(found->receive_bufdone);
+		}
+	}
+	rcu_read_unlock();
+
+	return ret;
+}
+
+static int cam_req_fence_monitor_delete(
+	int64_t req_id,
+	uint32_t port_id,
+	int32_t sync_id)
+{
+	struct cam_req_fence_monitor_key         key = {req_id, port_id, sync_id};
+	struct cam_req_fence_monitor_hash_entry *found;
+	int                                      rc = -ENOENT;
+
+	rcu_read_lock();
+	found = rhashtable_lookup_fast(
+		&fence_monitor_hdl.rht, &key, cam_req_fence_monitor_rht_params);
+	if (found) {
+		/*
+		 * Only free if we successfully removed it. Because
+		 * another thread might have removed it concurrently.
+		 */
+		rc = rhashtable_remove_fast(&fence_monitor_hdl.rht, &found->node,
+			cam_req_fence_monitor_rht_params);
+		if (rc == 0)
+			free_req_fence_monitor_entry(found);
+	}
+	rcu_read_unlock();
+
+	return rc;
+}
+
+static int cam_req_fence_monitor_rht_init(void)
+{
+	int rc;
+
+	atomic_set(&fence_monitor_hdl.ready, 0);
+	rc = rhashtable_init(&fence_monitor_hdl.rht, &cam_req_fence_monitor_rht_params);
+	if (!rc)
+		atomic_set(&fence_monitor_hdl.ready, 1);
+
+	return rc;
+}
+
+static void cam_req_fence_monitor_rht_free(void *ptr, void *args)
+{
+	struct cam_req_fence_monitor_hash_entry *entry = ptr;
+
+	free_req_fence_monitor_entry(entry);
+}
+
+static void cam_req_fence_monitor_rht_deinit(void)
+{
+	rhashtable_free_and_destroy(
+		&fence_monitor_hdl.rht, cam_req_fence_monitor_rht_free, NULL);
+}
+
+static void cam_req_fence_monitor_flush_outdated_items(
+	struct cam_isp_context_req_fence_monitor *req_fence_monitor)
+{
+	int i;
+
+	for (i = 0; i < req_fence_monitor->num_fence; ++i) {
+		cam_req_fence_monitor_delete(req_fence_monitor->req_id,
+			req_fence_monitor->fence_properties[i].port_id,
+			req_fence_monitor->fence_properties[i].sync_id);
+	}
+}
+
+static void __cam_isp_ctx_update_req_fence_monitor(
+	struct cam_isp_context *ctx_isp,
+	struct cam_isp_ctx_req *req_isp,
+	uint64_t request_id)
+{
+	int                        i;
+	int                        rc = 0;
+	uint32_t                   iterator = 0;
+	struct cam_context        *ctx = ctx_isp->base;
+	struct cam_fence_property *fence_properties = NULL;
+
+	if (!ctx_isp || !req_isp) {
+		CAM_ERR(CAM_ISP, "Invalid Args");
+		return;
+	}
+
+	if (req_isp->num_fence_map_out > ctx->max_out_map_entries) {
+		CAM_WARN(CAM_ISP,
+			"fence resources exceed maximum %d >= %d, monitor dropped",
+			req_isp->num_fence_map_out, ctx->max_out_map_entries);
+		return;
+	}
+
+	mutex_lock(&ctx_isp->dbg_monitors.req_fence_lock);
+
+	INC_HEAD(&ctx_isp->dbg_monitors.req_fence_monitor_head,
+		CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES, &iterator);
+
+	/* We need to clear all outdated data from hash table */
+	if (ctx_isp->dbg_monitors.req_fence_monitor[iterator].fence_properties) {
+		cam_req_fence_monitor_flush_outdated_items(
+			&ctx_isp->dbg_monitors.req_fence_monitor[iterator]);
+	} else {
+		/*
+		 * Otherwise, we need to allocate resource for fence property
+		 * field when we access the monitor entry initially.
+		 */
+		ctx_isp->dbg_monitors.req_fence_monitor[iterator].fence_properties =
+			CAM_MEM_ZALLOC_ARRAY(ctx->max_out_map_entries,
+				sizeof(struct cam_fence_property), GFP_KERNEL);
+		if (!ctx_isp->dbg_monitors.req_fence_monitor[iterator].fence_properties) {
+			CAM_ERR(CAM_ISP,
+				"%s[%u] no memory for 'fence_property', iterator %d",
+				ctx->dev_name, ctx->ctx_id, iterator);
+			mutex_unlock(&ctx_isp->dbg_monitors.req_fence_lock);
+			return;
+		}
+		ctx_isp->dbg_monitors.req_fence_monitor[iterator].num_fence =
+			ctx->max_out_map_entries;
+	}
+
+	ctx_isp->dbg_monitors.req_fence_monitor[iterator].req_id = request_id;
+	ctx_isp->dbg_monitors.req_fence_monitor[iterator].ctx_id = ctx->ctx_id;
+	ctx_isp->dbg_monitors.req_fence_monitor[iterator].num_fence =
+		req_isp->num_fence_map_out;
+	fence_properties =
+		ctx_isp->dbg_monitors.req_fence_monitor[iterator].fence_properties;
+
+	for (i = 0; i < req_isp->num_fence_map_out; ++i) {
+		fence_properties[i].port_id = req_isp->fence_map_out[i].resource_handle;
+		fence_properties[i].sync_id = req_isp->fence_map_out[i].sync_id;
+		fence_properties[i].addr = cam_smmu_is_expanded_memory() ?
+			CAM_36BIT_INTF_GET_IOVA_BASE(
+				req_isp->fence_map_out[i].image_buf_addr[0]) :
+			req_isp->fence_map_out[i].image_buf_addr[0];
+		rc = cam_req_fence_monitor_insert(request_id, fence_properties[i].port_id,
+			fence_properties[i].sync_id);
+		if (rc)
+			goto fence_err;
+	}
+
+	mutex_unlock(&ctx_isp->dbg_monitors.req_fence_lock);
+
+	return;
+fence_err:
+	/*
+	 * Remove the hash entries that were successfully added in this loop
+	 * before the failure occurred.
+	 */
+	while (i > 0) {
+		i--;
+		cam_req_fence_monitor_delete(request_id, fence_properties[i].port_id,
+			fence_properties[i].sync_id);
+	}
+	ctx_isp->dbg_monitors.req_fence_monitor[iterator].num_fence = 0;
+	memset(ctx_isp->dbg_monitors.req_fence_monitor[iterator].fence_properties, 0,
+		sizeof(struct cam_fence_property) * ctx->max_out_map_entries);
+	mutex_unlock(&ctx_isp->dbg_monitors.req_fence_lock);
 }
 
 static void __cam_isp_ctx_update_event_record(
@@ -320,6 +725,109 @@ static int __cam_isp_ctx_dump_event_record(
 			index = (index + 1) % CAM_ISP_CTX_EVENT_RECORD_MAX_ENTRIES;
 		}
 	}
+	return rc;
+}
+
+static void *cam_isp_ctx_user_dump_req_fence_monitor(
+	void *dump_struct,
+	uint8_t *addr_ptr)
+{
+#define CAM_REQ_FENCE_MONITOR_FENCE_STATE_NO_BUFDONE 0
+#define CAM_REQ_FENCE_MONITOR_FENCE_STATE_BUFDONE    1
+#define CAM_REQ_FENCE_MONITOR_FENCE_STATE_OUTDATED   2
+	int                                       i, rc = 0;
+	uint64_t                                 *addr;
+	struct cam_isp_context_req_fence_monitor *monitor;
+
+	monitor = (struct cam_isp_context_req_fence_monitor *)dump_struct;
+
+	addr = (uint64_t *)addr_ptr;
+	*addr++ = monitor->req_id;
+	*addr++ = monitor->ctx_id;
+	for (i = 0; i < monitor->num_fence; ++i) {
+		*addr++ = monitor->fence_properties[i].port_id;
+		*addr++ = monitor->fence_properties[i].sync_id;
+		*addr++ = monitor->fence_properties[i].addr;
+
+		rc = cam_req_fence_monitor_lookup_and_set(monitor->req_id,
+			monitor->fence_properties[i].port_id,
+			monitor->fence_properties[i].sync_id, false);
+		/* Not found in our hash table */
+		if (rc < 0)
+			*addr++ = CAM_REQ_FENCE_MONITOR_FENCE_STATE_OUTDATED;
+		else {
+			*addr++ = rc ? CAM_REQ_FENCE_MONITOR_FENCE_STATE_BUFDONE :
+				       CAM_REQ_FENCE_MONITOR_FENCE_STATE_NO_BUFDONE;
+		}
+	}
+
+	return addr;
+}
+
+static int __cam_isp_ctx_dump_req_fence_monitor(
+	struct cam_isp_context *ctx_isp,
+	struct cam_common_hw_dump_args *dump_args)
+{
+	int i, rc = 0;
+	int64_t monitor_head = 0;
+	int index;
+	size_t remain_len;
+	uint32_t oldest_entry, num_entries;
+	uint32_t min_len;
+	struct cam_isp_context_req_fence_monitor *monitor;
+
+	monitor_head = atomic64_read(&ctx_isp->dbg_monitors.req_fence_monitor_head);
+
+	if (monitor_head < 0)
+		goto req_fence_monitor_err;
+
+	if (monitor_head < CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES) {
+		num_entries = monitor_head + 1;
+		oldest_entry = 0;
+	} else {
+		num_entries = CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES;
+		div_u64_rem(monitor_head + 1, CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES,
+			&oldest_entry);
+	}
+
+	index = oldest_entry;
+
+	if (dump_args->buf_len <= dump_args->offset) {
+		CAM_WARN(CAM_ISP, "Dump buffer overshoot len %zu offset %zu",
+			dump_args->buf_len, dump_args->offset);
+		rc = -ENOSPC;
+		goto req_fence_monitor_err;
+	}
+
+	min_len = (sizeof(struct cam_isp_context_dump_header) +
+		(CAM_ISP_CTX_DUMP_EVENT_NUM_WORDS * sizeof(uint64_t))) *
+		num_entries;
+	remain_len = dump_args->buf_len - dump_args->offset;
+
+	if (remain_len < min_len) {
+		CAM_WARN(CAM_ISP, "Dump buffer exhaust remain %zu min %u", remain_len,
+			min_len);
+		rc = -ENOSPC;
+		goto req_fence_monitor_err;
+	}
+
+	for (i = 0; i < num_entries; i++) {
+		monitor = &ctx_isp->dbg_monitors.req_fence_monitor[index];
+
+		rc = cam_common_user_dump_helper(dump_args,
+			cam_isp_ctx_user_dump_req_fence_monitor, monitor,
+			sizeof(uint64_t), "ISP_REQUEST_FENCE_MONITOR:");
+		if (rc) {
+			CAM_ERR(CAM_ISP,
+				"CAM_ISP_CONTEXT DUMP_REQUEST_FENCE_MONITOR: Dump failed, rc: %d",
+				rc);
+			goto req_fence_monitor_err;
+		}
+
+		index = (index + 1) % CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES;
+	}
+
+req_fence_monitor_err:
 	return rc;
 }
 
@@ -2885,6 +3393,10 @@ static int __cam_isp_ctx_handle_buf_done_for_request_verify_addr(
 					CAM_SYNC_STATE_SIGNALED_SUCCESS,
 					CAM_SYNC_COMMON_EVENT_SUCCESS);
 			}
+
+			cam_req_fence_monitor_lookup_and_set(req->request_id,
+				req_isp->fence_map_out[j].resource_handle,
+				req_isp->fence_map_out[j].sync_id, true);
 
 			if (req_isp->fence_map_out[j].early_sync_id > 0) {
 				CAM_DBG(CAM_ISP,
@@ -6050,6 +6562,7 @@ static int __cam_isp_ctx_apply_req_in_activated_state(
 			req->request_id);
 		__cam_isp_ctx_update_event_record(ctx_isp,
 			CAM_ISP_CTX_EVENT_APPLY, req, NULL);
+		__cam_isp_ctx_update_req_fence_monitor(ctx_isp, req_isp, req->request_id);
 	} else if (rc == -EALREADY) {
 		spin_lock_bh(&ctx->lock);
 		req_isp->bubble_detected = true;
@@ -6625,6 +7138,15 @@ hw_dump:
 	}
 	dump_info->offset = dump_args.offset;
 	if (dump_only_event_record) {
+		goto end;
+	}
+
+	/* Dump request fence monitor */
+	rc = __cam_isp_ctx_dump_req_fence_monitor(ctx_isp, &dump_args);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"Request fence monitor dump fail %lld, rc: %d, ctx_idx: %u, link: 0x%x",
+			req->request_id, rc, ctx->ctx_id, ctx->link_hdl);
 		goto end;
 	}
 
@@ -7844,6 +8366,7 @@ static int __cam_isp_ctx_release_hw_in_top_state(struct cam_context *ctx,
 
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
+	atomic64_set(&ctx_isp->dbg_monitors.req_fence_monitor_head, -1);
 
 	for (i = 0; i < CAM_ISP_CTX_EVENT_MAX; i++)
 		atomic64_set(&ctx_isp->dbg_monitors.event_record_head[i], -1);
@@ -7922,6 +8445,8 @@ static int __cam_isp_ctx_release_dev_in_top_state(struct cam_context *ctx,
 
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
+	atomic64_set(&ctx_isp->dbg_monitors.req_fence_monitor_head, -1);
+
 	for (i = 0; i < CAM_ISP_CTX_EVENT_MAX; i++)
 		atomic64_set(&ctx_isp->dbg_monitors.event_record_head[i], -1);
 	/*
@@ -8625,6 +9150,7 @@ static int __cam_isp_ctx_acquire_dev_in_available(struct cam_context *ctx,
 	ctx_isp->flags.bubble_recover_dis = isp_hw_cmd_args.u.ctx_info.bubble_recover_dis;
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
+	atomic64_set(&ctx_isp->dbg_monitors.req_fence_monitor_head, -1);
 	for (i = 0; i < CAM_ISP_CTX_EVENT_MAX; i++)
 		atomic64_set(&ctx_isp->dbg_monitors.event_record_head[i], -1);
 
@@ -8817,6 +9343,7 @@ static int __cam_isp_ctx_acquire_hw_v1(struct cam_context *ctx,
 
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
+	atomic64_set(&ctx_isp->dbg_monitors.req_fence_monitor_head, -1);
 
 	for (i = 0; i < CAM_ISP_CTX_EVENT_MAX; i++)
 		atomic64_set(&ctx_isp->dbg_monitors.event_record_head[i], -1);
@@ -9610,6 +10137,7 @@ static int __cam_isp_ctx_start_dev_in_ready(struct cam_context *ctx,
 
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
+	atomic64_set(&ctx_isp->dbg_monitors.req_fence_monitor_head, -1);
 
 	for (i = 0; i < CAM_ISP_CTX_EVENT_MAX; i++)
 		atomic64_set(&ctx_isp->dbg_monitors.event_record_head[i], -1);
@@ -9858,6 +10386,7 @@ static int __cam_isp_ctx_stop_dev_in_activated_unlock(
 	atomic_set(&ctx_isp->rxd_epoch, 0);
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
+	atomic64_set(&ctx_isp->dbg_monitors.req_fence_monitor_head, -1);
 
 	/* Reset skipped_list for FCG config */
 	__cam_isp_ctx_reset_fcg_tracker(ctx);
@@ -10987,6 +11516,21 @@ int cam_isp_context_init(struct cam_isp_context *ctx,
 
 	atomic64_set(&ctx->dbg_monitors.frame_monitor_head, -1);
 
+
+	/* initializing fence property for fence monitor */
+	for (i = 0; i < CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES; i++)
+		ctx->dbg_monitors.req_fence_monitor[i].fence_properties = NULL;
+	atomic64_set(&ctx->dbg_monitors.req_fence_monitor_head, -1);
+	mutex_init(&ctx->dbg_monitors.req_fence_lock);
+
+	rc = cam_req_fence_monitor_pool_init();
+	if (rc)
+		goto free_mem;
+
+	rc = cam_req_fence_monitor_rht_init();
+	if (rc)
+		goto free_mem;
+
 	if (!isp_ctx_debug.dentry)
 		cam_isp_context_debug_register();
 
@@ -11005,6 +11549,7 @@ err:
 
 int cam_isp_context_deinit(struct cam_isp_context *ctx)
 {
+	int                             i;
 	struct cam_isp_skip_frame_info *skip_info, *temp;
 
 	list_for_each_entry_safe(skip_info, temp,
@@ -11021,6 +11566,20 @@ int cam_isp_context_deinit(struct cam_isp_context *ctx)
 		CAM_ERR(CAM_ISP, "ISP context Substate[%s] is invalid",
 			__cam_isp_ctx_substate_val_to_type(
 			ctx->substate_activated));
+
+	cam_req_fence_monitor_rht_deinit();
+	cam_req_fence_monitor_pool_deinit();
+
+	for (i = 0; i < CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES; ++i) {
+		/*
+		 * Only free those fence property arrays that have allocated
+		 * memory resources.
+		 */
+		if (ctx->dbg_monitors.req_fence_monitor[i].fence_properties) {
+			CAM_MEM_FREE(ctx->dbg_monitors.req_fence_monitor[i].fence_properties);
+			ctx->dbg_monitors.req_fence_monitor[i].fence_properties = NULL;
+		}
+	}
 
 	isp_ctx_debug.dentry = NULL;
 	memset(ctx, 0, sizeof(*ctx));

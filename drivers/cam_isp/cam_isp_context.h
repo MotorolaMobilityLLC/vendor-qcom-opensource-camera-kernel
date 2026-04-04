@@ -67,6 +67,9 @@
 /* Maximum entries in frame record */
 #define CAM_ISP_CTX_MAX_FRAME_RECORDS  5
 
+/* Maximum entries in config record */
+#define CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES 8
+
 /* Congestion count threshold */
 #define CAM_ISP_CONTEXT_CONGESTION_CNT_MAX 3
 
@@ -296,17 +299,47 @@ struct cam_isp_context_frame_timing_record {
 
 
 /**
+ * struct cam_fence_property - Information for fences in a specific request
  *
+ * @timestamp:  Timestamp for buf done
+ * @port_id:    Numeric alias for WM resource type
+ * @sync_id:    Fence identifier
+ * @addr:       (Last consumed) WM engine address
+ */
+struct cam_fence_property {
+	uint64_t timestamp;
+	uint32_t port_id;
+	int32_t  sync_id;
+	uint32_t addr;
+};
+
+/**
+ * struct cam_isp_context_config_record - Information for last 5 config requests
  *
+ * @req_id:             Last request id
+ * @ctx_id:             Last context id
+ * @fence_properties:   Fence property array capability, equaling to maximum ports
+ * @num_fence:          Fence property size
+ */
+struct cam_isp_context_req_fence_monitor {
+	int64_t                    req_id;
+	int64_t                    ctx_id;
+	struct cam_fence_property *fence_properties;
+	uint32_t                   num_fence;
+};
+
+/**
  * struct cam_isp_context_debug_monitors - ISP context debug monitors
  *
  * @state_monitor_head:        State machine monitor head
  * @state_monitor:             State machine monitor info
- * @event_record_head:         Request Event monitor head
+ * @event_record_head:         Request event monitor head
  * @event_record:              Request event monitor info
  * @frame_monitor_head:        Frame timing monitor head
  * @frame_monitor:             Frame timing event monitor
- *
+ * @req_fence_monitor_head:    Request fence event monitor head
+ * @req_fence_monitor:         Request fence event monitor info
+ * @req_fence_lock:            Per request fence monitor lock
  */
 struct cam_isp_context_debug_monitors {
 	/* State machine monitoring */
@@ -324,6 +357,12 @@ struct cam_isp_context_debug_monitors {
 	atomic64_t                            frame_monitor_head;
 	struct cam_isp_context_frame_timing_record frame_monitor[
 		CAM_ISP_CTX_MAX_FRAME_RECORDS];
+
+	/* Config monitor */
+	atomic64_t                            req_fence_monitor_head;
+	struct cam_isp_context_req_fence_monitor   req_fence_monitor[
+		CAM_ISP_CTX_REQ_FENCE_MONITOR_MAX_ENTRIES];
+	struct mutex                          req_fence_lock;
 };
 
 /**

@@ -20,6 +20,8 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_cpas_api.h"
 
+#define CAM_SESSION_DUMP_VERSION "1.0.2"
+
 static struct cam_req_mgr_core_device *g_crm_core_dev;
 static struct cam_req_mgr_core_link g_links[MAXIMUM_LINKS_CAPACITY];
 
@@ -6713,6 +6715,8 @@ int cam_req_mgr_dump_request(struct cam_dump_req_cmd *dump_req)
 		CAM_ERR(CAM_CRM, "dump req is NULL");
 		return -EFAULT;
 	}
+
+	CAM_INFO(CAM_CRM, "session dump version: %s", CAM_SESSION_DUMP_VERSION);
 
 	mutex_lock(&g_crm_core_dev->crm_lock);
 	/* session hdl's priv data is cam session struct */
