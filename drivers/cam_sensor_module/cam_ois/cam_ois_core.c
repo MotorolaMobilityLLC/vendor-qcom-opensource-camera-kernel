@@ -202,6 +202,10 @@ static int cam_ois_power_up(struct cam_ois_ctrl_t *o_ctrl)
 			o_ctrl->io_master_info.qup_client->qup_io_active = false;
 	}
 
+#ifdef CONFIG_MOT_DRV_OIS_AVOID_DOUBLE_POWER_DOWN
+	CAM_INFO(CAM_OIS, "OIS Power up successfully");
+#endif
+
 	rc = camera_io_init(&o_ctrl->io_master_info);
 	if (rc) {
 		CAM_ERR(CAM_OIS, "io_init failed: rc: %d", rc);
@@ -266,6 +270,10 @@ static int cam_ois_power_down(struct cam_ois_ctrl_t *o_ctrl)
 	if (o_ctrl->af_ois_use_same_ic == true) {
 		atomic_set(&g_ois_init_finished, 0);
 	}
+#endif
+
+#ifdef CONFIG_MOT_DRV_OIS_AVOID_DOUBLE_POWER_DOWN
+	CAM_INFO(CAM_OIS, "OIS power down succeeded");
 #endif
 
 	camera_io_release(&o_ctrl->io_master_info);
@@ -2027,7 +2035,10 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 		goto end;
 
 pwr_dwn:
+/* IKSWS-149514: resolve ois power down twice when download FW failed*/
+#ifndef CONFIG_MOT_DRV_OIS_AVOID_DOUBLE_POWER_DOWN
 	cam_ois_power_down(o_ctrl);
+#endif
 end:
 	cam_common_mem_free(csl_packet);
 put_ref:
