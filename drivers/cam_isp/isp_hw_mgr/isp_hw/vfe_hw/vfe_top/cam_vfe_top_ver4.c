@@ -1949,6 +1949,81 @@ static int cam_vfe_top_ver4_update_sof_debug(
 	return 0;
 }
 
+static void *cam_vfe_top_ver4_user_dump_vote(void *dump_struct, uint8_t *addr_ptr)
+{
+	int                                   i, j = 0;
+	int                                   last_bw_index, last_clk_index = 0;
+	uint64_t                             *addr = NULL;
+	struct cam_vfe_top_priv_common       *top_common = NULL;
+	struct cam_cpas_axi_per_path_bw_vote *axi_path = NULL;
+
+	top_common = (struct cam_vfe_top_priv_common *)dump_struct;
+	last_bw_index =
+		(CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ + top_common->last_bw_counter - 1) %
+		CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+
+	last_clk_index =
+		(CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ + top_common->last_clk_counter - 1) %
+		CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+
+	addr = (uint64_t *)addr_ptr;
+	*addr++ = CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+	*addr++ = top_common->last_total_camnoc_bw_vote[last_bw_index];
+	*addr++ = top_common->last_total_mnoc_bw_vote[last_bw_index];
+
+	for (i = 0; i < CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ; ++i) {
+		/* Always store the latest CAMNOC/MNOC bandwidth voting values */
+		*addr++ = top_common->last_bw_vote[last_bw_index].num_paths;
+		for (j = 0; j < top_common->last_bw_vote[last_bw_index].num_paths; ++j) {
+			axi_path = &top_common->last_bw_vote[last_bw_index].axi_path[j];
+			*addr++ = axi_path->usage_data;
+			*addr++ = axi_path->transac_type;
+			*addr++ = axi_path->path_data_type;
+			*addr++ = axi_path->vote_level;
+			*addr++ = axi_path->camnoc_bw;
+			*addr++ = axi_path->mnoc_ab_bw;
+			*addr++ = axi_path->mnoc_ib_bw;
+		}
+		last_bw_index = (CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ + last_bw_index - 1) %
+			CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+	}
+
+	/* Store last 6 clock voting values */
+	for (i = 0; i < CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ; ++i) {
+		*addr++ = top_common->last_clk_vote[last_clk_index];
+		last_clk_index =
+			(CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ + last_clk_index - 1) %
+			CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+	}
+
+	return addr;
+}
+
+static int cam_vfe_top_ver4_user_dump(
+	struct cam_vfe_top_ver4_priv *top_priv,
+	void *cmd_args)
+{
+	int                          rc = 0;
+	struct cam_isp_hw_dump_args *dump_args = NULL;
+
+	if (!top_priv || !cmd_args) {
+		CAM_ERR(CAM_ISP, "Top private data NULL");
+		return -EINVAL;
+	}
+
+	dump_args = (struct cam_isp_hw_dump_args *)cmd_args;
+
+	rc = cam_common_user_dump_helper(dump_args, cam_vfe_top_ver4_user_dump_vote,
+		&top_priv->top_common, sizeof(uint64_t),
+		"VFE_VOTE_MONITOR.%d.%d:", top_priv->common_data.hw_intf->hw_idx,
+		dump_args->req_id);
+	if (rc)
+		CAM_ERR(CAM_ISP, "VFE:%u TOP VER4: vote dump failed, rc: %d",
+			top_priv->common_data.hw_intf->hw_idx, rc);
+
+	return rc;
+}
+
 static int cam_vfe_top_ver4_process_cmd(void *device_priv, uint32_t cmd_type,
 	void *cmd_args, uint32_t arg_size)
 {
@@ -2025,6 +2100,9 @@ static int cam_vfe_top_ver4_process_cmd(void *device_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_CMD_RDI_LCR_CFG:
 		rc = cam_vfe_top_ver4_pdaf_lcr_config(top_priv, cmd_args,
 			arg_size);
+		break;
+	case CAM_ISP_HW_USER_DUMP:
+		rc = cam_vfe_top_ver4_user_dump(top_priv, cmd_args);
 		break;
 	case CAM_ISP_HW_CMD_QUERY_CAP: {
 		struct cam_isp_hw_cap *ife_cap;

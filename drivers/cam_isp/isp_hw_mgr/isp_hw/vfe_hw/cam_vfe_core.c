@@ -571,7 +571,6 @@ int cam_vfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_CMD_WM_BW_LIMIT_CONFIG:
 	case CAM_ISP_HW_IFE_BUS_MINI_DUMP:
 	case CAM_ISP_HW_CMD_BUF_UPDATE:
-	case CAM_ISP_HW_USER_DUMP:
 	case CAM_ISP_HW_CMD_MC_CTXT_SEL:
 	case CAM_ISP_HW_CMD_IRQ_INJECTION:
 	case CAM_ISP_HW_CMD_DUMP_IRQ_DESCRIPTION:
@@ -596,6 +595,7 @@ int cam_vfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 		*((struct cam_hw_soc_info **)cmd_args) = soc_info;
 		rc = 0;
 		break;
+	case CAM_ISP_HW_USER_DUMP:
 	case CAM_ISP_HW_CMD_QUERY_CAP:
 	case CAM_ISP_HW_CMD_IFE_DEBUG_CFG:
 		/* forward to bus and top */
