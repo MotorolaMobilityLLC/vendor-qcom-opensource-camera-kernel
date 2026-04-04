@@ -12,6 +12,8 @@
 #include <linux/slab.h>
 #include <linux/dma-mapping.h>
 #include <linux/of_address.h>
+#include <linux/refcount.h>
+#include <linux/unaligned.h>
 #if IS_ENABLED(CONFIG_QCOM_LAZY_MAPPING)
 #include <linux/msm_dma_iommu_mapping.h>
 #endif
@@ -423,6 +425,69 @@ static void cam_smmu_update_monitor_array(
 	cb_info->monitor_entries[iterator].paddr = mapping_info->paddr;
 	cb_info->monitor_entries[iterator].len = mapping_info->len;
 	cb_info->monitor_entries[iterator].region_id = mapping_info->region_id;
+}
+
+void *cam_smmu_user_dump(int idx, void *vaddr, void *addr_ptr)
+{
+	struct cam_dma_buff_info *mapping = NULL;
+	struct cam_dma_buff_info *closest_mapping = NULL;
+	unsigned long             start_addr, end_addr, current_addr;
+	uint64_t                 *addr;
+	char                      name_buf[16];
+	bool                      in_map_region = false;
+	unsigned long             delta = 0, lowest_delta = U32_MAX;
+
+	addr = (uint64_t *)addr_ptr;
+	current_addr = (unsigned long)vaddr;
+	mutex_lock(&iommu_cb_set.cb_info[idx].lock);
+	list_for_each_entry(mapping, &iommu_cb_set.cb_info[idx].smmu_buf_list, list) {
+		start_addr = (unsigned long)mapping->paddr;
+		end_addr = (unsigned long)mapping->paddr + mapping->len;
+
+		if (start_addr <= current_addr && current_addr < end_addr) {
+			closest_mapping = mapping;
+			goto end;
+		} else {
+			if (current_addr < start_addr)
+				delta = start_addr - current_addr;
+			else
+				delta = current_addr - end_addr;
+
+			if (delta < lowest_delta) {
+				lowest_delta = delta;
+				closest_mapping = mapping;
+			}
+		}
+	}
+end:
+	if (closest_mapping) {
+		*addr++ = true;
+		start_addr = (unsigned long)closest_mapping->paddr;
+		end_addr = (unsigned long)closest_mapping->paddr + closest_mapping->len;
+		if (start_addr <= current_addr && current_addr < end_addr)
+			in_map_region = true;
+
+		*addr++ = closest_mapping->ts.tv_sec;
+		*addr++ = closest_mapping->ts.tv_nsec / NSEC_PER_USEC;
+		*addr++ = in_map_region;
+		*addr++ = refcount_read(&closest_mapping->ref_count.refcount);
+		*addr++ = closest_mapping->ion_fd;
+		*addr++ = closest_mapping->i_ino;
+		*addr++ = (unsigned long)closest_mapping->paddr;
+		*addr++ = (unsigned long)closest_mapping->paddr + closest_mapping->len;
+		*addr++ = mapping->len;
+		*addr++ = closest_mapping->len;
+		*addr++ = closest_mapping->region_id;
+	} else {
+		/* Cannot find vaddr in SMMU */
+		*addr++ = false;
+		memcpy(name_buf, iommu_cb_set.cb_info[idx].name[0], 16);
+		*addr++ = get_unaligned_le64(&name_buf[0]);
+		*addr++ = get_unaligned_le64(&name_buf[8]);
+	}
+	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
+
+	return addr;
 }
 
 static void cam_smmu_dump_monitor_array(
