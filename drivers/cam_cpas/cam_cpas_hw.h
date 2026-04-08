@@ -88,6 +88,11 @@
  */
 #define CPAS_HASHTABLE_BITS            8
 
+/* Internal profile mask passed to CPASTOP programming functions. */
+#define CAM_CPAS_QOS_PROFILE_MASK_DEFAULT             0U
+#define CAM_CPAS_QOS_PROFILE_MASK_NRT_DYN_DISABLE     BIT(0)
+#define CAM_CPAS_QOS_PROFILE_MASK_LOWSVSD2            BIT(1)
+
 static const char * const g_niu_type_names[] = {
 	"RD_0",
 	"RD_1",
@@ -565,6 +570,7 @@ struct cam_cpas_monitor {
  * @set_tpg_mux_sel: Set tpg mux select on CPAS TOP register
  * @dump_camnoc_buff_fill_info: Function to print camnoc buff fill levels
  * @save_camnoc_buff_fill_info: Function to save camnoc buff fill levels into cpas monitor entry
+ * @apply_camnoc_qos_profiles: based on DT qos profiles we update respective registers
  *
  */
 struct cam_cpas_internal_ops {
@@ -575,7 +581,7 @@ struct cam_cpas_internal_ops {
 	irqreturn_t (*handle_irq)(int irq_num, void *data);
 	int (*setup_regbase)(struct cam_hw_soc_info *soc_info,
 		int32_t regbase_index[], int32_t num_reg_map);
-	int (*power_on)(struct cam_hw_info *cpas_hw);
+	int (*power_on)(struct cam_hw_info *cpas_hw, enum cam_vote_level applied_level);
 	int (*power_off)(struct cam_hw_info *cpas_hw);
 	int (*setup_qos_settings)(struct cam_hw_info *cpas_hw,
 		uint32_t selection_mask);
@@ -585,6 +591,8 @@ struct cam_cpas_internal_ops {
 	void (*dump_camnoc_buff_fill_info)(struct cam_hw_info *cpas_hw);
 	void (*save_camnoc_buff_fill_info)(struct cam_hw_info *cpas_hw,
 		struct cam_cpas_monitor *entry);
+	int (*apply_camnoc_qos_profiles)(struct cam_hw_info *cpas_hw,
+		int camnoc_hw_type, uint32_t new_mask);
 };
 
 struct __packed _cam_niu_reg_enable {
@@ -612,17 +620,38 @@ union niu_reg_enable_flag {
 };
 
 /**
- * struct camnoc_niu_qos_values
+ * struct camnoc_niu_qos_profile
  *
  * @reg_enable: Each Bit position represents the enable/disable of QOS Reg
  *                   config, till NIU_MAX_REG bit position.
- * @node_name: Name of the NIU given (from Device Tree node)
- * @value: QOS value for given NIU (from Device Tree Node)
+ * @value: QOS value for given NIU (from DT Node)
+ * @valid: DT entry exists and parsed for this NIU
  */
-struct camnoc_niu_qos_values {
+struct camnoc_niu_qos_profile {
 	union niu_reg_enable_flag reg_enable;
-	const char *node_name;
 	uint32_t value[CAM_CPAS_NIU_REG_INDEX_MAX];
+	bool valid;
+};
+
+/**
+ * struct camnoc_niu_qos_node
+ *
+ * @node_name: Name of the NIU given (from Device Tree node)
+ * @base: Baseline QoS register values (qos-values)
+ * @nrt_dyn_disable: Optional alternate baseline values (qos-values-nrt-dyn-disable)
+ * @cond_lowsvsd2: Optional LowSVS_D2 overlay values (qos-values-cond-lowsvsd2)
+ * @lowsvsd2: Resolved LowSVS_D2 profile (base merged with cond_lowsvsd2)
+ * @nrt_dyn_disable_lowsvsd2: Resolved LowSVS_D2 profile for NRT dyn-disable baseline
+ * @reg_enable_union: Union of all reg_enable masks across profiles (debug dump helper)
+ */
+struct camnoc_niu_qos_node {
+	const char *node_name;
+	struct camnoc_niu_qos_profile base;
+	struct camnoc_niu_qos_profile *nrt_dyn_disable;
+	struct camnoc_niu_qos_profile *cond_lowsvsd2;
+	struct camnoc_niu_qos_profile *lowsvsd2;
+	struct camnoc_niu_qos_profile *nrt_dyn_disable_lowsvsd2;
+	uint32_t reg_enable_union;
 };
 
 /**
@@ -634,7 +663,7 @@ struct camnoc_niu_qos_values {
  */
 struct camnoc_qos_values {
 	uint32_t niu_enable_bit_mask;
-	struct camnoc_niu_qos_values *niu_qos[CAM_CPAS_NIU_INDEX_MAX];
+	struct camnoc_niu_qos_node *niu_qos[CAM_CPAS_NIU_INDEX_MAX];
 };
 
 enum cam_cpas_hw_query_type {
@@ -750,6 +779,11 @@ struct camnoc_query_port_hash_map {
  * @enable_tracenoc_qchannel: based on debufs this varibale will be enbale and disable to device 
                               tracenoc qchannel handshae is needed or not
  * @curr_ahb_vote_level: Current AHB vote level
+ * @camnoc_qos_overlays_present: Bitmask of optional QoS profile DT properties present per CAMNOC type
+ *                               (overlays and alternate baselines).
+ * @camnoc_qos_applied_mask: Current applied QoS profile mask per CAMNOC type.
+ *                           This tracks what the driver has programmed so updates
+ *                           are applied only on transitions.
  */
 struct cam_cpas {
 	struct cam_cpas_hw_info *hw_info;
@@ -802,6 +836,8 @@ struct cam_cpas {
 	struct hlist_head query_hash_map[1 << CPAS_HASHTABLE_BITS];
 	bool enable_tracenoc_qchannel;
 	enum cam_vote_level curr_ahb_vote_level;
+	uint32_t camnoc_qos_overlays_present[CAM_CAMNOC_HW_TYPE_MAX];
+	uint32_t camnoc_qos_applied_mask[CAM_CAMNOC_HW_TYPE_MAX];
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);

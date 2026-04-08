@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2024-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_CSIPHY_2_4_0_HWREG_H_
@@ -1117,6 +1117,7 @@ struct csiphy_ctrl_t ctrl_reg_2_4_0 = {
 	.data_rates_settings_table = &data_rate_delta_table_2_4_0,
 	.csiphy_bist_reg = &bist_setting_2_4_0,
 	.getclockvoting = get_clk_voting_dynamic,
+	.link_overhead = 100,
 };
 
 #endif /* _CAM_CSIPHY_2_4_0_HWREG_H_ */

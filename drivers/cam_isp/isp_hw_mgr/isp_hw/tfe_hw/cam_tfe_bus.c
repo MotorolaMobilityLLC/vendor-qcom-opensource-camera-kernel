@@ -112,45 +112,38 @@ struct cam_tfe_bus_wm_resource_data {
 };
 
 struct cam_tfe_bus_comp_grp_data {
-	enum cam_tfe_bus_comp_grp_id            comp_grp_id;
+	struct cam_isp_resource_node          **out_rsrc;
 	struct cam_tfe_bus_common_data         *common_data;
-
+	enum cam_tfe_bus_comp_grp_id            comp_grp_id;
 	uint32_t                                is_master;
 	uint32_t                                is_dual;
 	uint32_t                                addr_sync_mode;
 	uint32_t                                composite_mask;
-
 	uint32_t                                acquire_dev_cnt;
 	uint32_t                                source_grp;
 	uint32_t                                max_wm_per_comp_grp;
-
-	struct cam_isp_resource_node           **out_rsrc;
 };
 
 struct cam_tfe_bus_tfe_out_data {
+	struct cam_tfe_bus_common_data  *common_data;
+	struct cam_tfe_bus_priv         *bus_priv;
+	struct cam_cdm_utils_ops        *cdm_util_ops;
+	struct cam_isp_resource_node    *wm_res[PLANE_MAX];
+	void                            *priv;
+	cam_hw_mgr_event_cb_func         event_cb;
+	struct cam_isp_resource_node    *comp_grp;
+	struct list_head                 tfe_out_list;
+	uint32_t                         num_wm;
 	uint32_t                         out_id;
 	uint32_t                         composite_group;
 	uint32_t                         rup_group_id;
 	uint32_t                         source_group;
-	struct cam_tfe_bus_common_data  *common_data;
-	struct cam_tfe_bus_priv         *bus_priv;
-
-	uint32_t                         num_wm;
-	struct cam_isp_resource_node    *wm_res[PLANE_MAX];
-
-	struct cam_isp_resource_node    *comp_grp;
-	struct list_head                 tfe_out_list;
-
 	uint32_t                         is_master;
 	uint32_t                         is_dual;
-
 	uint32_t                         format;
 	uint32_t                         max_width;
 	uint32_t                         max_height;
-	struct cam_cdm_utils_ops        *cdm_util_ops;
 	uint32_t                         secure_mode;
-	void                            *priv;
-	cam_hw_mgr_event_cb_func         event_cb;
 	uint32_t                         mid[CAM_TFE_BUS_MAX_MID_PER_PORT];
 };
 

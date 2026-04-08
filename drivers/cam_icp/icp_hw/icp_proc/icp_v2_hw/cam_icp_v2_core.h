@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_ICP_V2_CORE_H_
@@ -26,23 +26,23 @@ enum cam_icp_v2_reg_base {
 };
 
 struct cam_icp_v2_core_info {
-	struct cam_icp_irq_cb irq_cb;
+	struct cam_icp_irq_cb      irq_cb;
 	struct cam_icp_v2_hw_info *hw_info;
-	int32_t reg_base_idx[ICP_V2_BASE_MAX];
-	uint32_t cpas_handle;
-	uint32_t power_on_cnt;
-	int hfi_handle;
-	enum cam_icp_v2_reg_base irq_regbase_idx;
 	struct {
 		const struct firmware *fw_elf;
-		void *fw;
-		uint32_t fw_buf;
-		uintptr_t fw_kva_addr;
-		uint64_t fw_buf_len;
+		void      *fw;
+		uintptr_t  fw_kva_addr;
+		uint64_t   fw_buf_len;
+		uint32_t   fw_buf;
 	} fw_params;
-	bool cpas_start;
-	bool use_sec_pil;
-	bool is_irq_test;
+	enum cam_icp_v2_reg_base       irq_regbase_idx;
+	int32_t                        reg_base_idx[ICP_V2_BASE_MAX];
+	uint32_t                       cpas_handle;
+	uint32_t                       power_on_cnt;
+	int                            hfi_handle;
+	bool                           cpas_start;
+	bool                           use_sec_pil;
+	bool                           is_irq_test;
 };
 
 int cam_icp_v2_hw_init(void *priv, void *args, uint32_t arg_size);

@@ -20,6 +20,8 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_cpas_api.h"
 
+#define CAM_SESSION_DUMP_VERSION "1.0.5"
+
 static struct cam_req_mgr_core_device *g_crm_core_dev;
 static struct cam_req_mgr_core_link g_links[MAXIMUM_LINKS_CAPACITY];
 
@@ -585,14 +587,17 @@ static int __cam_req_mgr_send_evt(
 /**
  * __cam_req_mgr_notify_error_on_link()
  *
- * @brief : Notify userspace on exceeding max retry
- *          attempts to apply same req
- * @link  : link on which the req could not be applied
+ * @brief     : Notify userspace on exceeding max retry
+ *              attempts to apply same req
+ * @link      : link on which the req could not be applied
+ * @dev       : device that failed to apply the request
+ * @apply_rc  : error code returned by the failed apply_req call
  *
  */
 static int __cam_req_mgr_notify_error_on_link(
 	struct cam_req_mgr_core_link *link,
-	struct cam_req_mgr_connected_device *dev)
+	struct cam_req_mgr_connected_device *dev,
+	int apply_rc)
 {
 	struct cam_req_mgr_core_session *session = NULL;
 	struct cam_req_mgr_message       msg = {0};
@@ -645,9 +650,13 @@ static int __cam_req_mgr_notify_error_on_link(
 	msg.u.err_msg.link_hdl   = link->link_hdl;
 	msg.u.err_msg.resource_size = 0;
 	msg.u.err_msg.error_code = CAM_REQ_MGR_LINK_STALLED_ERROR;
+	if (dev->dev_info.dev_id == CAM_REQ_MGR_DEVICE_SENSOR && apply_rc < 0)
+		msg.u.err_msg.error_code |= CAM_REQ_MGR_SENSOR_APPLY_FAILED;
 
-	CAM_DBG(CAM_CRM, "Failed for device: %s while applying request: %lld",
-		dev->dev_info.name, link->req.apply_data[pd].req_id);
+	CAM_ERR(CAM_CRM,
+		"Failed for device: %s while applying request: %lld apply_rc: %d error_code: 0x%x",
+		dev->dev_info.name, link->req.apply_data[pd].req_id,
+		apply_rc, msg.u.err_msg.error_code);
 
 	rc = cam_req_mgr_notify_message(&msg,
 		V4L_EVENT_CAM_REQ_MGR_ERROR,
@@ -1583,8 +1592,8 @@ static int __cam_req_mgr_send_req(struct cam_req_mgr_core_link *link,
 	}
 
 	if (rc < 0) {
-		CAM_WARN_RATE_LIMIT(CAM_CRM, "APPLY FAILED pd %d req_id %lld",
-			dev->dev_info.p_delay, apply_req.request_id);
+		CAM_WARN_RATE_LIMIT(CAM_CRM, "APPLY FAILED dev:%s pd:%d req_id:%lld rc:%d",
+			dev->dev_info.name, dev->dev_info.p_delay, apply_req.request_id, rc);
 		/* Apply req failed notify already applied devs */
 		for (; i >= 0; i--) {
 			dev = &link->l_dev[i];
@@ -2491,9 +2500,10 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 
 			if (link->retry_cnt >= MAXIMUM_RETRY_ATTEMPTS) {
 				CAM_DBG(CAM_CRM,
-					"Max retry attempts (count %d) reached on link[0x%x] for req [%lld]",
+					"Max retry attempts (count %d) reached on link[0x%x] for req [%lld] dev [%s] rc [%d]",
 					MAXIMUM_RETRY_ATTEMPTS, link->link_hdl,
-					in_q->slot[in_q->rd_idx].req_id);
+					in_q->slot[in_q->rd_idx].req_id,
+					dev->dev_info.name, rc);
 
 				cam_req_mgr_debug_delay_detect();
 				trace_cam_delay_detect("CRM",
@@ -2510,7 +2520,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 				if (!slot->recovery_counter)
 					link->try_for_internal_recovery = true;
 
-				__cam_req_mgr_notify_error_on_link(link, dev);
+				__cam_req_mgr_notify_error_on_link(link, dev, rc);
 
 				/* Increment internal recovery counter */
 				if (link->try_for_internal_recovery) {
@@ -3095,7 +3105,16 @@ error:
 static void __cam_req_mgr_free_link(struct cam_req_mgr_core_link *link)
 {
 	ptrdiff_t i;
+
+	/*
+	 * Acquire link->lock to synchronize with cam_req_mgr_cb_add_req()
+	 * and prevent TOCTOU race when freeing in_q
+	 */
+	mutex_lock(&link->lock);
 	CAM_MEM_FREE(link->req.in_q);
+	link->req.in_q = NULL;
+	mutex_unlock(&link->lock);
+
 	link->parent = NULL;
 	i = link - g_links;
 	CAM_DBG(CAM_CRM, "free link index %d", i);
@@ -4567,6 +4586,16 @@ static int cam_req_mgr_cb_add_req(struct cam_req_mgr_add_request *add_req)
 		link->state, link->link_hdl);
 
 	mutex_lock(&link->lock);
+
+	/*
+	 * UAF mitigation: Check if in_q was freed
+	 */
+	if (!link->req.in_q) {
+		CAM_ERR(CAM_CRM, "in_q freed for link %x", add_req->link_hdl);
+		mutex_unlock(&link->lock);
+		return -EINVAL;
+	}
+
 	/* Validate if req id is present in input queue */
 	idx = __cam_req_mgr_find_slot_for_req(link->req.in_q, add_req->req_id);
 	if (idx < 0) {
@@ -6686,6 +6715,8 @@ int cam_req_mgr_dump_request(struct cam_dump_req_cmd *dump_req)
 		CAM_ERR(CAM_CRM, "dump req is NULL");
 		return -EFAULT;
 	}
+
+	CAM_INFO(CAM_CRM, "session dump version: %s", CAM_SESSION_DUMP_VERSION);
 
 	mutex_lock(&g_crm_core_dev->crm_lock);
 	/* session hdl's priv data is cam session struct */

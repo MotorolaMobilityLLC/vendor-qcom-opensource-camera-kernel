@@ -14,6 +14,9 @@
 #define CAM_CPAS_PART_MAX_FUSE_BITS 8
 #define CAM_CPAS_PART_MAX_FUSE_BIT_INFO 2
 
+/*depends on enum CAMERA_TOP_CORE_TYPE*/
+#define CAM_CORE_TYPE_MAX 20
+
 extern const char * const g_camnoc_names[];
 
 /**
@@ -248,6 +251,31 @@ enum cam_camnoc_port_type {
 	CAM_CAMNOC_IFE01_NRDI_WRITE,
 	CAM_CAMNOC_IFE2_NRDI_WRITE,
 };
+
+/**
+ * Core override mask bit layout:
+ * Each core uses 4 bits (one per override group)
+ * 20 cores × 4 bits = 80 bits = 3 uint32_t (96 bits with 16 bits reserved)
+ *
+ * Bit layout:
+ * mask[0]: TFE, ICP, IFE_LITE, IPE, OFE, SQPF, JPEG_ENC, JPEG_DMA
+ *          (cores 0-7: 32 bits = 8 cores × 4 bits)
+ * mask[1]: CRE, CSID, TPG, CCI, CDM, RSCC, CAMNOC_RT, CAMNOC_NRT
+ *          (cores 8-15: 32 bits = 8 cores × 4 bits)
+ * mask[2]: CAMNOC_PDX, CAM_CC, XPU, PHY
+ *          (cores 16-19: 16 bits = 4 cores × 4 bits, 16 bits reserved)
+ *
+ * Per-core bit layout (4 bits):
+ * [0]: TOP_COMMON, [1]: TOP_CUSTOM, [2]: BUS_WR, [3]: BUS_RD
+ */
+#define CAM_CORE_OVERRIDE_MASK_GET(mask, core, grp) \
+	(((mask)[(core) >> 3] >> (((core) & 0x7) << 2)) & (1 << (grp)))
+
+#define CAM_CORE_OVERRIDE_MASK_SET(mask, core, grp) \
+	((mask)[(core) >> 3] |= (1 << ((((core) & 0x7) << 2) + (grp))))
+
+/* Mask array size (3 uint32_t for 20 cores) */
+#define CAM_CORE_OVERRIDE_MASK_ARR_SIZE   3
 
 /**
  * camnoc_xrt_dynattr : Dynamic Attr reg offsets
@@ -840,6 +868,8 @@ struct cam_cpas_query_override {
 	union cam_cpas_hw_query_override_flag  hw_query_override_flag;
 	struct cam_common_query_data           cpastop;
 	struct cam_common_query_data           camnoc[CAM_CAMNOC_HW_TYPE_MAX];
+	uint32_t                               core_override_mask[CAM_CORE_OVERRIDE_MASK_ARR_SIZE];
+	struct cam_common_query_data           core[CAM_CORE_TYPE_MAX][CAM_CORE_OVERRIDE_GRP_MAX];
 };
 
 /**

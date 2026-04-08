@@ -104,17 +104,16 @@ struct cam_sfe_bus_rd_rm_resource_data {
 };
 
 struct cam_sfe_bus_rd_data {
-	uint32_t                           bus_rd_type;
+	void                              *priv;
 	struct cam_sfe_bus_rd_common_data *common_data;
 	struct cam_sfe_bus_rd_priv        *bus_priv;
-
-	uint32_t                           num_rm;
 	struct cam_isp_resource_node      *rm_res[PLANE_MAX];
+	struct cam_cdm_utils_ops          *cdm_util_ops;
+	uint32_t                           bus_rd_type;
+	uint32_t                           num_rm;
 	uint32_t                           format;
 	uint32_t                           max_width;
 	uint32_t                           max_height;
-	struct cam_cdm_utils_ops          *cdm_util_ops;
-	void                              *priv;
 	uint32_t                           secure_mode;
 	uint32_t                           fs_sync_enable;
 	bool                               is_offline;

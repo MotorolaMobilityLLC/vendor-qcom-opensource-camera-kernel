@@ -3415,11 +3415,12 @@ ion_fail:
 EXPORT_SYMBOL(cam_mem_mgr_reserve_memory_region);
 
 static void *cam_mem_mgr_user_dump_buf(
-	void *dump_struct, uint8_t *addr_ptr)
+	void *dump_struct,
+	uint8_t *addr_ptr)
 {
-	struct cam_mem_buf_queue          *buf = NULL;
-	uint64_t                          *addr;
-	int                                i = 0;
+	int                       i, table_idx = 0;
+	struct cam_mem_buf_queue *buf = NULL;
+	uint64_t                 *addr;
 
 	buf = (struct cam_mem_buf_queue *)dump_struct;
 
@@ -3437,12 +3438,19 @@ static void *cam_mem_mgr_user_dump_buf(
 	*addr++ = buf->is_imported;
 	*addr++ = buf->is_internal;
 	*addr++ = buf->num_hdls;
+	*addr++ = tbl.max_hdls_supported;
 	for (i = 0; i < tbl.max_hdls_supported; i++) {
-		if (!buf->hdls_info[i].addr_updated)
+		if (!buf->hdls_info[i].addr_updated) {
+			*addr++ = false;
 			continue;
+		}
 
+		*addr++ = true;
 		*addr++ = buf->hdls_info[i].iommu_hdl;
 		*addr++ = buf->hdls_info[i].vaddr;
+		table_idx = GET_SMMU_TABLE_IDX(buf->hdls_info[i].iommu_hdl);
+		addr = (uint64_t *)cam_smmu_user_dump(
+			table_idx, (void *)buf->hdls_info[i].vaddr, (void *)addr);
 	}
 
 	return addr;

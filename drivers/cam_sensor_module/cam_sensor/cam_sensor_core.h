@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2018,2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022,2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_SENSOR_CORE_H_
@@ -14,7 +14,7 @@
  *
  * This API powers up the camera sensor module
  */
-int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl);
+int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl, bool enter_hw_standby);
 
 /**
  * @s_ctrl: Sensor ctrl structure
@@ -104,5 +104,12 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl, void *arg);
  * This API handles the camera sensor close/shutdown
  */
 void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl);
+
+/**
+ * @s_ctrl: Sensor ctrl structure
+ *
+ * This API switches the sensor to i3c mode from i2c
+ */
+int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl);
 
 #endif /* _CAM_SENSOR_CORE_H_ */

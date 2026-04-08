@@ -735,6 +735,19 @@ static struct cam_cpas_secure_info cpas_secure_info = {
 	.secure_access_ctrl_value = 0xFFFFFFFF,
 };
 
+static struct cam_cpas_subpart_info camera_subpart_info = {
+	.num_bits = 3,
+	/*
+	 * Below fuse indexing is based on software fuse definition which is in SMEM and provided
+	 * by XBL team.
+	 */
+	.hw_bitmap_mask = {
+		{CAM_CPAS_ISP_FUSE, BIT(0)},
+		{CAM_CPAS_ISP_FUSE, BIT(1)},
+		{CAM_CPAS_ISP_FUSE, BIT(2)},
+	}
+};
+
 static struct cam_cpas_info cam_cpas_info = {
 	.hw_caps_info = {
 		.num_caps_registers = 2,
@@ -754,6 +767,7 @@ static struct cam_cpas_info cam_cpas_info = {
 		.lut_data            = CAM_CPAS_REG_V1_TOP_QUERY_LUT_DATA,
 		.lut_sel_value       = CAM_CPAS_REG_V1_QUERY_COMMON_LUT,
 	},
+	.subpart_info = &camera_subpart_info,
 };
 
 static struct cam_cpas_hw_info cam_cpas_common_hw_info = {

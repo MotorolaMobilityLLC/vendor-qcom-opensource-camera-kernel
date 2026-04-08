@@ -107,9 +107,9 @@ struct cam_ife_csid_ver2_top_cfg {
 
 struct cam_ife_csid_ver2_evt_payload {
 	struct list_head            list;
-	uint32_t                    irq_reg_val;
 	struct timespec64           timestamp;
 	uint64_t                    sof_ts_reg_val;
+	uint32_t                    irq_reg_val;
 	bool                        is_mc;
 };
 
@@ -377,6 +377,7 @@ struct cam_ife_csid_ver2_mc_reg_info {
 	uint32_t           comp_sof_mask;
 	uint32_t           comp_eof_mask;
 	uint32_t           comp_epoch0_mask;
+	uint32_t           comp_epoch1_mask;
 	uint32_t           comp_rup_mask;
 	uint32_t           comp_rup_miss_mask;
 	uint32_t           comp_subgrp0_mask;

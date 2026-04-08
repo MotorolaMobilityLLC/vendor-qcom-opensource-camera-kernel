@@ -14,6 +14,9 @@
 #include "cam_hw_mgr_intf.h"
 #include "cam_wr_bus_common_query_v1.h"
 
+/* Forward declaration */
+struct cam_hw_info;
+
 #define CAM_BITS_MASK_SHIFT(x, mask, shift) (((x) & (mask)) >> shift)
 #define CAM_36BIT_INTF_GET_IOVA_BASE(iova) ((iova) >> 8)
 #define CAM_36BIT_INTF_GET_IOVA_OFFSET(iova) ((iova) & 0xff)
@@ -600,5 +603,49 @@ int32_t  cam_common_update_lut(struct cam_common_query_data *data,
 int cam_common_dump_reg_pairs_to_buf(
 	const uint32_t *reg_pair, size_t num_dwords,
 	uint32_t **buf, size_t *buf_size);
+
+/**
+ * cam_hw_util_hw_lock_irqsave()
+ *
+ * @brief       : Acquire hardware lock with IRQ save (conditional on interrupt context)
+ * @hw_info     : Hardware info structure
+ *
+ * Return: flags value for unlock
+ */
+unsigned long cam_hw_util_hw_lock_irqsave(struct cam_hw_info *hw_info);
+
+/**
+ * cam_hw_util_hw_unlock_irqrestore()
+ *
+ * @brief       : Release hardware lock with IRQ restore (conditional on interrupt context)
+ * @hw_info     : Hardware info structure
+ * @flags       : flags value from lock
+ */
+void cam_hw_util_hw_unlock_irqrestore(struct cam_hw_info *hw_info,
+	unsigned long flags);
+
+/**
+ * cam_hw_util_init_hw_lock()
+ *
+ * @brief       : Initialize hardware lock
+ * @hw_info     : Hardware info structure
+ */
+void cam_hw_util_init_hw_lock(struct cam_hw_info *hw_info);
+
+/**
+ * cam_hw_util_hw_lock()
+ *
+ * @brief       : Acquire hardware lock
+ * @hw_info     : Hardware info structure
+ */
+void cam_hw_util_hw_lock(struct cam_hw_info *hw_info);
+
+/**
+ * cam_hw_util_hw_unlock()
+ *
+ * @brief       : Release hardware lock
+ * @hw_info     : Hardware info structure
+ */
+void cam_hw_util_hw_unlock(struct cam_hw_info *hw_info);
 
 #endif /* _CAM_COMMON_UTIL_H_ */

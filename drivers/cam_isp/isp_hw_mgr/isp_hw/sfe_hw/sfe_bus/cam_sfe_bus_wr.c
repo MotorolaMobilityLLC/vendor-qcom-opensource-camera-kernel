@@ -161,26 +161,22 @@ struct cam_sfe_bus_wr_comp_grp_data {
 };
 
 struct cam_sfe_bus_wr_out_data {
-	uint32_t                              out_type;
-	uint32_t                              source_group;
-	struct cam_sfe_bus_wr_common_data    *common_data;
-	struct cam_sfe_bus_wr_priv           *bus_priv;
-
-	uint32_t                           num_wm;
-	struct cam_isp_resource_node      *wm_res;
-
-	struct cam_isp_resource_node      *comp_grp;
-	struct list_head                   sfe_out_list;
-
-	uint32_t                           is_master;
-	uint32_t                           is_dual;
-
-	uint32_t                           format;
-	uint32_t                           max_width;
-	uint32_t                           max_height;
-	struct cam_cdm_utils_ops          *cdm_util_ops;
-	uint32_t                           secure_mode;
-	void                              *priv;
+	struct cam_sfe_bus_wr_common_data  *common_data;
+	struct cam_sfe_bus_wr_priv         *bus_priv;
+	struct cam_isp_resource_node       *wm_res;
+	struct cam_isp_resource_node       *comp_grp;
+	struct list_head                    sfe_out_list;
+	struct cam_cdm_utils_ops           *cdm_util_ops;
+	void                               *priv;
+	uint32_t                            out_type;
+	uint32_t                            source_group;
+	uint32_t                            num_wm;
+	uint32_t                            is_master;
+	uint32_t                            is_dual;
+	uint32_t                            format;
+	uint32_t                            max_width;
+	uint32_t                            max_height;
+	uint32_t                            secure_mode;
 };
 
 struct cam_sfe_bus_wr_priv {
@@ -2041,30 +2037,74 @@ end:
 }
 
 static void *cam_sfe_bus_wr_user_dump_info(
-	void *dump_struct, uint8_t *addr_ptr)
+	void *dump_struct,
+	uint8_t *addr_ptr)
 {
-	struct cam_sfe_bus_wr_wm_resource_data  *wm = NULL;
-	uint32_t                                  *addr;
-	uint32_t                                   addr_status0;
-	uint32_t                                   addr_status1;
-	uint32_t                                   addr_status2;
-	uint32_t                                   addr_status3;
+	bool                                    mc_based;
+	uint32_t                               *addr;
+	struct cam_sfe_bus_wr_wm_resource_data *wm = NULL;
+	/* register list */
+	uint32_t                                frame_incr;
+	uint32_t                                image_cfg0;
+	uint32_t                                image_cfg2;
+	uint32_t                                packer_cfg;
+	uint32_t                                addr_status0;
+	uint32_t                                addr_status1;
+	uint32_t                                addr_status2;
+	uint32_t                                addr_status3;
+	void __iomem                           *reg_base;
 
+	/* SFE has no mc_based data */
+	mc_based = false;
 	wm = (struct cam_sfe_bus_wr_wm_resource_data *)dump_struct;
+	reg_base = wm->common_data->mem_base;
 
-	addr_status0 = cam_io_r_mb(wm->common_data->mem_base +
-		wm->hw_regs->addr_status_0);
-	addr_status1 = cam_io_r_mb(wm->common_data->mem_base +
-		wm->hw_regs->addr_status_1);
-	addr_status2 = cam_io_r_mb(wm->common_data->mem_base +
-		wm->hw_regs->addr_status_2);
-	addr_status3 = cam_io_r_mb(wm->common_data->mem_base +
-		wm->hw_regs->addr_status_3);
+	frame_incr = cam_io_r_mb(reg_base + wm->hw_regs->frame_incr);
+	image_cfg0 = cam_io_r_mb(reg_base + wm->hw_regs->image_cfg_0);
+	image_cfg2 = cam_io_r_mb(reg_base + wm->hw_regs->image_cfg_2);
+	packer_cfg = cam_io_r_mb(reg_base + wm->hw_regs->packer_cfg);
+	addr_status0 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_0);
+	addr_status1 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_1);
+	addr_status2 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_2);
+	addr_status3 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_3);
 
 	addr = (uint32_t *)addr_ptr;
 
 	*addr++ = wm->common_data->hw_intf->hw_idx;
 	*addr++ = wm->index;
+
+	*addr++ = mc_based;
+	if (!mc_based) {
+		*addr++ = wm->width;
+		*addr++ = wm->height;
+		*addr++ = wm->format;
+		*addr++ = wm->stride;
+		*addr++ = wm->offset;
+		/* compatible with latest vfe user dump */
+		/* updated */
+		*addr++ = -1;
+		/* ubwc_meta_addr */
+		*addr++ = -1;
+		/* ubwc_meta_cfg */
+		*addr++ = -1;
+		/* ubwc_offset_lossy_variance */
+		*addr++ = -1;
+		/* ubwc_bandwidth_limit */
+		*addr++ = -1;
+	}
+
+	/* Read back latest WM config info */
+	/* width */
+	*addr++ = image_cfg0 & 0xFFFF;
+	/* height */
+	*addr++ = image_cfg0 >> 16;
+	/* stride */
+	*addr++ = image_cfg2;
+	/* format */
+	*addr++ = packer_cfg & 0x1F;
+	/* offset */
+	*addr++ = frame_incr;
+
 	*addr++ = addr_status0;
 	*addr++ = addr_status1;
 	*addr++ = addr_status2;

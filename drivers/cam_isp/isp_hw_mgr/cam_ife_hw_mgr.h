@@ -270,14 +270,14 @@ struct cam_ife_scratch_buf_cfg {
 /**
  * struct cam_ife_hw_mgr_ctx_scratch_buf_info - Scratch buffer info
  *
- * @num_fetches:               Indicate number of SFE fetches for this stream
  * @sfe_scratch_config:        Scratch buffer config if any for SFE ports
  * @ife_scratch_config:        Scratch buffer config if any for IFE ports
+ * @num_fetches:               Indicate number of SFE fetches for this stream
  */
 struct cam_ife_hw_mgr_ctx_scratch_buf_info {
-	uint32_t                        num_fetches;
 	struct cam_sfe_scratch_buf_cfg *sfe_scratch_config;
 	struct cam_ife_scratch_buf_cfg *ife_scratch_config;
+	uint32_t                        num_fetches;
 };
 
 /**
@@ -396,154 +396,152 @@ struct cam_cmd_buf_desc_addr_len {
  *
  * @list:                   used by the ctx list.
  * @common:                 common acquired context data
- * @ctx_index:              acquired context id.
- * @left_hw_idx:            hw index for master core [left]
- * @right_hw_idx:           hw index for slave core [right]
- * @hw_mgr:                 IFE hw mgr which owns this context
  * @res_list_csid:          CSID resource list
  * @res_list_ife_src:       IFE input resource list
  * @res_list_sfe_src        SFE input resource list
  * @res_list_ife_in_rd      IFE/SFE input resource list for read path
+ * @free_res_list:          Free resources list for the branch node
+ * @res_pool:               memory storage for the free resource list
+ * @config_done_complete    indicator for configuration complete
+ * @ts                      captured timestamp when the ctx is acquired
+ * @cdm_done_tai_ts:        CDM callback done TAI timestamp
+ * @cdm_done_boot_ts:       CDM callback done boot timestamp
+ * @drv_info:                Array to include the per request drv info
+ * @hw_mgr:                 IFE hw mgr which owns this context
  * @res_list_ife_out:       IFE output resoruces array
  * @res_list_sfe_out:       SFE output resources array
  * @vfe_out_map:            Map for VFE out ports
  * @sfe_out_map:            Map for SFE out ports
- * @num_acq_vfe_out:        Number of acquired VFE out resources
- * @num_acq_sfe_out:        Number of acquired SFE out resources
- * @free_res_list:          Free resources list for the branch node
- * @res_pool:               memory storage for the free resource list
+ * @cdm_ops                 cdm util operation pointer for building
+ *                          cdm commands
+ * @cdm_cmd                 cdm base and length request pointer
+ * @buf_done_controller     Buf done controller.
+ * @mc_comp_buf_done_controller: Buf done controller for hw context composite buf dones
+ * @vfe_bus_comp_grp:       VFE composite group placeholder
+ * @sfe_bus_comp_grp:       SFE composite group placeholder
+ * @src_tbl:                Unique buf handle table for src buffers to accelerate patching process
+ * @dst_tbl:                Unique buf handle table for dst buffers to accelerate patching process
+ * @last_cdm_done_req:      Last cdm done request
+ * @applied_req_id:         Last request id to be applied
+ * @recovery_req_id:        The request id on which overflow recovery happens
+ * @scratch_buf_info        Scratch buf [SFE/IFE] info pertaining to this stream
  * @irq_status0_mask:       irq_status0_mask for the context
  * @irq_status1_mask:       irq_status1_mask for the context
  * @base                    device base index array contain the all IFE HW
  *                          instance associated with this context.
- * @num_base                number of valid base data in the base array
- * @cdm_handle              cdm hw acquire handle
- * @cdm_hw_idx:             Physical CDM in use
- * @cdm_ops                 cdm util operation pointer for building
- *                          cdm commands
- * @cdm_cmd                 cdm base and length request pointer
- * @cdm_id                  cdm id of the acquired cdm
  * @sof_cnt                 sof count value per core, used for dual VFE
  * @epoch_cnt               epoch count value per core, used for dual VFE
  * @eof_cnt                 eof count value per core, used for dual VFE
+ * @reg_dump_buf_desc:      cmd buffer descriptors for reg dump
+ * @acq_hw_ctxt_src_dst_map: Src to dst hw ctxt map for acquired pixel paths
+ * @ctx_index:              acquired context id.
+ * @left_hw_idx:            hw index for master core [left]
+ * @right_hw_idx:           hw index for slave core [right]
+ * @num_acq_vfe_out:        Number of acquired VFE out resources
+ * @num_acq_sfe_out:        Number of acquired SFE out resources
+ * @num_base                number of valid base data in the base array
+ * @cdm_handle              cdm hw acquire handle
+ * @cdm_hw_idx:             Physical CDM in use
+ * @cdm_id                  cdm id of the acquired cdm
  * @err_handle_pending      flag to specify the error handling is pending for the
  *                          context
  * @cdm_done                flag to indicate cdm has finished writing shadow
  *                          registers
- * @last_cdm_done_req:      Last cdm done request
- * @config_done_complete    indicator for configuration complete
- * @reg_dump_buf_desc:      cmd buffer descriptors for reg dump
  * @num_reg_dump_buf:       Count of descriptors in reg_dump_buf_desc
- * @applied_req_id:         Last request id to be applied
  * @ctx_type                Type of IFE ctx [CUSTOM/SFE etc.]
  * @ctx_config              ife ctx config  [bit field]
- * @ts                      captured timestamp when the ctx is acquired
- * @hw_enabled              Array to indicate active HW
- * @buf_done_controller     Buf done controller.
- * @mc_comp_buf_done_controller: Buf done controller for hw context composite buf dones
- * @scratch_buf_info        Scratch buf [SFE/IFE] info pertaining to this stream
- * @flags                   Flags pertainting to this ctx
  * @bw_config_version       BW Config version
  * @recovery_id:            Unique ID of the current valid scheduled recovery
  * @current_mup:            Current MUP val, scratch will then apply the same as previously
  *                          applied request
  * @curr_num_exp:           Current num of exposures
  * @try_recovery_cnt:       Retry count for overflow recovery
- * @recovery_req_id:        The request id on which overflow recovery happens
  * @drv_path_idle_en:       Path idle enable value for DRV
  * @major_version:          Major version for acquire
- * @vfe_bus_comp_grp:       VFE composite group placeholder
- * @sfe_bus_comp_grp:       SFE composite group placeholder
- * @cdm_done_tai_ts:        CDM callback done TAI timestamp
- * @cdm_done_boot_ts:       CDM callback done boot timestamp
- * @acq_hw_ctxt_src_dst_map: Src to dst hw ctxt map for acquired pixel paths
  * @pri_rdi_out_res:         Primary RDI res for RDI only cases
- * @drv_info:                Array to include the per request drv info
- * @is_init_drv_cfg_received: Indicate if init drv config has received
  * @current_leading_dt:      Current leading dt for this ctx
- * @src_tbl:                Unique buf handle table for src buffers to accelerate patching process
- * @dst_tbl:                Unique buf handle table for dst buffers to accelerate patching process
  * @err_stream_type:        Indicate if current context is non-faulting or faulting while handling
  *                          error. In certain hw arrangements, fatal error on one sensor stream can
  *                          affect other sensor streams and their corresponding cores. In such
  *                          cases, ife context should have a hint of which stream is
  *                          non-faulting.
+ * @flags                   Flags pertainting to this ctx
+ * @is_init_drv_cfg_received: Indicate if init drv config has received
  */
 struct cam_ife_hw_mgr_ctx {
 	struct list_head                           list;
 	struct cam_isp_hw_mgr_ctx                  common;
-	uint32_t                                   ctx_index;
-	uint32_t                                   left_hw_idx;
-	uint32_t                                   right_hw_idx;
-	struct cam_ife_hw_mgr                     *hw_mgr;
 	struct cam_isp_hw_mgr_res                  res_list_ife_in;
 	struct list_head                           res_list_ife_csid;
 	struct list_head                           res_list_ife_src;
 	struct list_head                           res_list_sfe_src;
 	struct list_head                           res_list_ife_in_rd;
-	struct cam_isp_hw_mgr_res                 *res_list_ife_out;
-	struct cam_isp_hw_mgr_res                 *res_list_sfe_out;
 	struct list_head                           free_res_list;
 	struct cam_isp_hw_mgr_res                  res_pool[CAM_IFE_HW_RES_POOL_MAX];
+	struct cam_ife_cdm_user_data               cdm_userdata;
+	struct completion                          config_done_complete;
+	struct timespec64                          ts;
+	struct timespec64                          cdm_done_tai_ts;
+	struct timespec64                          cdm_done_boot_ts;
+	struct cam_cmd_buf_desc_addr_len           reg_dump_cmd_buf_addr_len[
+						CAM_REG_DUMP_MAX_BUF_ENTRIES];
+	struct cam_isp_hw_per_req_info             per_req_info[MAX_DRV_REQUEST_DEPTH];
+	struct cam_ife_hw_mgr                     *hw_mgr;
+	struct cam_isp_hw_mgr_res                 *res_list_ife_out;
+	struct cam_isp_hw_mgr_res                 *res_list_sfe_out;
 	uint8_t                                   *vfe_out_map;
 	uint8_t                                   *sfe_out_map;
-	uint32_t                                   num_acq_vfe_out;
-	uint32_t                                   num_acq_sfe_out;
-
+	struct cam_cdm_utils_ops                  *cdm_ops;
+	struct cam_cdm_bl_request                 *cdm_cmd;
+	void                                      *buf_done_controller;
+	void                                      *mc_comp_buf_done_controller;
+	struct cam_isp_context_comp_record        *vfe_bus_comp_grp;
+	struct cam_isp_context_comp_record        *sfe_bus_comp_grp;
+	struct cam_patch_unique_buf_tbl           *src_tbl;
+	struct cam_patch_unique_buf_tbl           *dst_tbl;
+	uint64_t                                   last_cdm_done_req;
+	uint64_t                                   applied_req_id;
+	uint64_t                                   recovery_req_id;
+	struct cam_ife_hw_mgr_ctx_scratch_buf_info scratch_buf_info;
 	uint32_t                                   irq_status0_mask[CAM_IFE_HW_NUM_MAX];
 	uint32_t                                   irq_status1_mask[CAM_IFE_HW_NUM_MAX];
 	struct cam_isp_ctx_base_info               base[CAM_IFE_HW_NUM_MAX +
-								CAM_SFE_HW_NUM_MAX];
-	uint32_t                                   num_base;
-	uint32_t                                   cdm_handle;
-	int32_t                                    cdm_hw_idx;
-	struct cam_cdm_utils_ops                  *cdm_ops;
-	struct cam_cdm_bl_request                 *cdm_cmd;
-	enum cam_cdm_id                            cdm_id;
+							CAM_SFE_HW_NUM_MAX];
 	uint32_t                                   sof_cnt[CAM_IFE_HW_NUM_MAX];
 	uint32_t                                   epoch_cnt[CAM_IFE_HW_NUM_MAX];
 	uint32_t                                   eof_cnt[CAM_IFE_HW_NUM_MAX];
-	atomic_t                                   err_handle_pending;
-	atomic_t                                   cdm_done;
-	uint64_t                                   last_cdm_done_req;
-	struct completion                          config_done_complete;
-	uint32_t                                   hw_version;
 	struct cam_cmd_buf_desc                    reg_dump_buf_desc[
 						CAM_REG_DUMP_MAX_BUF_ENTRIES];
+	uint32_t                                   acq_hw_ctxt_src_dst_map[CAM_ISP_MULTI_CTXT_MAX];
+	struct cam_ife_hw_mgr_ctx_pf_info          pf_info;
+	uint32_t                                   ctx_index;
+	uint32_t                                   left_hw_idx;
+	uint32_t                                   right_hw_idx;
+	uint32_t                                   num_acq_vfe_out;
+	uint32_t                                   num_acq_sfe_out;
+	uint32_t                                   num_base;
+	uint32_t                                   cdm_handle;
+	int32_t                                    cdm_hw_idx;
+	enum cam_cdm_id                            cdm_id;
+	atomic_t                                   err_handle_pending;
+	atomic_t                                   cdm_done;
+	uint32_t                                   hw_version;
 	uint32_t                                   num_reg_dump_buf;
-	struct cam_cmd_buf_desc_addr_len           reg_dump_cmd_buf_addr_len[
-						CAM_REG_DUMP_MAX_BUF_ENTRIES];
-	uint64_t                                   applied_req_id;
 	enum cam_ife_ctx_master_type               ctx_type;
 	uint32_t                                   ctx_config;
-	struct timespec64                          ts;
-	void                                      *buf_done_controller;
-	void                                      *mc_comp_buf_done_controller;
-	struct cam_ife_hw_mgr_ctx_scratch_buf_info scratch_buf_info;
-	struct cam_ife_hw_mgr_ctx_flags            flags;
-	struct cam_ife_hw_mgr_ctx_pf_info          pf_info;
-	struct cam_ife_cdm_user_data               cdm_userdata;
 	uint32_t                                   bw_config_version;
 	atomic_t                                   recovery_id;
 	uint32_t                                   current_mup;
 	uint32_t                                   curr_num_exp;
 	uint32_t                                   try_recovery_cnt;
-	uint64_t                                   recovery_req_id;
 	uint32_t                                   drv_path_idle_en;
 	uint32_t                                   major_version;
-	struct cam_isp_context_comp_record        *vfe_bus_comp_grp;
-	struct cam_isp_context_comp_record        *sfe_bus_comp_grp;
-	struct timespec64                          cdm_done_tai_ts;
-	struct timespec64                          cdm_done_boot_ts;
-	uint32_t                                   acq_hw_ctxt_src_dst_map[CAM_ISP_MULTI_CTXT_MAX];
 	uint32_t                                   pri_rdi_out_res;
-	struct cam_isp_hw_per_req_info             per_req_info[MAX_DRV_REQUEST_DEPTH];
+	uint32_t                                   current_leading_dt;
+	enum cam_ife_ctx_err_stream_type           err_stream_type;
+	struct cam_ife_hw_mgr_ctx_flags            flags;
 	uint8_t                                    wr_per_req_index;
 	bool                                       is_init_drv_cfg_received;
-	uint32_t                                   current_leading_dt;
-	struct cam_patch_unique_buf_tbl           *src_tbl;
-	struct cam_patch_unique_buf_tbl           *dst_tbl;
-	enum cam_ife_ctx_err_stream_type           err_stream_type;
 };
 
 /**

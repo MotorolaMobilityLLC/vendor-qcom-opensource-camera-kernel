@@ -280,7 +280,7 @@ void cam_cpas_qos_node_tree_cleanup(struct cam_cpas *cpas_core,
 	int i = 0;
 	int niu_index = 0;
 	struct camnoc_qos_values  *camnoc_data = NULL;
-	struct camnoc_niu_qos_values *niu_qos = NULL;
+	struct camnoc_niu_qos_node *niu_qos = NULL;
 
 	if (!cpas_core->hw_info ||
 		cpas_core->hw_info->hw_info_version == CAM_CPAS_HW_INFO_VER1) {
@@ -301,6 +301,10 @@ void cam_cpas_qos_node_tree_cleanup(struct cam_cpas *cpas_core,
 					soc_private->niu_node[niu_index] = NULL;
 				}
 				if (niu_qos) {
+					CAM_MEM_FREE(niu_qos->nrt_dyn_disable_lowsvsd2);
+					CAM_MEM_FREE(niu_qos->lowsvsd2);
+					CAM_MEM_FREE(niu_qos->cond_lowsvsd2);
+					CAM_MEM_FREE(niu_qos->nrt_dyn_disable);
 					CAM_MEM_FREE(niu_qos);
 					camnoc_data->niu_qos[niu_index] = NULL;
 				}
@@ -912,13 +916,66 @@ static int cam_cpas_parse_node_tree(struct cam_cpas *cpas_core,
 	return 0;
 }
 
-static int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
+static void cam_cpas_merge_niu_qos_profile(struct camnoc_niu_qos_profile *out_profile,
+	const struct camnoc_niu_qos_profile *base,
+	const struct camnoc_niu_qos_profile *overlay)
+{
+	int i;
+	uint32_t reg_enable;
+
+	*out_profile = *base;
+
+	reg_enable = overlay->reg_enable.u32all;
+	for (i = 0; reg_enable && i < CAM_CPAS_NIU_REG_INDEX_MAX; i++) {
+		if (reg_enable & BIT(i))
+			out_profile->value[i] = overlay->value[i];
+		reg_enable &= ~BIT(i);
+	}
+	out_profile->reg_enable.u32all |= overlay->reg_enable.u32all;
+}
+
+static int cam_cpas_resolve_niu_qos_profiles(int camnoc_type, struct camnoc_niu_qos_node *niu_qos)
+{
+	if (niu_qos->cond_lowsvsd2 && niu_qos->cond_lowsvsd2->valid) {
+		niu_qos->lowsvsd2 = CAM_MEM_ZALLOC(sizeof(*niu_qos->lowsvsd2), GFP_KERNEL);
+		if (!niu_qos->lowsvsd2) {
+			CAM_ERR(CAM_CPAS, "lowsvsd2 mem alloc failed camnoc=%d niu=%s",
+				camnoc_type, niu_qos->node_name);
+			return -ENOMEM;
+		}
+
+		cam_cpas_merge_niu_qos_profile(niu_qos->lowsvsd2, &niu_qos->base,
+			niu_qos->cond_lowsvsd2);
+		niu_qos->lowsvsd2->valid = true;
+		niu_qos->reg_enable_union |= niu_qos->lowsvsd2->reg_enable.u32all;
+
+		if (niu_qos->nrt_dyn_disable && niu_qos->nrt_dyn_disable->valid) {
+			niu_qos->nrt_dyn_disable_lowsvsd2 = CAM_MEM_ZALLOC(
+				sizeof(*niu_qos->nrt_dyn_disable_lowsvsd2), GFP_KERNEL);
+			if (!niu_qos->nrt_dyn_disable_lowsvsd2) {
+				CAM_ERR(CAM_CPAS, "nrt_lowsvsd2 mem alloc failed camnoc=%d niu=%s",
+					camnoc_type, niu_qos->node_name);
+				return -ENOMEM;
+			}
+
+			cam_cpas_merge_niu_qos_profile(niu_qos->nrt_dyn_disable_lowsvsd2,
+				niu_qos->nrt_dyn_disable, niu_qos->cond_lowsvsd2);
+			niu_qos->nrt_dyn_disable_lowsvsd2->valid = true;
+			niu_qos->reg_enable_union |=
+				niu_qos->nrt_dyn_disable_lowsvsd2->reg_enable.u32all;
+		}
+	}
+
+	return 0;
+}
+
+int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
 	struct device_node *of_node, struct cam_cpas_private_soc *soc_private)
 {
 	struct device_node *qos_niu_node = NULL;
 	struct device_node *camnoc_qos_node = NULL;
 	struct device_node *curr_node = NULL;
-	struct camnoc_niu_qos_values  *niu_qos = NULL;
+	struct camnoc_niu_qos_node *niu_qos = NULL;
 	struct camnoc_qos_values  *camnoc_data = NULL;
 	uint32_t camnoc_idx;
 	uint32_t niu_index, reg_enable;
@@ -950,18 +1007,19 @@ static int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
 			continue;
 
 		camnoc_data = CAM_MEM_ZALLOC(sizeof(struct camnoc_qos_values),
-			GFP_KERNEL);
+				GFP_KERNEL);
 		if (!camnoc_data) {
-			CAM_ERR(CAM_CPAS, "mem alloc failed camnoc_data");
+			CAM_ERR(CAM_CPAS, "mem alloc failed camnoc_data camnoc_type=%d", index);
 			return -ENOMEM;
 		}
 
 		cpas_core->camnoc_data[index] = camnoc_data;
 		for_each_available_child_of_node(camnoc_qos_node, curr_node) {
-			niu_qos = CAM_MEM_ZALLOC(sizeof(struct camnoc_niu_qos_values),
+			niu_qos = CAM_MEM_ZALLOC(sizeof(*niu_qos),
 				GFP_KERNEL);
 			if (!niu_qos) {
-				CAM_ERR(CAM_CPAS, "mem alloc failed for niu_qos");
+				CAM_ERR(CAM_CPAS, "mem alloc failed for niu_qos camnoc_type=%d",
+					index);
 				return -ENOMEM;
 			}
 
@@ -987,13 +1045,104 @@ static int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
 
 			CAM_DBG(CAM_CPAS, "Parsing node-name: %s", niu_qos->node_name);
 			rc = cam_soc_util_parse_2d_array_property(curr_node, "qos-values",
-				niu_qos->value, ARRAY_SIZE(niu_qos->value),
-				&niu_qos->reg_enable.u32all);
+				niu_qos->base.value, ARRAY_SIZE(niu_qos->base.value),
+				&niu_qos->base.reg_enable.u32all);
 			if (rc) {
 				CAM_ERR(CAM_CPAS, "Failed to parse QOS Value tuples, for %s",
 					niu_qos->node_name);
 				goto free_niu_qos;
 			}
+
+			niu_qos->base.valid = true;
+			niu_qos->reg_enable_union = niu_qos->base.reg_enable.u32all;
+			CAM_DBG(CAM_CPAS, "%s: baseline qos reg_enable=0x%x",
+				niu_qos->node_name, niu_qos->base.reg_enable.u32all);
+
+			if (of_find_property(curr_node, "qos-values-nrt-dyn-disable", NULL)) {
+				niu_qos->nrt_dyn_disable = CAM_MEM_ZALLOC(
+					sizeof(*niu_qos->nrt_dyn_disable), GFP_KERNEL);
+				if (!niu_qos->nrt_dyn_disable) {
+					CAM_ERR(CAM_CPAS,
+						"nrt_dyn_disable mem alloc failed camnoc=%d niu=%s",
+						index, niu_qos->node_name);
+					rc = -ENOMEM;
+					goto free_niu_qos;
+				}
+
+				rc = cam_soc_util_parse_2d_array_property(curr_node,
+					"qos-values-nrt-dyn-disable",
+					niu_qos->nrt_dyn_disable->value,
+					ARRAY_SIZE(niu_qos->nrt_dyn_disable->value),
+					&niu_qos->nrt_dyn_disable->reg_enable.u32all);
+				if (rc) {
+					CAM_ERR(CAM_CPAS,
+						"Failed to parse %s for qos-values-nrt-dyn-disable",
+						niu_qos->node_name);
+					goto free_niu_qos;
+				}
+
+				niu_qos->nrt_dyn_disable->valid = true;
+				CAM_DBG(CAM_CPAS, "%s: nrt-dyn-disable reg_enable=0x%x",
+					niu_qos->node_name,
+					niu_qos->nrt_dyn_disable->reg_enable.u32all);
+				niu_qos->reg_enable_union |=
+					niu_qos->nrt_dyn_disable->reg_enable.u32all;
+				/*
+				 * Track presence of the optional NRT dyn-disable baseline so runtime
+				 * profile selection can skip this CAMNOC type when DT doesn't provide it.
+				 */
+				cpas_core->camnoc_qos_overlays_present[index] |=
+					CAM_CPAS_QOS_PROFILE_MASK_NRT_DYN_DISABLE;
+			}
+
+			if (of_find_property(curr_node, "qos-values-cond-lowsvsd2", NULL)) {
+				niu_qos->cond_lowsvsd2 = CAM_MEM_ZALLOC(
+					sizeof(*niu_qos->cond_lowsvsd2), GFP_KERNEL);
+				if (!niu_qos->cond_lowsvsd2) {
+					CAM_ERR(CAM_CPAS,
+						"cond_lowsvsd2 mem alloc failed camnoc=%d niu=%s",
+						index, niu_qos->node_name);
+					rc = -ENOMEM;
+					goto free_niu_qos;
+				}
+
+				rc = cam_soc_util_parse_2d_array_property(curr_node,
+					"qos-values-cond-lowsvsd2",
+					niu_qos->cond_lowsvsd2->value,
+					ARRAY_SIZE(niu_qos->cond_lowsvsd2->value),
+					&niu_qos->cond_lowsvsd2->reg_enable.u32all);
+				if (rc) {
+					CAM_ERR(CAM_CPAS,
+						"Failed to parse %s for qos-values-cond-lowsvsd2",
+					niu_qos->node_name);
+					goto free_niu_qos;
+				}
+
+				niu_qos->cond_lowsvsd2->valid = true;
+				CAM_DBG(CAM_CPAS, "%s: lowsvsd2 overlay reg_enable=0x%x",
+					niu_qos->node_name,
+					niu_qos->cond_lowsvsd2->reg_enable.u32all);
+				if (niu_qos->cond_lowsvsd2->reg_enable.u32all &
+					~niu_qos->base.reg_enable.u32all) {
+					CAM_ERR(CAM_CPAS,
+						"%s:qos-values-cond-lowsvsd2 overrides reg absent in qos-values",
+						niu_qos->node_name);
+					rc = -EINVAL;
+					goto free_niu_qos;
+				}
+				niu_qos->reg_enable_union |=
+					niu_qos->cond_lowsvsd2->reg_enable.u32all;
+				cpas_core->camnoc_qos_overlays_present[index] |=
+					CAM_CPAS_QOS_PROFILE_MASK_LOWSVSD2;
+			}
+
+			/*
+			 * Resolve full profiles at DT parse-time to keep runtime programming
+			 * as a single "select profile + write" operation.
+			 */
+			rc = cam_cpas_resolve_niu_qos_profiles(index, niu_qos);
+			if (rc)
+				goto free_niu_qos;
 
 			/* Store QOS config and compute reg offset for each NIU */
 			camnoc_data->niu_qos[niu_index] = niu_qos;
@@ -1001,12 +1150,12 @@ static int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
 			camnoc_data->niu_enable_bit_mask |= BIT(niu_index);
 
 			i = 0;
-			reg_enable = niu_qos->reg_enable.u32all;
+			reg_enable = niu_qos->base.reg_enable.u32all;
 			CAM_DBG(CAM_CPAS, "reg_enable: 0x%x", reg_enable);
-			while (reg_enable && i < ARRAY_SIZE(niu_qos->value)) {
+			while (reg_enable && i < ARRAY_SIZE(niu_qos->base.value)) {
 				if (reg_enable & BIT(i))
 					CAM_DBG(CAM_CPAS, "niu_qos->value[%d]: 0x%x",
-						i, niu_qos->value[i]);
+						i, niu_qos->base.value[i]);
 				reg_enable = (reg_enable & ~BIT(i));
 				i++;
 			}
@@ -1021,7 +1170,13 @@ free_niu_qos:
 	 * rest of the pointers will be cleaned up in caller function by
 	 * calling cam_cpas_qos_node_tree_cleanup()
 	 */
-	CAM_MEM_FREE(niu_qos);
+	if (niu_qos) {
+		CAM_MEM_FREE(niu_qos->nrt_dyn_disable_lowsvsd2);
+		CAM_MEM_FREE(niu_qos->lowsvsd2);
+		CAM_MEM_FREE(niu_qos->cond_lowsvsd2);
+		CAM_MEM_FREE(niu_qos->nrt_dyn_disable);
+		CAM_MEM_FREE(niu_qos);
+	}
 	of_node_put(curr_node);
 	return rc;
 }

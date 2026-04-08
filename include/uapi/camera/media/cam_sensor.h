@@ -48,6 +48,7 @@
 #define CAM_SENSOR_GENERIC_BLOB_RES_INFO                 0
 #define CAM_SENSOR_GENERIC_BLOB_FRAME_INFO               1
 #define CAM_SENSOR_GENERIC_BLOB_QUERY_LAST_APPLIED_INFO  2
+#define CAM_SENSOR_GENERIC_BLOB_POWER_STATUS             3
 
 #define CAM_OIS_FWINFO_VERSION_1  1
 #define CAM_OIS_FWINFO_VERSION_2  2
@@ -93,6 +94,7 @@ enum cam_probe_sensor_cmd_meta_data {
 	CAM_PROBE_SENSOR_POWER_SEQUENCE_CMD,
 	CAM_PROBE_SENSOR_REG_BANK_UNLOCK_CMD,
 	CAM_PROBE_SENSOR_REG_BANK_LOCK_CMD,
+	CAM_PROBE_SENSOR_I2C_SWITCH_I3C_CMD,
 };
 
 enum cam_ois_packet_opcodes {
@@ -145,6 +147,7 @@ enum cam_sensor_packet_opcodes {
 	CAM_SENSOR_PACKET_OPCODE_SENSOR_REG_BANK_LOCK,
 	CAM_SENSOR_PACKET_OPCODE_SENSOR_BUBBLE_UPDATE,
 	CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META,
+	CAM_SENSOR_PACKET_OPCODE_SENSOR_SWITCH_TO_I3C,
 	CAM_SENSOR_PACKET_OPCODE_SENSOR_NOP = 127,
 };
 
@@ -452,6 +455,24 @@ struct cam_sensor_last_applied_info {
 	__u16 res_index;
 	__u16 feature_mask;
 	__u64 req_id;
+	__u32 num_valid_params;
+	__u32 valid_param_mask;
+	__u64 params[4];
+} __attribute__((packed));
+
+/**
+ * struct cam_sensor_power_state - Contains sensor power state info
+ *
+ * @version           : Version info
+ * @is_hw_standby     : Flag to indicate whether sensor
+ *                      in standby state
+ * @num_valid_params  : Number of valid params
+ * @valid_param_mask  : Valid param mask
+ * @params            : params
+ */
+struct cam_sensor_power_state {
+	__u32 version;
+	__u32 is_hw_standby;
 	__u32 num_valid_params;
 	__u32 valid_param_mask;
 	__u64 params[4];
@@ -933,6 +954,24 @@ struct cam_sensor_acquire_dev {
 	__u32    handle_type;
 	__u32    reserved;
 	__u64    info_handle;
+} __attribute__((packed));
+
+/**
+ * cam_sensor_acquire_info        : Information needed for
+ *                                  sensor at the time of acquire dev or hw
+ * @version                       : Reserved for version
+ * @whether_enter_hw_standby      : Flag to indicate whether sensor need to
+ *                                  enter hw standby
+ * @num_valid_params              : Number of valid params
+ * @valid_param_mask              : Valid param mask
+ * @params                        : params
+ */
+struct cam_sensor_acquire_info {
+	__u32    version;
+	__u32    whether_enter_hw_standby;
+	__u32    num_valid_params;
+	__u32    valid_param_mask;
+	__u64    params[4];
 } __attribute__((packed));
 
 /**

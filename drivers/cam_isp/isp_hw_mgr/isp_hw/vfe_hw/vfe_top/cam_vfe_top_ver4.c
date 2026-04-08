@@ -20,6 +20,7 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_vfe_core.h"
 #include "cam_worker_wrapper_api.h"
+#include "cam_cpas_api.h"
 
 #define CAM_SHIFT_TOP_CORE_VER_4_CFG_DSP_EN            8
 #define CAM_VFE_CAMIF_IRQ_SOF_DEBUG_CNT_MAX            2
@@ -1948,6 +1949,81 @@ static int cam_vfe_top_ver4_update_sof_debug(
 	return 0;
 }
 
+static void *cam_vfe_top_ver4_user_dump_vote(void *dump_struct, uint8_t *addr_ptr)
+{
+	int                                   i, j = 0;
+	int                                   last_bw_index, last_clk_index = 0;
+	uint64_t                             *addr = NULL;
+	struct cam_vfe_top_priv_common       *top_common = NULL;
+	struct cam_cpas_axi_per_path_bw_vote *axi_path = NULL;
+
+	top_common = (struct cam_vfe_top_priv_common *)dump_struct;
+	last_bw_index =
+		(CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ + top_common->last_bw_counter - 1) %
+		CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+
+	last_clk_index =
+		(CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ + top_common->last_clk_counter - 1) %
+		CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+
+	addr = (uint64_t *)addr_ptr;
+	*addr++ = CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+	*addr++ = top_common->last_total_camnoc_bw_vote[last_bw_index];
+	*addr++ = top_common->last_total_mnoc_bw_vote[last_bw_index];
+
+	for (i = 0; i < CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ; ++i) {
+		/* Always store the latest CAMNOC/MNOC bandwidth voting values */
+		*addr++ = top_common->last_bw_vote[last_bw_index].num_paths;
+		for (j = 0; j < top_common->last_bw_vote[last_bw_index].num_paths; ++j) {
+			axi_path = &top_common->last_bw_vote[last_bw_index].axi_path[j];
+			*addr++ = axi_path->usage_data;
+			*addr++ = axi_path->transac_type;
+			*addr++ = axi_path->path_data_type;
+			*addr++ = axi_path->vote_level;
+			*addr++ = axi_path->camnoc_bw;
+			*addr++ = axi_path->mnoc_ab_bw;
+			*addr++ = axi_path->mnoc_ib_bw;
+		}
+		last_bw_index = (CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ + last_bw_index - 1) %
+			CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+	}
+
+	/* Store last 6 clock voting values */
+	for (i = 0; i < CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ; ++i) {
+		*addr++ = top_common->last_clk_vote[last_clk_index];
+		last_clk_index =
+			(CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ + last_clk_index - 1) %
+			CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ;
+	}
+
+	return addr;
+}
+
+static int cam_vfe_top_ver4_user_dump(
+	struct cam_vfe_top_ver4_priv *top_priv,
+	void *cmd_args)
+{
+	int                          rc = 0;
+	struct cam_isp_hw_dump_args *dump_args = NULL;
+
+	if (!top_priv || !cmd_args) {
+		CAM_ERR(CAM_ISP, "Top private data NULL");
+		return -EINVAL;
+	}
+
+	dump_args = (struct cam_isp_hw_dump_args *)cmd_args;
+
+	rc = cam_common_user_dump_helper(dump_args, cam_vfe_top_ver4_user_dump_vote,
+		&top_priv->top_common, sizeof(uint64_t),
+		"VFE_VOTE_MONITOR.%d.%d:", top_priv->common_data.hw_intf->hw_idx,
+		dump_args->req_id);
+	if (rc)
+		CAM_ERR(CAM_ISP, "VFE:%u TOP VER4: vote dump failed, rc: %d",
+			top_priv->common_data.hw_intf->hw_idx, rc);
+
+	return rc;
+}
+
 static int cam_vfe_top_ver4_process_cmd(void *device_priv, uint32_t cmd_type,
 	void *cmd_args, uint32_t arg_size)
 {
@@ -2024,6 +2100,9 @@ static int cam_vfe_top_ver4_process_cmd(void *device_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_CMD_RDI_LCR_CFG:
 		rc = cam_vfe_top_ver4_pdaf_lcr_config(top_priv, cmd_args,
 			arg_size);
+		break;
+	case CAM_ISP_HW_USER_DUMP:
+		rc = cam_vfe_top_ver4_user_dump(top_priv, cmd_args);
 		break;
 	case CAM_ISP_HW_CMD_QUERY_CAP: {
 		struct cam_isp_hw_cap *ife_cap;
@@ -3005,10 +3084,40 @@ static int cam_vfe_top_ver4_get_core_id(struct cam_hw_soc_info *soc_info,
 		struct cam_vfe_soc_private *soc_priv,
 		int *core_id)
 {
+	uint32_t num_tfe = 0, num_ife_lite = 0;
+	int      lite_inst;
+	int      rc;
+
 	*core_id = -1;
 
 	if (soc_priv->is_ife_lite) {
-		switch (soc_info->index) {
+		/*
+		 * IFE-lite cell-indices in the DT start right after all
+		 * full TFE instances.  Query the hardware-reported counts
+		 * via CPAS so the mapping is platform-independent and does
+		 * not rely on any DT layout assumption.
+		 */
+		rc = cam_cpas_query_num_instances(CORE_TYPE_TFE, &num_tfe);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to query TFE count, rc=%d", rc);
+			return rc;
+		}
+
+		rc = cam_cpas_query_num_instances(CORE_TYPE_IFE_LITE, &num_ife_lite);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to query IFE_LITE count, rc=%d", rc);
+			return rc;
+		}
+
+		lite_inst = soc_info->index - (int)num_tfe;
+		if (lite_inst < 0 || (uint32_t)lite_inst >= num_ife_lite) {
+			CAM_ERR(CAM_ISP,
+				"Invalid IFE-lite index %d: num_tfe=%u num_ife_lite=%u",
+				soc_info->index, num_tfe, num_ife_lite);
+			return -EINVAL;
+		}
+
+		switch (lite_inst) {
 		case 0:
 			*core_id = CORE_ID_IFE_LITE_0;
 			break;
@@ -3035,13 +3144,12 @@ static int cam_vfe_top_ver4_get_core_id(struct cam_hw_soc_info *soc_info,
 	}
 
 	if (*core_id == -1) {
-		/* Should never reach here due to the index check above */
-		CAM_ERR(CAM_ISP, "Unexpected TFE index: %d, is_ife_lite: %d",
+		CAM_ERR(CAM_ISP, "Unexpected index: %d, is_ife_lite: %d",
 				soc_info->index, soc_priv->is_ife_lite);
 		return -EINVAL;
 	}
 
-	CAM_DBG(CAM_ISP, "TFE core: is_ife_lite=%d, index=%d, core_id=%d",
+	CAM_DBG(CAM_ISP, "VFE core: is_ife_lite=%d, index=%d, core_id=%d",
 			soc_priv->is_ife_lite, soc_info->index, *core_id);
 	return 0;
 }
@@ -3245,6 +3353,8 @@ int cam_vfe_top_ver4_init(
 	top_priv->common_data.hw_intf      = hw_intf;
 	top_priv->top_common.hw_idx        = hw_intf->hw_idx;
 	top_priv->common_data.common_reg   = hw_info->common_reg;
+	top_priv->top_common.need_clk_transition = (hw_info->common_reg->capabilities &
+							CAM_VFE_COMMON_CAP_NEED_CLK_TRANSIT);
 
 	if (top_priv->common_data.common_reg->num_perf_counters > CAM_VFE_PERF_CNT_MAX) {
 		CAM_ERR(CAM_ISP, "Invalid number of perf counters: %d max: %d",

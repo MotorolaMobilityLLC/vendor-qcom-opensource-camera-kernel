@@ -1107,8 +1107,8 @@ static int cam_ife_csid_ver2_path_top_half(
 
 	if (((evt_payload->irq_reg_val & path_data->reg_offsets->epoch0_irq_mask) ||
 		((path_reg->capabilities & CAM_IFE_CSID_CAP_MULTI_CTXT) &&
-		(evt_payload->irq_reg_val & csid_reg->ipp_mc_reg->comp_epoch0_mask)))
-		&& path_data->path_cfg.handle_camif_irq) {
+		(evt_payload->irq_reg_val & csid_reg->ipp_mc_reg->comp_epoch0_mask))) &&
+		path_data->path_cfg.handle_camif_irq) {
 		evt_payload->sof_ts_reg_val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
 			path_reg->base + reg_offsets->timestamp_curr1_sof_addr);
 		evt_payload->sof_ts_reg_val = (evt_payload->sof_ts_reg_val << 32) |
@@ -1117,7 +1117,9 @@ static int cam_ife_csid_ver2_path_top_half(
 	}
 
 	/* Only when early apply is enabled, SOF timestamp is read at EPOCH1 as well */
-	if ((evt_payload->irq_reg_val & path_data->reg_offsets->epoch1_irq_mask) &&
+	if (((evt_payload->irq_reg_val & path_data->reg_offsets->epoch1_irq_mask) ||
+		((path_reg->capabilities & CAM_IFE_CSID_CAP_MULTI_CTXT) &&
+		(evt_payload->irq_reg_val & csid_reg->ipp_mc_reg->comp_epoch1_mask))) &&
 		csid_hw->flags.early_apply_enabled &&
 		path_data->path_cfg.handle_camif_irq) {
 		evt_payload->sof_ts_reg_val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
@@ -3477,6 +3479,7 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 		eof_irq_mask = csid_reg->ipp_mc_reg->comp_eof_mask;
 		rup_irq_mask = csid_reg->ipp_mc_reg->comp_rup_mask;
 		epoch0_irq_mask = csid_reg->ipp_mc_reg->comp_epoch0_mask;
+		epoch1_irq_mask = csid_reg->ipp_mc_reg->comp_epoch1_mask;
 		evt_info.res_id = CAM_IFE_PIX_PATH_RES_IPP;
 	} else {
 		sof_irq_mask = path_data->reg_offsets->sof_irq_mask;
@@ -3502,8 +3505,7 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 	if (irq_status_ipp & rup_irq_mask)
 		csid_hw->event_cb(csid_hw->token, CAM_ISP_HW_EVENT_REG_UPDATE, (void *)&evt_info);
 
-	/* Only listen to EPOCH1 at primary path */
-	if (!payload->is_mc && (irq_status_ipp & epoch1_irq_mask)) {
+	if (irq_status_ipp & epoch1_irq_mask) {
 		if (csid_hw->flags.early_apply_enabled) {
 			csid_hw->counters.epoch_cnt++;
 			csid_hw->counters.epoch_cnt %= 2;
@@ -5535,6 +5537,10 @@ static int cam_ife_csid_ver2_mc_irq_subscribe(struct cam_ife_csid_ver2_hw  *csid
 	/* For multi context cases, we only need composite epoch and eof */
 	tmp_mask = csid_reg->ipp_mc_reg->comp_epoch0_mask;
 
+	/* In order to support early apply on multi-context, comp epoch1 needs to be listened */
+	if (csid_hw->flags.early_apply_enabled)
+		tmp_mask |= csid_reg->ipp_mc_reg->comp_epoch1_mask;
+
 	/* Register EOF IRQ by default only when dynamic EOF feature is not enabled */
 	if (!csid_hw->flags.dyn_eof_enabled)
 		tmp_mask |= csid_reg->ipp_mc_reg->comp_eof_mask;
@@ -5840,6 +5846,9 @@ static int cam_ife_csid_ver2_program_rdi_path(
 		path_data->path_cfg.is_aeb_en && (res->res_id > CAM_IFE_PIX_PATH_RES_RDI_0)) {
 		low_pri_irq_mask |= path_data->reg_offsets->epoch0_irq_mask;
 
+		if (csid_hw->flags.early_apply_enabled)
+			low_pri_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
+
 		if (!csid_hw->flags.dyn_eof_enabled)
 			low_pri_irq_mask |= path_data->reg_offsets->eof_irq_mask;
 	}
@@ -5923,7 +5932,7 @@ static int cam_ife_csid_ver2_program_ipp_path(
 
 	if (!(csid_reg->path_reg[res->res_id]->capabilities & CAM_IFE_CSID_CAP_MULTI_CTXT) &&
 		(path_data->path_cfg.sync_mode == CAM_ISP_HW_SYNC_NONE ||
-			path_data->path_cfg.sync_mode == CAM_ISP_HW_SYNC_MASTER)) {
+		path_data->path_cfg.sync_mode == CAM_ISP_HW_SYNC_MASTER)) {
 		high_pri_irq_mask |= path_data->reg_offsets->rup_irq_mask;
 		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_RUP_MISS)
 			high_pri_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
@@ -5943,15 +5952,12 @@ static int cam_ife_csid_ver2_program_ipp_path(
 		path_data->path_cfg.handle_camif_irq)
 		low_pri_irq_mask |= path_data->reg_offsets->sof_irq_mask;
 
-	/* For multi context cases, listen to leading exposure sof and rup done */
+	/* For multi context cases, listen to leading exposure rup done */
 	if ((res->res_id == CAM_IFE_PIX_PATH_RES_IPP) &&
 		(csid_reg->path_reg[res->res_id]->capabilities & CAM_IFE_CSID_CAP_MULTI_CTXT)) {
 		high_pri_irq_mask |= path_data->reg_offsets->rup_irq_mask;
 		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_RUP_MISS)
 			high_pri_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
-
-		if (csid_hw->flags.early_apply_enabled)
-			low_pri_irq_mask |= path_data->reg_offsets->epoch1_irq_mask;
 	}
 
 	err_irq_mask = path_data->reg_offsets->fatal_err_mask |
@@ -7503,10 +7509,15 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 	if (csid_hw->sync_mode != CAM_ISP_HW_SYNC_SLAVE) {
 		struct cam_csid_soc_private *soc_private =
 			(struct cam_csid_soc_private *)soc_info->soc_private;
+		uint32_t clk_lvl = 0;
 
 		conn_csid_info.phy_idx = (csid_hw->rx_cfg.phy_sel - 1);
 		conn_csid_info.lane_cfg = csid_hw->rx_cfg.lane_cfg;
 		conn_csid_info.core_idx = csid_hw->hw_intf->hw_idx;
+		cam_soc_util_get_clk_level(soc_info, csid_hw->clk_rate,
+			soc_info->src_clk_idx, &clk_lvl);
+		conn_csid_info.csid_clk_rate =  soc_info->clk_rate[clk_lvl][soc_info->src_clk_idx];
+		conn_csid_info.csid_clk_level = clk_lvl;
 		cam_subdev_notify_message(CAM_CSIPHY_DEVICE_TYPE, CAM_SUBDEV_MESSAGE_CONN_CSID_INFO,
 			(void *)&conn_csid_info);
 

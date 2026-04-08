@@ -448,15 +448,15 @@ struct cam_isp_hw_reg_update_event_data {
  * struct cam_isp_hw_epoch_event_data - Event payload for CAM_HW_EVENT_EPOCH
  *
  * @timestamp:         Qtimer time stamp for the sof event in the current frame
- * @frame_id_meta:     Frame id value corresponding to this frame
  * @boot_time:         Boot time stamp for the sof event in the current frame
+ * @frame_id_meta:     Frame id value corresponding to this frame
  * @camif_irq:         Indicate whether camif irq is enabled or not
  * @start_early_apply: Indicate whether such EPOCH0/1 handling opens early apply window
  */
 struct cam_isp_hw_epoch_event_data {
 	uint64_t       timestamp;
-	uint32_t       frame_id_meta;
 	uint64_t       boot_time;
+	uint32_t       frame_id_meta;
 	bool           camif_irq;
 	bool           start_early_apply;
 };
@@ -494,8 +494,8 @@ struct cam_isp_hw_eof_event_data {
 /**
  * struct cam_isp_hw_error_event_data - Event payload for CAM_HW_EVENT_ERROR
  *
- * @error_type:            HW error type for the error event
  * @timestamp:             Timestamp for the error event
+ * @error_type:            HW error type for the error event
  * @recovery_enabled:      Identifies if the context needs to recover & reapply
  *                         this request
  * @enable_req_dump:       Enable request dump on HW errors
@@ -504,8 +504,8 @@ struct cam_isp_hw_eof_event_data {
  * @is_no_fault_ctx:       Indicate if current context is non faulting one while handling error
  */
 struct cam_isp_hw_error_event_data {
-	uint32_t             error_type;
 	uint64_t             timestamp;
+	uint32_t             error_type;
 	bool                 recovery_enabled;
 	bool                 enable_req_dump;
 	bool                 try_internal_recovery;
@@ -556,12 +556,12 @@ enum cam_isp_ctx_type {
  * struct cam_isp_hw_drv_info - DRV info
  *
  * @req_id:                 Request id
- * @path_idle_en:           Mask for paths to be considered for consolidated IDLE signal.
- *                          When paths matching the mask go idle, BW is voted down.
  * @frame_duration:         Frame duration for a request
  * @blanking_duration:      Vertical blanking duration for a request, and it is representing
  *                          the blanking durations before the frame for this request.
  * @drv_blanking_threshold: DRV blanking threshold
+ * @path_idle_en:           Mask for paths to be considered for consolidated IDLE signal.
+ *                          When paths matching the mask go idle, BW is voted down.
  * @timeout_val:            DRV timeout value
  * @update_drv:             This to tell DRV needs to be updated or not
  * @drv_en:                 DRV is enabled or not
@@ -570,10 +570,10 @@ enum cam_isp_ctx_type {
  */
 struct cam_isp_hw_drv_info {
 	uint64_t req_id;
-	uint32_t path_idle_en;
 	uint64_t frame_duration;
 	uint64_t blanking_duration;
 	uint64_t drv_blanking_threshold;
+	uint32_t path_idle_en;
 	uint32_t timeout_val;
 	bool     update_drv;
 	bool     drv_en;

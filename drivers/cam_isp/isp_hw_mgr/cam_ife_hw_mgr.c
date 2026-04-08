@@ -5,6 +5,7 @@
  */
 
 #include <linux/slab.h>
+#include <linux/kernel.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
 #include <linux/debugfs.h>
@@ -2322,25 +2323,11 @@ static void cam_ife_hw_mgr_dump_acq_rsrc_for_all_ctx(void)
 static inline void cam_ife_hw_mgr_decide_early_apply(struct cam_ife_hw_mgr_ctx *hw_mgr_ctx,
 	struct cam_hw_acquire_args *acquire_args)
 {
-	bool is_early_apply_applicable = false;
-	uint32_t num_exposure = 0;
-	int i;
+	bool is_early_apply_applicable = true;
 
-	if (hw_mgr_ctx->flags.is_hw_ctx_acq) {
-		for (i = 0; i < CAM_ISP_MULTI_CTXT_MAX; i++) {
-			if (!hw_mgr_ctx->acq_hw_ctxt_src_dst_map[i])
-				continue;
-
-			num_exposure += 1;
-		}
-
-		/* Only enable early apply on single exposure use case after v980 */
-		if (num_exposure == 1)
-			is_early_apply_applicable = true;
-	} else {
-		/* Backward compatible for IFE usecases for targets before v980 */
-		if (hw_mgr_ctx->ctx_type != CAM_IFE_CTX_TYPE_SFE)
-			is_early_apply_applicable = true;
+	if (!hw_mgr_ctx->flags.is_hw_ctx_acq) {
+		if (hw_mgr_ctx->ctx_type == CAM_IFE_CTX_TYPE_SFE)
+			is_early_apply_applicable = false;
 	}
 
 	if (hw_mgr_ctx->flags.is_rdi_only_context ||
@@ -12782,6 +12769,147 @@ static int cam_isp_validate_fcg_configs(
 	return 0;
 }
 
+int cam_ife_hw_mgr_handle_common_wr_cfg_blob(struct cam_ife_hw_mgr_ctx *ctx,
+	uint32_t blob_size, struct cam_isp_generic_blob_info *blob_info,
+	uint8_t *blob_data, uint32_t blob_type)
+{
+	int rc = 0;
+	int i = 0;
+	struct cam_common_bus_wr_blob_config    *wr_cfg_u = NULL;
+	struct cam_common_bus_wr_blob_config    *wr_cfg = NULL;
+	struct cam_hw_prepare_update_args       *prepare = NULL;
+	struct cam_isp_prepare_hw_update_data   *prepare_hw_data = NULL;
+	struct cam_hw_intf                      *hw_intf = NULL;
+	struct cam_common_bus_wr_port_cfg       *port_cfg = NULL;
+	struct cam_kmd_buf_info                 *kmd_buf_info = NULL;
+	uint32_t                                *cmd_buf_addr = NULL;
+	struct cam_isp_hw_mgr_res               *hw_mgr_res = NULL;
+	uint32_t min_size = 0;
+	uint32_t total_used_bytes = 0;
+	uint32_t bytes_used = 0;
+	uint32_t kmd_buf_remain_size = 0;
+	uint32_t res_id = 0;
+
+	wr_cfg_u = (struct cam_common_bus_wr_blob_config *)blob_data;
+
+	/* Validate num_ports before using it in calculations to prevent integer overflow */
+	if (wr_cfg_u->num_ports == 0) {
+		CAM_ERR(CAM_ISP, "Invalid num_ports: 0, ctx_idx: %u", ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	if (wr_cfg_u->num_ports > (U32_MAX - sizeof(struct cam_common_bus_wr_blob_config)) /
+			sizeof(struct cam_common_bus_wr_port_cfg)) {
+		CAM_ERR(CAM_ISP, "num_ports too large, potential overflow, ctx_idx: %u",
+			ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	min_size = sizeof(struct cam_common_bus_wr_blob_config) +
+		(sizeof(struct cam_common_bus_wr_port_cfg) * wr_cfg_u->num_ports);
+
+	/* Check for integer overflow in the size calculation */
+	if (min_size < sizeof(struct cam_common_bus_wr_blob_config)) {
+		CAM_ERR(CAM_ISP, "Integer overflow in size calculation, ctx_idx: %u",
+			ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	if (blob_size < min_size) {
+		CAM_ERR(CAM_ISP, "Invalid blob size %u, ctx_idx: %u",
+			blob_size, ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	prepare = blob_info->prepare;
+	prepare_hw_data = (struct cam_isp_prepare_hw_update_data *)prepare->priv;
+	rc = cam_common_mem_kdup((void **)&wr_cfg, wr_cfg_u, min_size);
+	if (rc) {
+		CAM_ERR(CAM_ISP, "kdup failed rc=%d", rc);
+		return rc;
+	}
+	kmd_buf_info = blob_info->kmd_buf_info;
+
+	hw_intf = cam_ife_hw_mgr_get_hw_intf(blob_info->base_info);
+	if (!hw_intf || blob_info->base_info->split_id >= CAM_ISP_HW_SPLIT_MAX) {
+		CAM_ERR(CAM_ISP,
+			"Invalid base %u type %u", blob_info->base_info->idx,
+			blob_info->base_info->hw_type);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	for (i = 0; i < wr_cfg->num_ports; i++) {
+
+		/* Validate res_id and array bounds before accessing */
+		res_id = (wr_cfg->port_cfg[i].res_id) & 0xFF;
+
+		/* Check if res_id is within bounds of vfe_out_map */
+		if (res_id >= max_ife_out_res) {
+			CAM_ERR(CAM_ISP,
+				"res_id %u out of bounds (max: %u), ctx_idx: %u",
+				res_id, max_ife_out_res, ctx->ctx_index);
+			rc = -EINVAL;
+			goto end;
+		}
+
+		/* Check if the mapped index is valid */
+		if (ctx->vfe_out_map[res_id] >= ctx->num_acq_vfe_out) {
+			CAM_ERR(CAM_ISP, "Invalid vfe_out_map[%u] = %u, ctx_idx: %u",
+				res_id, ctx->vfe_out_map[res_id], ctx->ctx_index);
+			rc = -EINVAL;
+			goto end;
+		}
+
+		hw_mgr_res = &ctx->res_list_ife_out[ctx->vfe_out_map[res_id]];
+
+		if (!hw_mgr_res->hw_res[blob_info->base_info->split_id])
+			continue;
+
+		if ((kmd_buf_info->used_bytes
+			+ total_used_bytes) < kmd_buf_info->size) {
+			kmd_buf_remain_size = kmd_buf_info->size -
+			(kmd_buf_info->used_bytes +
+			total_used_bytes);
+		} else {
+			CAM_ERR(CAM_ISP,
+			"no free kmd memory for base %d, ctx_idx: %u",
+			blob_info->base_info->idx, ctx->ctx_index);
+			rc = -ENOMEM;
+			goto end;
+		}
+
+		port_cfg = &wr_cfg->port_cfg[i];
+		cmd_buf_addr = kmd_buf_info->cpu_addr +
+			kmd_buf_info->used_bytes/4 +
+			total_used_bytes/4;
+
+		rc = cam_isp_add_cmd_buf_update(
+			hw_mgr_res->hw_res[blob_info->base_info->split_id], hw_intf,
+			blob_type,
+			CAM_COMMON_BUS_WR_CFG_BLOB,
+			(void *)cmd_buf_addr,
+			kmd_buf_remain_size,
+			(void *)port_cfg,
+			&bytes_used);
+		if (rc < 0) {
+			CAM_ERR(CAM_ISP,
+				"Failed cmd_update, base_idx=%d, bytes_used=%u, res_id=0x%X, ctx_idx=%u, rc=%d",
+				blob_info->base_info->idx, bytes_used, res_id, ctx->ctx_index, rc);
+			goto end;
+		}
+
+		total_used_bytes += bytes_used;
+	}
+	if (total_used_bytes)
+		cam_isp_update_hw_entry(CAM_ISP_COMMON_CFG_BL, prepare,
+				kmd_buf_info, total_used_bytes, false);
+
+end:
+	cam_common_mem_free(wr_cfg);
+	return rc;
+}
+
 static int cam_isp_packet_generic_blob_handler(void *user_data,
 	uint32_t blob_type, uint32_t blob_size, uint8_t *blob_data)
 {
@@ -13886,6 +14014,12 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 			prepare, CAM_ISP_HW_TYPE_VFE);
 	}
 		break;
+	case CAM_COMMON_BUS_WR_CFG_BLOB: {
+		rc = cam_ife_hw_mgr_handle_common_wr_cfg_blob(ife_mgr_ctx, blob_size,
+			blob_info, blob_data, blob_type);
+
+	}
+		break;
 	default:
 		CAM_WARN(CAM_ISP, "Invalid blob type %d, ctx_idx: %u",
 			blob_type, ife_mgr_ctx->ctx_index);
@@ -14064,6 +14198,7 @@ static int cam_csid_packet_generic_blob_handler(void *user_data,
 	case CAM_ISP_GENERIC_BLOB_TYPE_VFE_OUT_CONFIG_V2:
 	case CAM_ISP_GENERIC_BLOB_TYPE_EXP_ORDER_UPDATE:
 	case CAM_ISP_GENERIC_BLOB_TYPE_FRAMEHEADER_CFG:
+	case CAM_COMMON_BUS_WR_CFG_BLOB:
 		break;
 	case CAM_ISP_GENERIC_BLOB_TYPE_IRQ_COMP_CFG: {
 		struct cam_isp_irq_comp_cfg *irq_comp_cfg;
@@ -14553,6 +14688,7 @@ static int cam_sfe_packet_generic_blob_handler(void *user_data,
 	}
 		break;
 	case CAM_ISP_GENERIC_BLOB_TYPE_FRAMEHEADER_CFG:
+	case CAM_COMMON_BUS_WR_CFG_BLOB:
 	case CAM_ISP_GENERIC_BLOB_TYPE_IFE_FCG_CFG:
 	case CAM_ISP_GENERIC_BLOB_TYPE_HFR_CONFIG:
 	case CAM_ISP_GENERIC_BLOB_TYPE_CLOCK_CONFIG:
@@ -16701,8 +16837,9 @@ static int cam_ife_mgr_cmd(void *hw_mgr_priv, void *cmd_args)
 				(struct cam_isp_hw_done_event_data *)(isp_hw_cmd_args->cmd_data));
 			break;
 		case CAM_ISP_HW_MGR_SET_DRV_INFO:
+			per_req_info = &ctx->per_req_info[
+				ctx->wr_per_req_index % MAX_DRV_REQUEST_DEPTH];
 			ctx->wr_per_req_index = (++ctx->wr_per_req_index) % MAX_DRV_REQUEST_DEPTH;
-			per_req_info = &ctx->per_req_info[ctx->wr_per_req_index];
 			drv_info = &per_req_info->drv_info;
 			memset(drv_info, 0, sizeof(struct cam_isp_hw_drv_info));
 			drv_info->req_id = isp_hw_cmd_args->u.drv_info.req_id;

@@ -32,6 +32,7 @@
 #define CAM_VFE_COMMON_CAP_CORE_MUX_CFG         BIT(1)
 #define CAM_VFE_COMMON_CAP_DEBUG_ERR_VEC        BIT(2)
 #define CAM_VFE_COMMON_CAP_SPLIT_CTXT_RD_WR_SEL BIT(3)
+#define CAM_VFE_COMMON_CAP_NEED_CLK_TRANSIT     BIT(4)
 
 
 enum cam_isp_hw_vfe_in_mux {
@@ -182,29 +183,29 @@ struct cam_vfe_hw_vfe_out_acquire_args {
  *
  * @rsrc_node:               Pointer to Resource Node object, filled if acquire
  *                           is successful
+ * @cdm_ops:                 CDM operations
+ * @in_port:                 Input port details to acquire
  * @res_id:                  Resource ID of resource to acquire if specific,
  *                           else CAM_ISP_HW_VFE_IN_MAX
  * @dual_hw_idx:             Slave core for this master core if dual vfe case
  * @is_dual:                 flag to indicate if dual vfe case
  * @hw_ctxt_mask:            Mask to indicate destination hw contexts acquired corresponding to
  *                           a particular CSID IPP path
- * @cdm_ops:                 CDM operations
  * @sync_mode:               In case of Dual VFE, this is Master or Slave.
  *                           (Default is Master in case of Single VFE)
- * @in_port:                 Input port details to acquire
  * @is_fe_enabled:           Flag to indicate if FE is enabled
  * @is_offline:              Flag to indicate Offline IFE
  * @handle_camif_irq:        Flag to handle the cmaif irq in VFE
  */
 struct cam_vfe_hw_vfe_in_acquire_args {
 	struct cam_isp_resource_node         *rsrc_node;
+	void                                 *cdm_ops;
+	struct cam_isp_in_port_generic_info  *in_port;
 	uint32_t                              res_id;
 	uint32_t                              dual_hw_idx;
 	uint32_t                              is_dual;
 	uint32_t                              hw_ctxt_mask;
-	void                                 *cdm_ops;
 	enum cam_isp_hw_sync_mode             sync_mode;
-	struct cam_isp_in_port_generic_info  *in_port;
 	bool                                  is_fe_enabled;
 	bool                                  is_offline;
 	bool                                  handle_camif_irq;

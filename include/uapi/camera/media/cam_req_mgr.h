@@ -827,6 +827,7 @@ struct cam_mem_cpu_access_op {
  * @CAM_REQ_MGR_PP_CDM_HW_ERR                  : Post Processor CDM HW error
  * @CAM_REQ_MGR_PP_HW_STARVATION               : Post Processor HW contention ultimately
  *                                               leading to starvation in terms of frame processing
+ * @CAM_REQ_MGR_SENSOR_APPLY_FAILED            : Failed to apply sensor I2C/CCI settings
  */
 #define CAM_REQ_MGR_ISP_UNREPORTED_ERROR                 0
 #define CAM_REQ_MGR_LINK_STALLED_ERROR                   BIT(0)
@@ -857,6 +858,7 @@ struct cam_mem_cpu_access_op {
 #define CAM_REQ_MGR_PP_HW_CFG_ERR                        BIT(25)
 #define CAM_REQ_MGR_PP_CDM_HW_ERR                        BIT(26)
 #define CAM_REQ_MGR_PP_HW_STARVATION                     BIT(27)
+#define CAM_REQ_MGR_SENSOR_APPLY_FAILED                  BIT(28)
 
 /**
  * struct cam_req_mgr_error_msg

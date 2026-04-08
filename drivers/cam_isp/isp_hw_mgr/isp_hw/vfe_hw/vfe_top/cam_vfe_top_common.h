@@ -41,11 +41,15 @@ struct cam_vfe_top_priv_common {
 	enum cam_clk_bw_state           clk_state;
 	enum cam_clk_bw_state           bw_state;
 	uint32_t                        hw_version;
+	uint32_t                        curr_transition_period;
+	uint32_t                        curr_trans_floor_lvl;
 	enum cam_isp_bw_control_action  axi_vote_control[CAM_VFE_TOP_MUX_MAX];
 	struct cam_hw_soc_info         *soc_info;
 	unsigned long                   applied_clk_rate;
 	unsigned long                   req_clk_rate[CAM_VFE_TOP_MUX_MAX];
 	bool                            skip_data_rst_on_stop;
+	bool                            in_clk_transition;
+	bool                            need_clk_transition;
 };
 
 struct cam_vfe_top_reg_dump_entry {

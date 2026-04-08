@@ -34,8 +34,9 @@
 
 enum cam_sensor_state_t {
 	CAM_SENSOR_INIT,
+	CAM_SENSOR_HW_STANDBY,
 	CAM_SENSOR_ACQUIRE,
-	CAM_SENSOR_STANDBY,
+	CAM_SENSOR_SW_STANDBY,
 	CAM_SENSOR_CONFIG,
 	CAM_SENSOR_START,
 };
@@ -158,12 +159,14 @@ struct cam_sensor_ctrl_t {
 	bool                           stream_off_after_eof;
 	bool                           stream_off_on_flush;
 	bool                           is_res_info_updated;
+	bool                           i3c_dev_with_i2c_init;
 	uint64_t                       last_applied_done_timestamp;
 	bool                           hw_no_ops;
 	bool                           hw_no_probe_pw_ops;
 	int32_t                        req_table_wr_idx;
 	uint64_t                       req_table[MAX_PER_FRAME_ARRAY];
 	struct list_head               read_buf_list;
+	bool                           hw_standby_enabled;
 };
 
 /**

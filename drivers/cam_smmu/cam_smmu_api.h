@@ -609,4 +609,9 @@ int cam_smmu_add_buf_to_track_list(int ion_fd, unsigned long inode,
  */
 inline bool cam_smmu_is_fault_ids_valid(struct cam_smmu_pf_info *pf_info);
 
+/**
+ * @brief : Dump SMMU information
+ */
+void *cam_smmu_user_dump(int idx, void *vaddr, void *addr);
+
 #endif /* _CAM_SMMU_API_H_ */

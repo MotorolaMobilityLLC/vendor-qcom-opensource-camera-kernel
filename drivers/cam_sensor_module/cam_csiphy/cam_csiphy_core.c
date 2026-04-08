@@ -3247,9 +3247,12 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			csiphy_dev->start_dev_count++;
 
 			CAM_INFO(CAM_CSIPHY,
-				"CAM_START_PHYDEV: %d, CSID:%d, Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llu, Settlecount: %u",
+				"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps",
 				soc_info->index,
 				csiphy_dev->csiphy_info[offset].conn_csid_idx,
+				csiphy_dev->csiphy_info[offset].csid_clk_rate,
+				soc_info->clk_rate[csiphy_dev->curr_clk_vote_level]
+					[soc_info->src_clk_idx],
 				g_phy_data[soc_info->index].is_3phase ? "CPHY" : "DPHY",
 				csiphy_dev->start_dev_count,
 				offset,
@@ -3258,7 +3261,8 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 				csiphy_dev->csiphy_info[offset].mipi_flags,
 				csiphy_dev->csiphy_info[offset].secure_mode,
 				csiphy_dev->csiphy_info[offset].data_rate,
-				settle_cnt);
+				settle_cnt,
+				csiphy_dev->current_data_rate);
 
 			goto release_mutex;
 		}
@@ -3368,9 +3372,11 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 		csiphy_dev->csiphy_state = CAM_CSIPHY_START;
 
 		CAM_INFO(CAM_CSIPHY,
-			"CAM_START_PHYDEV: %d, CSID:%d, Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llu, Settlecount: %u",
+			"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps",
 			soc_info->index,
 			csiphy_dev->csiphy_info[offset].conn_csid_idx,
+			csiphy_dev->csiphy_info[offset].csid_clk_rate,
+			soc_info->clk_rate[csiphy_dev->curr_clk_vote_level][soc_info->src_clk_idx],
 			g_phy_data[soc_info->index].is_3phase ? "CPHY" : "DPHY",
 			csiphy_dev->start_dev_count,
 			offset,
@@ -3379,7 +3385,8 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			csiphy_dev->csiphy_info[offset].mipi_flags,
 			csiphy_dev->csiphy_info[offset].secure_mode,
 			csiphy_dev->csiphy_info[offset].data_rate,
-			settle_cnt);
+			settle_cnt,
+			csiphy_dev->current_data_rate);
 	}
 		break;
 	case CAM_CONFIG_DEV_EXTERNAL: {

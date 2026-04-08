@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/module.h>
@@ -175,6 +175,8 @@ static int cam_eeprom_power_up(struct cam_eeprom_ctrl_t *e_ctrl,
 	}
 
 	power_info->dev = soc_info->dev;
+	power_info->enter_hw_standby = false;
+	power_info->whether_in_hw_standby_state = false;
 
 	if (e_ctrl->io_master_info.master_type == I3C_MASTER)
 		i3c_probe_completion = cam_eeprom_get_i3c_completion(e_ctrl->soc_info.index);

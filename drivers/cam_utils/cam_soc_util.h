@@ -366,6 +366,9 @@ struct cam_hw_soc_info {
 	uint32_t                        rgltr_type[CAM_SOC_MAX_REGULATOR];
 	struct regulator               *rgltr[CAM_SOC_MAX_REGULATOR];
 	uint32_t                        rgltr_delay[CAM_SOC_MAX_REGULATOR];
+	uint32_t                        rgltr_gpio_hw_standby[
+		CAM_SOC_MAX_REGULATOR + CAM_SOC_MAX_GPIO];
+	bool                            hw_standby_support;
 
 	uint32_t                        use_shared_clk;
 	uint32_t                        num_clk;

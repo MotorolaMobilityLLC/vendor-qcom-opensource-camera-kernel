@@ -21,6 +21,23 @@
 
 static const char drv_name[] = "vfe";
 
+void cam_vfe_core_copy_base_params(struct cam_vfe_hw_info *src,
+		struct cam_vfe_hw_info *dst)
+{
+	dst->irq_hw_info = src->irq_hw_info;
+	dst->bus_version = src->bus_version;
+	dst->bus_hw_info = src->bus_hw_info;
+	dst->bus_rd_version = src->bus_rd_version;
+	dst->bus_rd_hw_info = src->bus_rd_hw_info;
+	dst->top_version = src->top_version;
+	dst->top_hw_info = src->top_hw_info;
+
+	dst->camif_version = src->camif_version;
+	dst->camif_reg = src->camif_reg;
+	dst->camif_lite_version = src->camif_lite_version;
+	dst->camif_lite_reg = src->camif_lite_reg;
+}
+
 void cam_vfe_core_debug_handler(void *hw_priv,
 	uint32_t hw_type, void *data)
 {
@@ -554,7 +571,6 @@ int cam_vfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_CMD_WM_BW_LIMIT_CONFIG:
 	case CAM_ISP_HW_IFE_BUS_MINI_DUMP:
 	case CAM_ISP_HW_CMD_BUF_UPDATE:
-	case CAM_ISP_HW_USER_DUMP:
 	case CAM_ISP_HW_CMD_MC_CTXT_SEL:
 	case CAM_ISP_HW_CMD_IRQ_INJECTION:
 	case CAM_ISP_HW_CMD_DUMP_IRQ_DESCRIPTION:
@@ -562,6 +578,7 @@ int cam_vfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_CMD_WM_CONFIG_UPDATE_V2:
 	case CAM_ISP_HW_CMD_READ_RST_PERF_CNTRS:
 	case CAM_ISP_HW_CMD_TRIGGER_ERR_NO_FAULT_STREAM:
+	case CAM_COMMON_BUS_WR_CFG_BLOB:
 		rc = core_info->vfe_bus->hw_ops.process_cmd(
 			core_info->vfe_bus->bus_priv, cmd_type, cmd_args,
 			arg_size);
@@ -578,6 +595,7 @@ int cam_vfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 		*((struct cam_hw_soc_info **)cmd_args) = soc_info;
 		rc = 0;
 		break;
+	case CAM_ISP_HW_USER_DUMP:
 	case CAM_ISP_HW_CMD_QUERY_CAP:
 	case CAM_ISP_HW_CMD_IFE_DEBUG_CFG:
 		/* forward to bus and top */
@@ -649,17 +667,15 @@ int cam_vfe_test_irq_line(void *hw_priv)
 int cam_vfe_core_read_hw_query(struct cam_hw_soc_info *soc_info,
 	struct cam_vfe_hw_info  *hw_info)
 {
-	struct cam_vfe_hw_info *base;
 	int rc = 0;
 
-	/* Copy base params to hw_info for a derived hw */
-	if (hw_info->base) {
-		base = hw_info->base;
-		hw_info->irq_hw_info = base->irq_hw_info;
-		hw_info->bus_version = base->bus_version;
-		hw_info->top_version = base->top_version;
-		hw_info->top_hw_info = base->top_hw_info;
-	}
+	/* Copy base params to hw_info for a derived hw
+	 * if the target supports override_cb, already the base
+	 * params are copied to derived target in the
+	 * override_cb
+	 */
+	if (hw_info->base && !hw_info->override_done)
+		cam_vfe_core_copy_base_params(hw_info->base, hw_info);
 
 	rc = cam_vfe_enable_soc_resources(soc_info);
 	if (rc) {

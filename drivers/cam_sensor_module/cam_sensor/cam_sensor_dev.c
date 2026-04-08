@@ -196,22 +196,29 @@ static int cam_sensor_i3c_driver_probe(struct i3c_device *client)
 		CAM_ERR(CAM_SENSOR, "S_ctrl is null. I3C Probe before platfom driver probe for %s",
 			dev_name(dev));
 		return -EINVAL;
+	} else if (index != s_ctrl->id) {
+		CAM_ERR(CAM_SENSOR,
+			"Cell-Index mismatch: index %u s_ctrl->id %u for %s",
+			index, s_ctrl->id, dev_name(dev));
+		return -EINVAL;
 	}
 
 	dev->driver_data = s_ctrl;
 
-	s_ctrl->io_master_info.qup_client = CAM_MEM_ZALLOC(sizeof(
-		struct cam_sensor_qup_client), GFP_KERNEL);
-	if (!(s_ctrl->io_master_info.qup_client)) {
-		CAM_ERR(CAM_SENSOR, "Unable to allocate memory for QUP handle for %s",
-			dev_name(dev));
-		return -ENOMEM;
+	if (!s_ctrl->i3c_dev_with_i2c_init) {
+		s_ctrl->io_master_info.qup_client = CAM_MEM_ZALLOC(sizeof(
+			struct cam_sensor_qup_client), GFP_KERNEL);
+		if (!(s_ctrl->io_master_info.qup_client)) {
+			CAM_ERR(CAM_SENSOR, "Unable to allocate memory for QUP handle for %s",
+				dev_name(dev));
+			return -ENOMEM;
+		}
 	}
 	cam_sensor_utils_parse_pm_ctrl_flag(s_ctrl->of_node, &(s_ctrl->io_master_info));
 
 	CAM_INFO(CAM_SENSOR,
-		"master: %d (1-CCI, 2-I2C, 3-SPI, 4-I3C) pm_ctrl_client_enable: %d",
-		s_ctrl->io_master_info.master_type,
+		"%s index: %d master: %d (1-CCI, 2-I2C, 3-SPI, 4-I3C) pm_ctrl_client_enable: %d",
+		dev_name(dev), index, s_ctrl->io_master_info.master_type,
 		s_ctrl->io_master_info.qup_client->pm_ctrl_client_enable);
 
 	s_ctrl->io_master_info.qup_client->i3c_client = client;
@@ -363,6 +370,13 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 		goto free_qup;
 	}
 
+	if (s_ctrl->i3c_dev_with_i2c_init) {
+		g_i3c_sensor_data[soc_info->index].s_ctrl = s_ctrl;
+		init_completion(&g_i3c_sensor_data[soc_info->index].probe_complete);
+		CAM_INFO(CAM_SENSOR, "Saving s_ctrl of i2c/i3c to g_i3c for %s, index %d",
+			dev_name(dev), soc_info->index);
+	}
+
 	rc = cam_sensor_init_subdev_params(s_ctrl);
 	if (rc)
 		goto free_qup;
@@ -406,6 +420,7 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 	INIT_LIST_HEAD(&(s_ctrl->i2c_data.reg_bank_unlock_settings.list_head));
 	INIT_LIST_HEAD(&(s_ctrl->i2c_data.reg_bank_lock_settings.list_head));
 	INIT_LIST_HEAD(&(s_ctrl->i2c_data.read_settings.list_head));
+	INIT_LIST_HEAD(&(s_ctrl->i2c_data.i2c_switch_i3c_settings.list_head));
 
 	for (i = 0; i < MAX_PER_FRAME_ARRAY; i++) {
 		INIT_LIST_HEAD(&(s_ctrl->i2c_data.deferred_frame_update[i].list_head));
@@ -652,6 +667,7 @@ static int cam_sensor_component_bind(struct device *dev,
 	INIT_LIST_HEAD(&(s_ctrl->i2c_data.reg_bank_unlock_settings.list_head));
 	INIT_LIST_HEAD(&(s_ctrl->i2c_data.reg_bank_lock_settings.list_head));
 	INIT_LIST_HEAD(&(s_ctrl->i2c_data.read_settings.list_head));
+	INIT_LIST_HEAD(&(s_ctrl->i2c_data.i2c_switch_i3c_settings.list_head));
 
 	for (i = 0; i < MAX_PER_FRAME_ARRAY; i++) {
 		INIT_LIST_HEAD(&(s_ctrl->i2c_data.deferred_frame_update[i].list_head));

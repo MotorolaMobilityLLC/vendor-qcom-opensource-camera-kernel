@@ -30,8 +30,7 @@ struct csiphy_reg_t csiphy_lane_en_reg_2_5_0[] = {
 
 struct csiphy_reg_t csiphy_common_reg_2_5_0[] = {
 	{0x1084, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},  // COMMON_CTRL33
-	{0x108C, 0x00, 0x01, CSIPHY_2PH_REGS},  // COMMON_CTRL35
-	{0x108C, 0x0E, 0x01, CSIPHY_3PH_REGS},  // COMMON_CTRL35
+	{0x108C, 0x00, 0x01, CSIPHY_DEFAULT_PARAMS},  // COMMON_CTRL35
 	{0x101C, 0x7A, 0x00, CSIPHY_DEFAULT_PARAMS},  // COMMON_CTRL7
 	{0x1018, 0x01, 0x00, CSIPHY_DEFAULT_PARAMS},  // COMMON_CTRL6
 };
@@ -1083,6 +1082,7 @@ struct csiphy_ctrl_t ctrl_reg_2_5_0 = {
 	.data_rates_settings_table = &data_rate_delta_table_2_5_0,
 	.csiphy_bist_reg = &bist_setting_2_5_0,
 	.getclockvoting = get_clk_voting_dynamic,
+	.link_overhead = 110,
 };
 
 #endif /* _CAM_CSIPHY_2_5_0_HWREG_H_ */

@@ -16,6 +16,8 @@ static const char *cam_vfe_top_clk_bw_state_to_string(uint32_t state)
 		return "INCREASE";
 	case CAM_CLK_BW_STATE_DECREASE:
 		return "DECREASE";
+	case CAM_CLK_BW_STATE_INIT:
+		return "INIT";
 	default:
 		return "Invalid State";
 	}
@@ -84,7 +86,8 @@ static int cam_vfe_top_set_axi_bw_vote(struct cam_vfe_top_priv_common *top_commo
 }
 
 static int cam_vfe_top_set_hw_clk_rate(struct cam_vfe_top_priv_common *top_common,
-	unsigned long final_clk_rate, bool start_stop, uint64_t request_id, bool is_drv_config_en)
+	unsigned long final_clk_rate, bool start_stop, uint64_t request_id,
+	bool explicit_sw_client_vote)
 {
 	struct cam_hw_soc_info        *soc_info = NULL;
 	struct cam_vfe_soc_private    *soc_private = NULL;
@@ -101,20 +104,29 @@ static int cam_vfe_top_set_hw_clk_rate(struct cam_vfe_top_priv_common *top_commo
 	cesta_clk_rate_high = final_clk_rate;
 	cesta_clk_rate_low = final_clk_rate;
 
-	if (soc_info->is_clk_drv_en) {
+	if (soc_info->is_clk_drv_en && !explicit_sw_client_vote) {
 		cesta_client_idx = top_common->hw_idx;
 		cesta_clk_rate_low = soc_info->clk_rate[lowest_clk_lvl][soc_info->src_clk_idx];
 	}
 
 	CAM_DBG(CAM_PERF|CAM_ISP,
-		"Applying VFE:%d Clock name=%s idx=%d cesta_client_idx:%d req clk[high low]=[%lu %lu] req_id=%ld",
+		"Applying VFE:%d Clock name=%s idx=%d cesta_client_idx:%d req clk[high low]=[%lu %lu] req_id=%ld explicit_sw_client_vote:%s",
 		top_common->hw_idx, soc_info->clk_name[soc_info->src_clk_idx],
 		soc_info->src_clk_idx, cesta_client_idx, cesta_clk_rate_high, cesta_clk_rate_low,
-		(start_stop ? -1 : request_id));
+		(start_stop ? -1 : request_id), CAM_BOOL_TO_YESNO(explicit_sw_client_vote));
 
 	rc = cam_soc_util_set_src_clk_rate(soc_info, cesta_client_idx, cesta_clk_rate_high,
 		cesta_clk_rate_low);
 	if (!rc) {
+		/*
+		 * For explicit SW client vote when DRV enabled, applied vote should capture
+		 * regular HW client voting values as opposed to transition clock values.
+		 * When DRV is disabled, we need to capture even transition votes because
+		 * both regular and transition votes are going through same channel.
+		 */
+		if (explicit_sw_client_vote && soc_info->is_clk_drv_en)
+			goto end;
+
 		top_common->applied_clk_rate = cesta_clk_rate_high;
 		rc = cam_soc_util_get_clk_level(soc_info, cesta_clk_rate_low,
 			soc_info->src_clk_idx, &clk_lvl);
@@ -157,8 +169,15 @@ static int cam_vfe_top_calc_hw_clk_rate(
 	struct cam_vfe_top_priv_common *top_common, bool start_stop,
 	unsigned long *final_clk_rate, uint64_t request_id)
 {
-	int                            i, rc = 0;
+	int                            i, rc = 0, final_clk_lvl = -1, applied_clk_lvl = -1;
 	unsigned long                  max_req_clk_rate = 0;
+	struct cam_hw_soc_info            *soc_info = NULL;
+
+	soc_info = top_common->soc_info;
+	if (!soc_info) {
+		CAM_ERR(CAM_ISP, "VFE: %u Invalid soc info", top_common->hw_idx);
+		return -EINVAL;
+	}
 
 	for (i = 0; i < top_common->num_mux; i++) {
 		if (top_common->req_clk_rate[i] > max_req_clk_rate)
@@ -189,16 +208,39 @@ static int cam_vfe_top_calc_hw_clk_rate(
 		}
 	}
 
-	if (*final_clk_rate == top_common->applied_clk_rate)
+	/* Need to compare actual resolved clock value for requested and applied votes */
+	rc = cam_soc_util_get_clk_level(soc_info, *final_clk_rate,
+		soc_info->src_clk_idx, &final_clk_lvl);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"VFE:%d Failed to get clk level for %s with clk_rate %lu src_idx %d rc %d",
+			top_common->hw_idx, soc_info->dev_name, *final_clk_rate,
+			soc_info->src_clk_idx, rc);
+		return rc;
+	}
+
+	rc = cam_soc_util_get_clk_level(soc_info, top_common->applied_clk_rate,
+		soc_info->src_clk_idx, &applied_clk_lvl);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"VFE:%d Failed to get clk level for %s with clk_rate %lu src_idx %d rc %d",
+			top_common->hw_idx, soc_info->dev_name, top_common->applied_clk_rate,
+			soc_info->src_clk_idx, rc);
+		return rc;
+	}
+
+	if (final_clk_lvl == applied_clk_lvl)
 		top_common->clk_state = CAM_CLK_BW_STATE_UNCHANGED;
-	else if (*final_clk_rate > top_common->applied_clk_rate)
+	else if (final_clk_lvl > applied_clk_lvl)
 		top_common->clk_state = CAM_CLK_BW_STATE_INCREASE;
 	else
 		top_common->clk_state = CAM_CLK_BW_STATE_DECREASE;
 
-	CAM_DBG(CAM_PERF|CAM_ISP, "VFE:%d Clock state:%s applied_clk_rate:%llu req_id:%ld",
+	CAM_DBG(CAM_PERF|CAM_ISP,
+		"VFE:%d Clock state:%s applied_clk_rate:%llu req clk rate:%llu clk_lvl[Applied Requested] = [%d %d] req_id:%ld",
 		top_common->hw_idx, cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
-		top_common->applied_clk_rate, (start_stop ? -1 : request_id));
+		top_common->applied_clk_rate, *final_clk_rate, applied_clk_lvl, final_clk_lvl,
+		(start_stop ? -1 : request_id));
 
 	return rc;
 }
@@ -636,16 +678,244 @@ int cam_vfe_top_bw_control(struct cam_vfe_soc_private *soc_private,
 	return cam_vfe_top_apply_bw_start_stop(top_common);
 }
 
+static int cam_vfe_top_common_calc_clk_transition_params(
+	struct cam_vfe_top_priv_common *top_common, struct cam_hw_soc_info *soc_info,
+	unsigned long trans_end_clk_rate, int *trans_start_clk_lvl, int *trans_end_clk_lvl)
+{
+	int rc = 0;
+	unsigned long trans_start_clk_rate = top_common->applied_clk_rate;
+
+	/* Get transition start level*/
+	rc = cam_soc_util_get_clk_level(soc_info, trans_start_clk_rate,
+		soc_info->src_clk_idx, trans_start_clk_lvl);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"VFE:%d Failed to get clk level for %s with clk_rate %lu src_idx %d rc %d",
+			top_common->hw_idx, soc_info->dev_name, trans_start_clk_rate,
+			soc_info->src_clk_idx, rc);
+		return rc;
+	}
+
+	/* Get transition end level*/
+	rc = cam_soc_util_get_clk_level(soc_info, trans_end_clk_rate,
+		soc_info->src_clk_idx, trans_end_clk_lvl);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"VFE:%d Failed to get clk level for %s with clk_rate %lu src_idx %d rc %d",
+			top_common->hw_idx, soc_info->dev_name, trans_end_clk_rate,
+			soc_info->src_clk_idx, rc);
+		return rc;
+	}
+
+	if (top_common->clk_state == CAM_CLK_BW_STATE_INCREASE)
+		top_common->curr_transition_period = 1;
+	else
+		top_common->curr_transition_period = ((*trans_start_clk_lvl) -
+			(*trans_end_clk_lvl));
+
+	/* If just one step to go up or down, simply set that end floor level directly */
+	if (top_common->curr_transition_period == 1)
+		top_common->curr_trans_floor_lvl = *trans_end_clk_lvl;
+
+	return rc;
+}
+
+static int cam_vfe_top_common_start_clk_transition(
+	struct cam_vfe_top_priv_common *top_common, struct cam_hw_soc_info *soc_info,
+	struct cam_vfe_soc_private *soc_private, unsigned long final_clk_rate, uint64_t request_id)
+{
+	int rc = 0, trans_start_clk_lvl = -1, trans_end_clk_lvl = -1;
+
+	/* Calculate start level, end level and period for clock transition */
+	rc = cam_vfe_top_common_calc_clk_transition_params(top_common, soc_info, final_clk_rate,
+		&trans_start_clk_lvl, &trans_end_clk_lvl);
+	if (rc) {
+		CAM_ERR(CAM_PERF,
+			"VFE:%d Failed in getting clock transition params rc: %d",
+			top_common->hw_idx, rc);
+		return rc;
+	}
+
+	if (top_common->curr_transition_period <= 0) {
+		CAM_DBG(CAM_PERF,
+			"VFE:%d Not applicable for clk transition trans_period: %u trans_start_clk_lvl: %d trans_end_clk_lvl: %d",
+			top_common->hw_idx, top_common->curr_transition_period, trans_start_clk_lvl,
+			trans_end_clk_lvl);
+		return 0;
+	}
+
+	top_common->in_clk_transition = true;
+
+	/* Update camnoc axi floor level to max supported */
+	rc = cam_cpas_update_axi_floor_lvl(soc_private->cpas_handle,
+		soc_info->highest_clk_level);
+	if (rc) {
+		CAM_ERR(CAM_PERF,
+			"VFE:%d Failed at updating transition start axi vote level clk_level: %d rc: %d",
+			top_common->hw_idx, soc_info->highest_clk_level, rc);
+		return rc;
+	}
+
+	CAM_DBG(CAM_PERF|CAM_ISP,
+		"VFE:%d Start clk transition req_id:%ld clk_state:%s bw_state:%s in_clk_transit:%s curr_transit_period: %u curr_trans_floor_lvl: %u trans_clk_lvl[Start End] = [%d %d] trans_clk_rates[Start End] = [%llu %llu]",
+		top_common->hw_idx, request_id,
+		cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+		cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
+		CAM_BOOL_TO_YESNO(top_common->in_clk_transition),
+		top_common->curr_transition_period, top_common->curr_trans_floor_lvl,
+		trans_start_clk_lvl, trans_end_clk_lvl,
+		top_common->applied_clk_rate, final_clk_rate);
+
+	/*
+	 * For clock decrease case, start by setting core clock floor level to one below
+	 * the current level (transition start clock level)
+	 */
+	if (top_common->curr_transition_period > 1) {
+		if (!trans_start_clk_lvl || !trans_end_clk_lvl ||
+			(trans_start_clk_lvl <= trans_end_clk_lvl)) {
+			CAM_ERR(CAM_PERF,
+				"VFE:%d Invalid transition params for gradual clk level reduction trans_period: %u trans_start_clk_lvl: %d trans_end_clk_lvl: %d",
+				top_common->hw_idx, top_common->curr_transition_period,
+				trans_start_clk_lvl, trans_end_clk_lvl);
+			return -EINVAL;
+		}
+
+		top_common->curr_trans_floor_lvl = trans_start_clk_lvl - 1;
+	}
+
+	rc = cam_vfe_top_set_hw_clk_rate(top_common,
+		soc_info->clk_rate[top_common->curr_trans_floor_lvl][soc_info->src_clk_idx],
+		false, request_id, true);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"VFE:%d Failed in voting transition start clk:%lu clk_state:%s bw_state:%s",
+			top_common->hw_idx,
+			soc_info->clk_rate[top_common->curr_trans_floor_lvl]
+			[soc_info->src_clk_idx],
+			cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+			cam_vfe_top_clk_bw_state_to_string(top_common->bw_state));
+		return rc;
+	}
+
+
+	top_common->curr_transition_period--;
+	return rc;
+}
+
+static int cam_vfe_top_common_end_clk_transition(
+	struct cam_vfe_top_priv_common *top_common, struct cam_hw_soc_info *soc_info,
+	struct cam_vfe_soc_private *soc_private, uint64_t request_id)
+{
+	int rc = 0;
+
+	CAM_DBG(CAM_PERF|CAM_ISP,
+		"VFE:%d End clk transition req_id:%ld clk_state:%s bw_state:%s in_clk_transit:%s curr_transit_period: %u curr_trans_floor_lvl: %u",
+		top_common->hw_idx, request_id,
+		cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+		cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
+		CAM_BOOL_TO_YESNO(top_common->in_clk_transition),
+		top_common->curr_transition_period, top_common->curr_trans_floor_lvl);
+
+	/* Remove transition votes from sw client voting */
+	if (soc_info->is_clk_drv_en)
+		top_common->curr_trans_floor_lvl = 0;
+
+	rc = cam_vfe_top_set_hw_clk_rate(top_common,
+		soc_info->clk_rate[top_common->curr_trans_floor_lvl][soc_info->src_clk_idx],
+		false, request_id, true);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"VFE:%d Failed in voting transition end clk:%lu clk_state:%s bw_state:%s",
+			top_common->hw_idx, 0,
+			cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+			cam_vfe_top_clk_bw_state_to_string(top_common->bw_state));
+		return rc;
+	}
+
+	/* Update camnoc axi floor level back to zero */
+	rc = cam_cpas_update_axi_floor_lvl(soc_private->cpas_handle, 0);
+	if (rc) {
+		CAM_ERR(CAM_PERF,
+			"VFE:%d Failed at updating transition end axi vote level clk_level: 0 rc: %d",
+			top_common->hw_idx, rc);
+		return rc;
+	}
+
+	top_common->in_clk_transition = false;
+	return rc;
+
+}
+
+static int cam_vfe_top_common_manage_clk_transition(
+	struct cam_vfe_top_priv_common *top_common, struct cam_hw_soc_info *soc_info,
+	struct cam_vfe_soc_private *soc_private, unsigned long final_clk_rate, uint64_t request_id)
+
+{
+	int rc = 0;
+
+	if (top_common->clk_state > CAM_CLK_BW_STATE_UNCHANGED) {
+		rc = cam_vfe_top_common_start_clk_transition(top_common, soc_info, soc_private,
+			final_clk_rate, request_id);
+		if (rc) {
+			CAM_ERR(CAM_PERF,
+				"VFE:%d Failed to start clock transition period rc: %d",
+				top_common->hw_idx, rc);
+			return rc;
+		}
+	} else if (top_common->in_clk_transition) {
+		if (!top_common->curr_transition_period) {
+			rc = cam_vfe_top_common_end_clk_transition(top_common, soc_info,
+				soc_private, request_id);
+			if (rc) {
+				CAM_ERR(CAM_PERF,
+					"VFE:%d Failed to end clock transition period rc: %d",
+					top_common->hw_idx, rc);
+				return rc;
+			}
+		} else {
+			top_common->curr_trans_floor_lvl = top_common->curr_trans_floor_lvl - 1;
+			top_common->curr_transition_period--;
+			CAM_DBG(CAM_PERF|CAM_ISP,
+				"VFE:%d Continue clk transition req_id:%ld clk_state:%s bw_state:%s in_clk_transit:%s curr_transit_period: %u curr_trans_floor_lvl: %u curr_rate: %llu",
+				top_common->hw_idx, request_id,
+				cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+				cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
+				CAM_BOOL_TO_YESNO(top_common->in_clk_transition),
+				top_common->curr_transition_period,
+				top_common->curr_trans_floor_lvl,
+				soc_info->clk_rate[top_common->curr_trans_floor_lvl]);
+			rc = cam_vfe_top_set_hw_clk_rate(top_common,
+				soc_info->clk_rate[top_common->curr_trans_floor_lvl]
+				[soc_info->src_clk_idx], false, request_id, true);
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"VFE:%d Failed in voting step down transition clk:%lu clk_state:%s bw_state:%s",
+					top_common->hw_idx,
+					soc_info->clk_rate[top_common->curr_trans_floor_lvl]
+					[soc_info->src_clk_idx],
+					cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+					cam_vfe_top_clk_bw_state_to_string(top_common->bw_state));
+				return rc;
+			}
+		}
+	}
+
+	return rc;
+}
+
 int cam_vfe_top_apply_clk_bw_update(struct cam_vfe_top_priv_common *top_common,
 	void *cmd_args, uint32_t arg_size)
 {
-	struct cam_hw_info                   *hw_info = NULL;
-	struct cam_hw_intf                   *hw_intf = NULL;
-	struct cam_axi_vote *to_be_applied_axi_vote = NULL;
-	struct cam_isp_apply_clk_bw_args *clk_bw_args = NULL;
+	struct cam_hw_info                *hw_info = NULL;
+	struct cam_hw_intf                *hw_intf = NULL;
+	struct cam_hw_soc_info            *soc_info = NULL;
+	struct cam_vfe_soc_private        *soc_private = NULL;
+	struct cam_axi_vote               *to_be_applied_axi_vote = NULL;
+	struct cam_isp_apply_clk_bw_args  *clk_bw_args = NULL;
 	unsigned long                      final_clk_rate = 0;
 	uint64_t                           total_camnoc_bw_new_vote = 0, total_mnoc_bw_new_vote = 0;
 	uint64_t                           request_id;
+	bool                               skip_sw_client_clk_vote = false;
 	int rc = 0;
 
 	if (arg_size != sizeof(struct cam_isp_apply_clk_bw_args)) {
@@ -666,6 +936,20 @@ int cam_vfe_top_apply_clk_bw_update(struct cam_vfe_top_priv_common *top_common,
 		CAM_DBG(CAM_PERF|CAM_ISP,
 			"VFE:%d Not ready to set clocks yet :%d",
 			hw_intf->hw_idx, hw_info->hw_state);
+		goto end;
+	}
+
+	soc_info = top_common->soc_info;
+	if (!soc_info) {
+		CAM_ERR(CAM_ISP, "VFE: %u Invalid soc info", hw_intf->hw_idx);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	soc_private = (struct cam_vfe_soc_private *)soc_info->soc_private;
+	if (!soc_private) {
+		CAM_ERR(CAM_ISP, "VFE: %u Invalid soc private", hw_intf->hw_idx);
+		rc = -EINVAL;
 		goto end;
 	}
 
@@ -700,11 +984,31 @@ int cam_vfe_top_apply_clk_bw_update(struct cam_vfe_top_priv_common *top_common,
 	}
 
 	CAM_DBG(CAM_PERF|CAM_ISP,
-		"VFE:%d APPLY CLK/BW req_id:%ld clk_state:%s bw_state:%s is_drv_config_en:%s",
+		"VFE:%d APPLY CLK/BW req_id:%ld clk_state:%s bw_state:%s is_drv_config_en:%s in_clk_transit:%s",
 		hw_intf->hw_idx, request_id,
 		cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
 		cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
-		CAM_BOOL_TO_YESNO(clk_bw_args->is_drv_config_en));
+		CAM_BOOL_TO_YESNO(clk_bw_args->is_drv_config_en),
+		CAM_BOOL_TO_YESNO(top_common->in_clk_transition));
+
+
+	/*
+	 * For certain architectures, clock transition needs to be managed by gradually decreasing
+	 * core clock, or increasing the core clock with camnoc set to max vote level.
+	 */
+	if (top_common->need_clk_transition) {
+		rc = cam_vfe_top_common_manage_clk_transition(top_common, soc_info, soc_private,
+			final_clk_rate, request_id);
+		if (rc) {
+			CAM_ERR(CAM_PERF,
+				"VFE:%d Failed to manage clock transition period rc: %d",
+				top_common->hw_idx, rc);
+			goto end;
+		}
+
+		if (!soc_info->is_clk_drv_en)
+			skip_sw_client_clk_vote = true;
+	}
 
 	/* Determine BW and clock voting sequence according to state */
 	if ((top_common->clk_state == CAM_CLK_BW_STATE_UNCHANGED) &&
@@ -723,16 +1027,18 @@ int cam_vfe_top_apply_clk_bw_update(struct cam_vfe_top_priv_common *top_common,
 			goto end;
 		}
 	} else if (top_common->bw_state == CAM_CLK_BW_STATE_UNCHANGED) {
-		rc = cam_vfe_top_set_hw_clk_rate(top_common, final_clk_rate, false, request_id,
-			clk_bw_args->is_drv_config_en);
-		if (rc) {
-			CAM_ERR(CAM_ISP,
-				"VFE:%d Failed in voting final clk:%lu clk_state:%s bw_state:%s is_drv_config_en:%s",
-				hw_intf->hw_idx, final_clk_rate,
-				cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
-				cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
-				CAM_BOOL_TO_YESNO(clk_bw_args->is_drv_config_en));
-			goto end;
+		if (!skip_sw_client_clk_vote) {
+			rc = cam_vfe_top_set_hw_clk_rate(top_common, final_clk_rate, false,
+				request_id, false);
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"VFE:%d Failed in voting final clk:%lu clk_state:%s bw_state:%s is_drv_config_en:%s",
+					hw_intf->hw_idx, final_clk_rate,
+					cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+					cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
+					CAM_BOOL_TO_YESNO(clk_bw_args->is_drv_config_en));
+				goto end;
+			}
 		}
 	} else if (top_common->clk_state == CAM_CLK_BW_STATE_INCREASE) {
 		/* Set BW first, followed by Clock */
@@ -748,29 +1054,33 @@ int cam_vfe_top_apply_clk_bw_update(struct cam_vfe_top_priv_common *top_common,
 			goto end;
 		}
 
-		rc = cam_vfe_top_set_hw_clk_rate(top_common, final_clk_rate, false, 0,
-			clk_bw_args->is_drv_config_en);
-		if (rc) {
-			CAM_ERR(CAM_ISP,
-				"VFE:%d Failed in voting final clk:%lu clk_state:%s bw_state:%s is_drv_config_en:%s",
-				hw_intf->hw_idx, final_clk_rate,
-				cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
-				cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
-				CAM_BOOL_TO_YESNO(clk_bw_args->is_drv_config_en));
-			goto end;
+		if (!skip_sw_client_clk_vote) {
+			rc = cam_vfe_top_set_hw_clk_rate(top_common, final_clk_rate, false, 0,
+				false);
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"VFE:%d Failed in voting final clk:%lu clk_state:%s bw_state:%s is_drv_config_en:%s",
+					hw_intf->hw_idx, final_clk_rate,
+					cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+					cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
+					CAM_BOOL_TO_YESNO(clk_bw_args->is_drv_config_en));
+				goto end;
+			}
 		}
 	} else if (top_common->clk_state == CAM_CLK_BW_STATE_DECREASE) {
 		/* Set Clock first, followed by BW */
-		rc = cam_vfe_top_set_hw_clk_rate(top_common, final_clk_rate, false, request_id,
-			clk_bw_args->is_drv_config_en);
-		if (rc) {
-			CAM_ERR(CAM_ISP,
-				"VFE:%d Failed in voting final clk:%lu clk_state:%s bw_state:%s is_drv_config_en:%s",
-				hw_intf->hw_idx, final_clk_rate,
-				cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
-				cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
-				CAM_BOOL_TO_YESNO(clk_bw_args->is_drv_config_en));
-			goto end;
+		if (!skip_sw_client_clk_vote) {
+			rc = cam_vfe_top_set_hw_clk_rate(top_common, final_clk_rate, false,
+				request_id, false);
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"VFE:%d Failed in voting final clk:%lu clk_state:%s bw_state:%s is_drv_config_en:%s",
+					hw_intf->hw_idx, final_clk_rate,
+					cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+					cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
+					CAM_BOOL_TO_YESNO(clk_bw_args->is_drv_config_en));
+				goto end;
+			}
 		}
 
 		rc = cam_vfe_top_set_axi_bw_vote(top_common, to_be_applied_axi_vote,
@@ -807,6 +1117,13 @@ int cam_vfe_top_apply_clock_start_stop(struct cam_vfe_top_priv_common *top_commo
 {
 	int rc = 0;
 	unsigned long final_clk_rate = 0;
+
+	CAM_DBG(CAM_PERF|CAM_ISP,
+		"VFE:%d APPLY START/STOP CLK clk_state:%s bw_state:%s in_clk_transit:%s",
+		top_common->hw_idx,
+		cam_vfe_top_clk_bw_state_to_string(top_common->clk_state),
+		cam_vfe_top_clk_bw_state_to_string(top_common->bw_state),
+		CAM_BOOL_TO_YESNO(top_common->in_clk_transition));
 
 	rc = cam_vfe_top_calc_hw_clk_rate(top_common, true, &final_clk_rate, 0);
 	if (rc) {

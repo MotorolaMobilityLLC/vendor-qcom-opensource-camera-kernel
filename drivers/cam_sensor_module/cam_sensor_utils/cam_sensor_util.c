@@ -2156,10 +2156,126 @@ static int cam_config_mclk_reg(struct cam_sensor_power_ctrl_t *ctrl,
 	return rc;
 }
 
+static bool cam_sensor_utils_hw_standby_need_skip(
+	struct cam_sensor_power_setting *power_settings,
+	struct cam_hw_soc_info *soc_info,
+	struct msm_camera_gpio_num_info *gpio_num_info,
+	bool enter_hw_standby,
+	bool whether_in_hw_standby,
+	bool power_up)
+{
+	int     i = 0;
+	int32_t resource_idx = -1;
+	bool rc = false, is_standby_resource = false;
+	struct cam_soc_gpio_data *gpio_data = NULL;
+
+	if (!power_settings || !soc_info) {
+		CAM_ERR(CAM_SENSOR_UTIL, "Invalid pointer for power setting: %d or soc info: %d",
+			!power_settings, !soc_info);
+		return false;
+	}
+
+	if (enter_hw_standby == whether_in_hw_standby)
+		return false;
+
+	switch (power_settings->seq_type) {
+	case SENSOR_MCLK:
+		/* MCLK is not a HW standby resource.
+		 * Therefore, MCLK need skip when only HW standby resources
+		 * need to be powered up or powered down.
+		 *
+		 * This applies to the following scenarios:
+		 *   1. entering hw standby AND powering down
+		 *   2. exiting hw standby AND powering up
+		 */
+		if (enter_hw_standby)
+			rc = !power_up;
+		else
+			rc = power_up;
+
+		break;
+	case SENSOR_RESET:
+	case SENSOR_STANDBY:
+	case SENSOR_CUSTOM_GPIO1:
+	case SENSOR_CUSTOM_GPIO2:
+		gpio_data = soc_info->gpio_data;
+		if (!gpio_num_info || !gpio_data || !gpio_data->cam_gpio_common_tbl) {
+			CAM_ERR(CAM_SENSOR_UTIL, "Invalid gpio_num_info or gpio data");
+			return false;
+		}
+
+		for (i = 0; i < gpio_data->cam_gpio_common_tbl_size; i++) {
+			if (gpio_data->cam_gpio_common_tbl[i].gpio ==
+				gpio_num_info->gpio_num[power_settings->seq_type]) {
+				resource_idx = soc_info->num_rgltr + i;
+				break;
+			}
+		}
+
+		if (resource_idx < 0)
+			CAM_WARN(CAM_SENSOR_UTIL, "GPIOs not found in table for seq_type:%d",
+				power_settings->seq_type);
+
+		break;
+	case SENSOR_VANA:
+	case SENSOR_VANA1:
+	case SENSOR_VDIG:
+	case SENSOR_VIO:
+	case SENSOR_VAF:
+	case SENSOR_VAF_PWDM:
+	case SENSOR_CUSTOM_REG1:
+	case SENSOR_CUSTOM_REG2:
+	case SENSOR_CUSTOM_REG3:
+		if (power_settings->seq_val < soc_info->num_rgltr)
+			resource_idx = power_settings->seq_val;
+		else
+			CAM_WARN(CAM_SENSOR_UTIL, "out of vreg num[%d][%d]",
+				power_settings->seq_val, soc_info->num_rgltr);
+
+		break;
+	default:
+		CAM_WARN(CAM_SENSOR_UTIL, "Invalid seq type[%d]", power_settings->seq_type);
+		break;
+	}
+
+	if (resource_idx >= 0 && resource_idx < (CAM_SOC_MAX_REGULATOR + CAM_SOC_MAX_GPIO)) {
+		is_standby_resource = soc_info->rgltr_gpio_hw_standby[resource_idx];
+
+		/*
+		 * Determine if should skip based on the operation and resource type.
+		 * Skip Scenarios:
+		 *   1. entering hw standby
+		 *      1) standby resource AND powering up
+		 *      2) NOT standby resource AND powering down
+		 *   2. exiting hw standby
+		 *      1) standby resource AND powering down
+		 *      2) NOT standby resource AND powering up
+		 */
+		if (enter_hw_standby)
+			rc = (is_standby_resource && power_up) ||
+				(!is_standby_resource && !power_up);
+		else
+			rc = (is_standby_resource && !power_up) ||
+				(!is_standby_resource && power_up);
+	}
+
+	if (rc)
+		CAM_INFO(CAM_SENSOR_UTIL,
+			"Skip operation, seq_type:%d,enter_hw_standby:%s, standby_resource:%s, rc:%d, act:%s",
+			power_settings->seq_type,
+			enter_hw_standby ? "Yes" : "No",
+			is_standby_resource ? "Yes" : "No",
+			rc,
+			power_up ? "POWER_UP" : "POWER_DOWN");
+
+	return rc;
+}
+
 int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 	struct cam_hw_soc_info *soc_info, struct completion *i3c_probe_status)
 {
 	int rc = 0, index = 0, ret = 0, num_vreg, j = 0, i = 0;
+	bool skip_power_on = false;
 	int32_t vreg_idx = -1;
 	struct cam_sensor_power_setting *power_setting = NULL;
 	struct msm_camera_gpio_num_info *gpio_num_info = NULL;
@@ -2210,7 +2326,11 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 			CAM_ERR(CAM_SENSOR_UTIL, "cannot set pin to active state");
 	}
 
-	CAM_DBG(CAM_SENSOR_UTIL, "power setting size: %d", ctrl->power_setting_size);
+	CAM_DBG(CAM_SENSOR_UTIL,
+		"power setting size: %d, enter hw standby: %d, whether in hw standby: %d",
+		ctrl->power_setting_size,
+		ctrl->enter_hw_standby,
+		ctrl->whether_in_hw_standby_state);
 
 	for (index = 0; index < ctrl->power_setting_size; index++) {
 		CAM_DBG(CAM_SENSOR_UTIL, "index: %d", index);
@@ -2222,7 +2342,14 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 			return -EINVAL;
 		}
 
-		CAM_DBG(CAM_SENSOR_UTIL, "seq_type %d", power_setting->seq_type);
+		skip_power_on = cam_sensor_utils_hw_standby_need_skip(power_setting,
+			soc_info, gpio_num_info, ctrl->enter_hw_standby,
+			ctrl->whether_in_hw_standby_state, true);
+		CAM_DBG(CAM_SENSOR_UTIL, "seq_type %d, skip_power_on %d",
+			power_setting->seq_type, skip_power_on);
+
+		if (skip_power_on)
+			continue;
 
 		switch (power_setting->seq_type) {
 		case SENSOR_MCLK:
@@ -2435,10 +2562,17 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 power_up_failed:
 	CAM_ERR(CAM_SENSOR_UTIL, "failed. rc:%d", rc);
 	for (index--; index >= 0; index--) {
-		CAM_DBG(CAM_SENSOR_UTIL, "index %d",  index);
 		power_setting = &ctrl->power_setting[index];
-		CAM_DBG(CAM_SENSOR_UTIL, "type %d",
-			power_setting->seq_type);
+
+		skip_power_on = cam_sensor_utils_hw_standby_need_skip(power_setting,
+			soc_info, gpio_num_info, ctrl->enter_hw_standby,
+			ctrl->whether_in_hw_standby_state, true);
+		CAM_DBG(CAM_SENSOR_UTIL, "index %d, type %d, skip_power_on %d",
+			index, power_setting->seq_type, skip_power_on);
+
+		if (skip_power_on)
+			continue;
+
 		switch (power_setting->seq_type) {
 		case SENSOR_MCLK:
 			if (debug_bypass_drivers & CAM_BYPASS_CLKS) {
@@ -2586,6 +2720,7 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 		struct cam_hw_soc_info *soc_info)
 {
 	int index = 0, ret = 0, num_vreg = 0, i;
+	bool skip_power_down = false;
 	struct cam_sensor_power_setting *pd = NULL;
 	struct cam_sensor_power_setting *ps = NULL;
 	struct msm_camera_gpio_num_info *gpio_num_info = NULL;
@@ -2625,7 +2760,15 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 			return -EINVAL;
 		}
 
-		CAM_DBG(CAM_SENSOR_UTIL, "seq_type %d",  pd->seq_type);
+		skip_power_down = cam_sensor_utils_hw_standby_need_skip(pd,
+			soc_info, gpio_num_info, ctrl->enter_hw_standby,
+			ctrl->whether_in_hw_standby_state, false);
+		CAM_DBG(CAM_SENSOR_UTIL, "seq_type %d, skip_power_down %d",
+			pd->seq_type, skip_power_down);
+
+		if (skip_power_down)
+			continue;
+
 		switch (pd->seq_type) {
 		case SENSOR_MCLK:
 			if (debug_bypass_drivers & CAM_BYPASS_CLKS) {

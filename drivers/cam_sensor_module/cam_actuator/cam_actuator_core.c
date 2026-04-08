@@ -99,6 +99,8 @@ static int32_t cam_actuator_power_up(struct cam_actuator_ctrl_t *a_ctrl)
 	}
 
 	power_info->dev = soc_info->dev;
+	power_info->enter_hw_standby = false;
+	power_info->whether_in_hw_standby_state = false;
 
 	if (a_ctrl->io_master_info.master_type == I3C_MASTER)
 		i3c_probe_completion = cam_actuator_get_i3c_completion(a_ctrl->soc_info.index);

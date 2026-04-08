@@ -112,23 +112,23 @@ struct cam_tfe_hw_tfe_out_acquire_args {
  *
  * @rsrc_node:               Pointer to Resource Node object, filled if acquire
  *                           is successful
+ * @in_port:                 Input port details to acquire
+ * @cdm_ops:                 CDM operations
  * @res_id:                  Resource ID of resource to acquire if specific,
  *                           else CAM_ISP_HW_TFE_IN_MAX
- * @cdm_ops:                 CDM operations
  * @sync_mode:               In case of Dual TFE, this is Master or Slave.
  *                           (Default is Master in case of Single TFE)
- * @in_port:                 Input port details to acquire
- * @camif_pd_enable          Camif pd enable or disable
  * @dual_tfe_sync_sel_idx    Dual tfe master hardware index
+ * @camif_pd_enable          Camif pd enable or disable
  */
 struct cam_tfe_hw_tfe_in_acquire_args {
 	struct cam_isp_resource_node            *rsrc_node;
 	struct cam_isp_tfe_in_port_generic_info *in_port;
-	uint32_t                                 res_id;
 	void                                    *cdm_ops;
+	uint32_t                                 res_id;
 	enum cam_isp_hw_sync_mode                sync_mode;
-	bool                                     camif_pd_enable;
 	uint32_t                                 dual_tfe_sync_sel_idx;
+	bool                                     camif_pd_enable;
 };
 
 /*
@@ -210,26 +210,26 @@ struct cam_tfe_bw_control_args {
  *                           related to TFE_TOP resources
  *
  * @list:                    list_head node for the payload
- * @core_index:              Index of TFE HW that generated this IRQ event
  * @core_info:               Private data of handler in bottom half context
+ * @ts:                      Timestamp
+ * @core_index:              Index of TFE HW that generated this IRQ event
  * @evt_id:                  IRQ event
  * @irq_reg_val:             IRQ and Error register values, read when IRQ was
  *                           handled
  * @bus_irq_val              Bus irq register status
- * @debug_status_0:          Value of debug status_0 register at time of IRQ
  * @ccif_violation_status    ccif violation status
  * @overflow_status          bus overflow status
  * @image_size_violation_status  image size violations status
-
+ * @debug_status_0:          Value of debug status_0 register at time of IRQ
  * @error_type:              Identify different errors
- * @enable_reg_dump:         enable register dump on error
- * @ts:                      Timestamp
  * @last_consumed_addr:      Last consumed addr for resource
+ * @enable_reg_dump:         enable register dump on error
  */
 struct cam_tfe_irq_evt_payload {
 	struct list_head           list;
-	uint32_t                   core_index;
 	void                      *core_info;
+	struct cam_isp_timestamp   ts;
+	uint32_t                   core_index;
 	uint32_t                   evt_id;
 	uint32_t                   irq_reg_val[CAM_TFE_IRQ_REGISTERS_MAX];
 	uint32_t                   bus_irq_val[CAM_TFE_BUS_IRQ_REGISTERS_MAX];
@@ -237,11 +237,9 @@ struct cam_tfe_irq_evt_payload {
 	uint32_t                   overflow_status;
 	uint32_t                   image_size_violation_status;
 	uint32_t                   debug_status_0;
-
 	uint32_t                   error_type;
-	bool                       enable_reg_dump;
-	struct cam_isp_timestamp   ts;
 	uint32_t                   last_consumed_addr;
+	bool                       enable_reg_dump;
 };
 
 /*
