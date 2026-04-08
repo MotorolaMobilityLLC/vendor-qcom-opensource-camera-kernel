@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ */
+
+#ifndef _CAM_IFE_CSID_1290_H_
+#define _CAM_IFE_CSID_1290_H_
+
+#include <linux/module.h>
+#include "cam_ife_csid_dev.h"
+#include "camera_main.h"
+#include "cam_ife_csid_common.h"
+#include "cam_ife_csid_hw_ver2.h"
+#include "cam_irq_controller.h"
+#include "cam_isp_hw_mgr_intf.h"
+
+static int cam_ife_csid_1290_override_cb(void *hw_info)
+{
+	struct cam_ife_csid_core_info     *core_info = (struct cam_ife_csid_core_info *)hw_info;
+	struct cam_ife_csid_ver2_reg_info *csid_reg;
+	struct cam_ife_csid_ver2_reg_info *base_reg;
+
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)core_info->csid_reg;
+	core_info->csid_reg = csid_reg->base;
+
+	/*
+	 * Call base (1190) override_cb via function pointer to apply 1190
+	 * properties first. base is void* so cast to ver2_reg_info to access
+	 * override_cb. This walks the chain: sets core_info->csid_reg to
+	 * common_reg_v1 and applies 1190-specific overrides.
+	 */
+	base_reg = (struct cam_ife_csid_ver2_reg_info *)csid_reg->base;
+	if (base_reg && base_reg->override_cb)
+		base_reg->override_cb(hw_info);
+
+	/* Override values over the base values */
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)core_info->csid_reg;
+
+	/* TODO: Add CSID 1290 specific register overrides here */
+
+	return 0;
+}
+
+static struct cam_ife_csid_ver2_reg_info cam_ife_csid_1290_reg_info = {
+	.override_cb = cam_ife_csid_1290_override_cb,
+	.base = &cam_ife_csid_1190_reg_info,
+};
+#endif /*_CAM_IFE_CSID_1290_H_ */
