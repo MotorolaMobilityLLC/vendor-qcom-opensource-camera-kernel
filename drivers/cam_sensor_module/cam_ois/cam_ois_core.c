@@ -24,6 +24,11 @@ extern int32_t dw9784_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firm
 extern int32_t sem1218s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
 #endif
 
+#ifdef CONFIG_MOT_DRV_OIS_DEINIT
+extern void dw9784_deinit_gyro(struct camera_io_master * io_master_info);
+extern void sem1218s_deinit_gyro(struct camera_io_master * io_master_info);
+#endif
+
 static inline uint64_t swap_high_byte_and_low_byte(uint8_t *src,
 	uint8_t size_bytes)
 {
@@ -227,6 +232,16 @@ static int cam_ois_power_down(struct cam_ois_ctrl_t *o_ctrl)
 		CAM_ERR(CAM_OIS, "failed: o_ctrl %pK", o_ctrl);
 		return -EINVAL;
 	}
+
+#ifdef CONFIG_MOT_DRV_OIS_DEINIT
+	if (strstr(o_ctrl->ois_name, "dw9784")) {
+		dw9784_deinit_gyro(&(o_ctrl->io_master_info));
+	} else if (strstr(o_ctrl->ois_name, "sem1218")) {
+		sem1218s_deinit_gyro(&(o_ctrl->io_master_info));
+	} else {
+		CAM_INFO(CAM_OIS, "ois deinit gyro name not match, ois_name = %s", o_ctrl->ois_name);
+	}
+#endif
 
 	soc_private =
 		(struct cam_ois_soc_private *)o_ctrl->soc_info.soc_private;
