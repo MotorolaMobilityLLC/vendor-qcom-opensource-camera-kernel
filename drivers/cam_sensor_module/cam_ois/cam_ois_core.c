@@ -22,6 +22,7 @@
 extern int32_t sem1217s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
 extern int32_t dw9784_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
 extern int32_t sem1218s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
+extern int32_t dw9785_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
 #endif
 
 #ifdef CONFIG_MOT_DRV_OIS_DEINIT
@@ -1343,6 +1344,8 @@ static int mot_ois_fw_prog_download(struct cam_ois_ctrl_t *o_ctrl)
 			rc = dw9784_fw_update(o_ctrl, fw);
 		} else if (strstr(o_ctrl->ois_name, "sem1218")) {
 			rc = sem1218s_fw_update(o_ctrl, fw);
+		} else if (strstr(o_ctrl->ois_name, "dw9785")) {
+			rc = dw9785_fw_update(o_ctrl, fw);
 		} else {
 			CAM_ERR(CAM_OIS, "FW upgrade checked failed because the IC is not supported");
 			rc = -EINVAL;
