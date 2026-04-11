@@ -14,6 +14,7 @@
 #include "cam_mem_mgr_api.h"
 
 #ifdef CONFIG_MOT_DRV_OIS_AF_DRIFT
+#define SEM_OIS_AF_DRIFT_REG 0x0204
 #define DW_OIS_AF_DRIFT_REG 0x7070
 static struct cam_ois_ctrl_t * g_o_ctrl = NULL;
 #endif
@@ -33,7 +34,18 @@ int cam_ois_write_af_drift(uint32_t dac)
 {
 	struct cam_ois_ctrl_t *o_ctrl = g_o_ctrl;
 	struct cam_sensor_i2c_reg_setting i2c_reg_setting = {NULL, 1, CAMERA_SENSOR_I2C_TYPE_WORD, CAMERA_SENSOR_I2C_TYPE_WORD, 0};
-	struct cam_sensor_i2c_reg_array i2c_write_settings = {DW_OIS_AF_DRIFT_REG, dac, 0, 0};
+	struct cam_sensor_i2c_reg_array i2c_write_settings = {0};
+
+	if (strstr(o_ctrl->ois_name, "sem1218")) {
+		i2c_write_settings.reg_addr = SEM_OIS_AF_DRIFT_REG;
+		i2c_write_settings.reg_data = dac;
+	} else if (strstr(o_ctrl->ois_name, "dw9784")) {
+		i2c_write_settings.reg_addr = DW_OIS_AF_DRIFT_REG;
+		i2c_write_settings.reg_data = dac;
+	} else {
+		CAM_WARN(CAM_OIS, "AF drift ois name not match");
+		return -EINVAL;
+	}
 
 	int rc = 0;
 
