@@ -407,4 +407,3 @@ int cam_get_inter_vm_comms_function_table(struct cam_inter_vm_comms_ops *ops_tab
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_get_inter_vm_comms_function_table);

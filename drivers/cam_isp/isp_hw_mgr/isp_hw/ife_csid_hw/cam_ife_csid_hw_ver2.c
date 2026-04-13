@@ -10000,7 +10000,6 @@ int cam_ife_csid_hw_ver2_init(struct cam_hw_intf *hw_intf,
 	return 0;
 
 }
-EXPORT_SYMBOL(cam_ife_csid_hw_ver2_init);
 
 int cam_ife_csid_hw_ver2_deinit(struct cam_hw_info *hw_priv)
 {
@@ -10023,4 +10022,3 @@ int cam_ife_csid_hw_ver2_deinit(struct cam_hw_info *hw_priv)
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_ife_csid_hw_ver2_deinit);

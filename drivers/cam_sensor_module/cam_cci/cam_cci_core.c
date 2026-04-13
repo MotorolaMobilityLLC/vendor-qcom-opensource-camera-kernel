@@ -295,7 +295,6 @@ void cam_cci_dump_registers(struct cci_device *cci_dev,
 			reg_offset, read_val);
 	}
 }
-EXPORT_SYMBOL(cam_cci_dump_registers);
 
 static int cam_cci_wait(struct cci_device *cci_dev,
 	enum cci_i2c_master_t master,

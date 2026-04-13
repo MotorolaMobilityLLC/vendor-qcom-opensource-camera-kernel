@@ -5047,7 +5047,6 @@ err:
 	cam_ife_csid_ver1_free_res(ife_csid_hw);
 	return rc;
 }
-EXPORT_SYMBOL(cam_ife_csid_hw_ver1_init);
 
 int cam_ife_csid_hw_ver1_deinit(struct cam_hw_info *hw_priv)
 {
@@ -5069,4 +5068,3 @@ int cam_ife_csid_hw_ver1_deinit(struct cam_hw_info *hw_priv)
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_ife_csid_hw_ver1_deinit);
