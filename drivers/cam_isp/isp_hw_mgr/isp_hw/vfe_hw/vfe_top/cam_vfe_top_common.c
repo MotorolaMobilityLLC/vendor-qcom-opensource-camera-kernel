@@ -414,6 +414,10 @@ static int cam_vfe_top_calc_axi_bw_vote(
 				struct cam_cpas_axi_per_path_bw_vote));
 			num_paths += top_common->req_axi_vote[i].num_paths;
 		}
+
+		/* Reset req axi vote to avoid unexpected vote from other reqs */
+		memset(&top_common->req_axi_vote[i], 0, sizeof(struct cam_axi_vote));
+		top_common->axi_vote_control[i] = CAM_ISP_BW_CONTROL_EXCLUDE;
 	}
 
 	top_common->agg_incoming_vote.num_paths = num_paths;
