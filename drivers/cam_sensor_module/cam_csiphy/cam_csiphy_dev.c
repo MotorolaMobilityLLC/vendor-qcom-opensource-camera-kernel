@@ -200,7 +200,7 @@ static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
 	enum cam_subdev_message_type_t message_type, void *data)
 {
 	struct csiphy_device *csiphy_dev = v4l2_get_subdevdata(sd);
-	uint32_t phy_idx;
+	uint32_t phy_idx = UINT_MAX;
 	int rc = 0;
 
 	if (!data) {
@@ -213,21 +213,24 @@ static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
 		return;
 	}
 
-	phy_idx = *(uint32_t *)data;
-	if (phy_idx != csiphy_dev->soc_info.index) {
-		CAM_DBG(CAM_CSIPHY, "Current HW IDX: %u, Expected IDX: %u",
-			csiphy_dev->soc_info.index, phy_idx);
-		return;
-	}
-
 	switch (message_type) {
 	case CAM_SUBDEV_MESSAGE_REG_DUMP: {
+		phy_idx = *(uint32_t *)data;
+
+		if (phy_idx != csiphy_dev->soc_info.index)
+			goto not_for_this_phy;
+
 		cam_csiphy_trigger_reg_dump(csiphy_dev);
 		cam_csiphy_clk_dump(csiphy_dev);
 
 		break;
 	}
 	case CAM_SUBDEV_MESSAGE_APPLY_CSIPHY_AUX: {
+		phy_idx = *(uint32_t *)data;
+
+		if (phy_idx != csiphy_dev->soc_info.index)
+			goto not_for_this_phy;
+
 		cam_csiphy_trigger_reg_dump(csiphy_dev);
 		cam_csiphy_clk_dump(csiphy_dev);
 
@@ -251,6 +254,10 @@ static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
 		int idx;
 		struct cam_csiphy_param *param;
 
+		phy_idx = conn_csid_info->phy_idx;
+		if (phy_idx != csiphy_dev->soc_info.index)
+			goto not_for_this_phy;
+
 		idx = cam_csiphy_get_session_index(csiphy_dev, conn_csid_info->lane_cfg);
 		if (idx >= CSIPHY_MAX_INSTANCES_PER_PHY) {
 			CAM_ERR(CAM_CSIPHY, "Phy session not found %d %d",
@@ -273,6 +280,10 @@ static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
 			(struct cam_subdev_msg_phy_drv_info *) data;
 		int idx;
 		struct cam_csiphy_param *param;
+
+		phy_idx = drv_info->phy_idx;
+		if (phy_idx != csiphy_dev->soc_info.index)
+			goto not_for_this_phy;
 
 		idx = cam_csiphy_get_session_index(csiphy_dev, drv_info->lane_cfg);
 		if (idx >= CSIPHY_MAX_INSTANCES_PER_PHY) {
@@ -298,6 +309,10 @@ static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
 		int idx;
 		struct cam_csiphy_param *param;
 		struct cam_hw_soc_info *soc_info = &csiphy_dev->soc_info;
+
+		phy_idx = halt_resume_info->phy_idx;
+		if (phy_idx != csiphy_dev->soc_info.index)
+			goto not_for_this_phy;
 
 		idx = cam_csiphy_get_session_index(csiphy_dev, halt_resume_info->lane_cfg);
 		if (idx >= CSIPHY_MAX_INSTANCES_PER_PHY) {
@@ -325,18 +340,31 @@ static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
 		} else {
 			CAM_ERR(CAM_CSIPHY,
 				"CSIPHY:%d Failed to handle CSID halt resume csid_state: %d",
-				phy_idx, halt_resume_info->csid_state);
+				csiphy_dev->soc_info.index, halt_resume_info->csid_state);
 		}
 		break;
 	}
 	case CAM_SUBDEV_MESSAGE_CDR_SWEEP: {
-		cam_csiphy_update_qmargin_csid_vals(data, phy_idx);
+		struct cam_subdev_msg_cdr_sweep_info *cdr_sweep =
+			(struct cam_subdev_msg_cdr_sweep_info *) data;
+
+		phy_idx = cdr_sweep->phy_idx;
+		if (phy_idx != csiphy_dev->soc_info.index)
+			goto not_for_this_phy;
+
+		cam_csiphy_update_qmargin_csid_vals(data, cdr_sweep->phy_idx);
 
 		break;
 	}
 	default:
 		break;
 	}
+
+	return;
+
+not_for_this_phy:
+	CAM_DBG(CAM_CSIPHY, "msg: %d not for this PHY: %u, expected: %u",
+		message_type, csiphy_dev->soc_info.index, phy_idx);
 }
 
 static int cam_csiphy_debug_register(struct csiphy_device *csiphy_dev)
