@@ -38,7 +38,8 @@ int cam_ois_write_af_drift(uint32_t dac)
 
 	if (strstr(o_ctrl->ois_name, "sem1218")) {
 		i2c_write_settings.reg_addr = SEM_OIS_AF_DRIFT_REG;
-		i2c_write_settings.reg_data = dac;
+		//sem1218s's register is little-endian, dongwoon's register is big-endian
+		i2c_write_settings.reg_data = ((dac & 0xff00) >> 8) | ((dac & 0x00ff) << 8);
 	} else if (strstr(o_ctrl->ois_name, "dw9784")) {
 		i2c_write_settings.reg_addr = DW_OIS_AF_DRIFT_REG;
 		i2c_write_settings.reg_data = dac;
