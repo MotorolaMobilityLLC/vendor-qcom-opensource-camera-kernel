@@ -290,6 +290,7 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 		(struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
 	struct cam_ife_csid_ver2_path_reg_info *reg_offsets;
 	uint64_t curr_sof_ts_reg_val, curr_sof_boot_ts;
+	uint64_t curr_eof_ts_reg_val, curr_eof_boot_ts;
 	uint64_t prev_sof_ts_reg_val, prev_sof_boot_ts;
 	uint64_t prev_eof_ts_reg_val, prev_eof_boot_ts;
 
@@ -341,6 +342,14 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 			csid_reg->cmn_reg->ts_comb_vcdt_mask);
 		curr_sof_boot_ts = curr_sof_ts_reg_val + g_ref_time.btime - g_ref_time.qtime;
 
+		curr_eof_ts_reg_val = __cam_ife_csid_ver2_get_time_stamp(
+			soc_info->reg_map[0].mem_base,
+			path_reg->base + reg_offsets->timestamp_curr0_eof_addr,
+			path_reg->base + reg_offsets->timestamp_curr1_eof_addr,
+			path_reg->base + path_data->path_cfg.ts_comb_vcdt_en,
+			csid_reg->cmn_reg->ts_comb_vcdt_mask);
+		curr_eof_boot_ts = curr_eof_ts_reg_val + g_ref_time.btime - g_ref_time.qtime;
+
 		if (is_ratelimited_log)
 			CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 5, 1,
 				"CSID[%u] %s boot time current SOF[%lld:%09lld] EPOCH[%lld:%09lld] EOF[%lld:%09lld]",
@@ -349,8 +358,8 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 				curr_sof_boot_ts%NSEC_PER_SEC,
 				path_data->path_cfg.epoch_ts.tv_sec,
 				path_data->path_cfg.epoch_ts.tv_nsec,
-				path_data->path_cfg.eof_ts.tv_sec,
-				path_data->path_cfg.eof_ts.tv_nsec);
+				curr_eof_boot_ts/NSEC_PER_SEC,
+				curr_eof_boot_ts%NSEC_PER_SEC);
 		else
 			CAM_INFO(CAM_ISP,
 				"CSID[%u] %s boot time current SOF[%lld:%09lld] EPOCH[%lld:%09lld] EOF[%lld:%09lld]",
@@ -359,8 +368,8 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 				curr_sof_boot_ts%NSEC_PER_SEC,
 				path_data->path_cfg.epoch_ts.tv_sec,
 				path_data->path_cfg.epoch_ts.tv_nsec,
-				path_data->path_cfg.eof_ts.tv_sec,
-				path_data->path_cfg.eof_ts.tv_nsec);
+				curr_eof_boot_ts/NSEC_PER_SEC,
+				curr_eof_boot_ts%NSEC_PER_SEC);
 
 		prev_sof_ts_reg_val = __cam_ife_csid_ver2_get_time_stamp(
 			soc_info->reg_map[0].mem_base,
