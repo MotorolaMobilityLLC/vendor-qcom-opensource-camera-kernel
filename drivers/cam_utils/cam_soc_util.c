@@ -46,7 +46,7 @@ bool clk_ops_profiling_hw_and_sw_voting;
 static uint skip_mmrm_set_rate;
 module_param(skip_mmrm_set_rate, uint, 0644);
 
-static uint skip_mmrm_start_stop = 1;
+static uint skip_mmrm_start_stop;
 module_param(skip_mmrm_start_stop, uint, 0644);
 
 #if CAM_POWER_DOMAIN_TRACKING_ENABLED
