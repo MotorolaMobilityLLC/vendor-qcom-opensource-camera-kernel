@@ -4786,7 +4786,8 @@ static irqreturn_t cam_ife_csid_irq(int irq_num, void *data)
 		bh_cmd,
 		csid_hw,
 		evt_payload,
-		cam_ife_csid_ver1_bottom_half_handler);
+		cam_ife_csid_ver1_bottom_half_handler,
+		"cam_ife_csid_ver1_bottom_half_handler");
 
 	return IRQ_HANDLED;
 

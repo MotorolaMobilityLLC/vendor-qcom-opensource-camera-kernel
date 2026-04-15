@@ -1100,10 +1100,9 @@ static int cam_cpastop_work(void *priv, void *data)
 	}
 
 	camnoc_type = payload->camnoc_type;
-	cam_common_util_thread_switch_delay_detect(
-		"cam_cpas_worker", "schedule", cam_cpastop_work,
-		payload->worker_scheduled_ts,
-		CAM_WORKER_SCHEDULE_TIME_THRESHOLD);
+	cam_common_util_thread_switch_delay_detect("cam_cpas_worker",
+		"schedule", "cam_cpastop_work",
+		payload->worker_scheduled_ts, CAM_WORKER_SCHEDULE_TIME_THRESHOLD);
 
 	cpas_hw = payload->hw;
 	cpas_core = (struct cam_cpas *) cpas_hw->core_info;
@@ -1296,7 +1295,7 @@ static irqreturn_t cam_cpastop_handle_irq(int irq_num, void *data)
 	payload->hw = cpas_hw;
 	payload->worker_scheduled_ts = ktime_get_boottime();
 	rc = cam_worker_wrapper_enqueue(cpas_core->worker_ctx, &task,
-		payload, NULL, cam_cpastop_work);
+		payload, NULL, cam_cpastop_work, "cam_cpastop_work");
 	if (rc) {
 		CAM_ERR(CAM_CPAS, "Failed at enqueuing a task to worker");
 		CAM_MEM_FREE(payload);

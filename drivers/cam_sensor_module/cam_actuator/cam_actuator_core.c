@@ -518,7 +518,8 @@ static int cam_actuator_schedule_park_lens_task(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(a_ctrl->worker_ctx, &task,
-		(void *)a_ctrl, NULL, &cam_actuator_park_lens_cb);
+		(void *)a_ctrl, NULL, &cam_actuator_park_lens_cb,
+		"cam_actuator_park_lens_cb");
 	if (rc)
 		CAM_ERR(CAM_ACTUATOR, "enqueue work process to worker failed.");
 

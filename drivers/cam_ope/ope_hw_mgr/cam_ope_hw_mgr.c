@@ -314,7 +314,8 @@ static int cam_ope_mgr_reapply_config(struct cam_ope_hw_mgr *hw_mgr,
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(ope_hw_mgr->cmd_worker_ctx, &task,
-		ctx_data, task_data, cam_ope_mgr_process_cmd);
+		ctx_data, task_data, cam_ope_mgr_process_cmd,
+		"cam_ope_mgr_process_cmd");
 	if (rc)
 		CAM_ERR(CAM_OPE, "Failed at enqueuing task to worker");
 
@@ -846,7 +847,8 @@ static int32_t cam_ope_process_request_timer(void *priv, void *data)
 
 		task.task_priority = WORKER_TASK_PRIORITY_0;
 		rc = cam_worker_wrapper_enqueue(ope_hw_mgr->msg_worker_ctx, &task,
-			ope_hw_mgr, task_data, cam_ope_mgr_process_msg);
+			ope_hw_mgr, task_data, cam_ope_mgr_process_msg,
+			"cam_ope_mgr_process_msg");
 		if (rc)
 			CAM_ERR(CAM_OPE, "Failed at enqueuing task to worker");
 
@@ -969,7 +971,8 @@ static void cam_ope_req_timer_cb(struct timer_list *timer_data)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(ope_hw_mgr->timer_worker_ctx, &task,
-		ope_hw_mgr, task_data, cam_ope_process_request_timer);
+		ope_hw_mgr, task_data, cam_ope_process_request_timer,
+		"cam_ope_process_request_timer");
 	if (rc)
 		CAM_ERR(CAM_OPE, "Failed at enqueuing task to worker");
 	spin_unlock_irqrestore(&ope_hw_mgr->hw_mgr_lock, flags);
@@ -1117,7 +1120,8 @@ static void cam_ope_device_timer_cb(struct timer_list *timer_data)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(ope_hw_mgr->timer_worker_ctx, &task,
-		ope_hw_mgr, task_data, cam_ope_deinit_idle_clk);
+		ope_hw_mgr, task_data, cam_ope_deinit_idle_clk,
+		"cam_ope_deinit_idle_clk");
 	if (rc)
 		CAM_ERR(CAM_OPE, "Failed at enqueuing task to worker");
 	spin_unlock_irqrestore(&ope_hw_mgr->hw_mgr_lock, flags);
@@ -1890,7 +1894,8 @@ int32_t cam_ope_hw_mgr_cb(uint32_t irq_status, void *data)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(ope_hw_mgr->msg_worker_ctx, &task,
-		ope_hw_mgr, task_data, cam_ope_mgr_process_msg);
+		ope_hw_mgr, task_data, cam_ope_mgr_process_msg,
+		"cam_ope_mgr_process_msg");
 	if (rc)
 		CAM_ERR(CAM_OPE, "Failed at enqueuing task to worker");
 	spin_unlock_irqrestore(&hw_mgr->hw_mgr_lock, flags);
@@ -3646,7 +3651,8 @@ static int cam_ope_mgr_enqueue_config(struct cam_ope_hw_mgr *hw_mgr,
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(ope_hw_mgr->cmd_worker_ctx, &task,
-		ctx_data, task_data, cam_ope_mgr_process_cmd);
+		ctx_data, task_data, cam_ope_mgr_process_cmd,
+		"cam_ope_mgr_process_cmd");
 	if (rc)
 		CAM_ERR(CAM_OPE, "Failed at enqueuing task to worker");
 

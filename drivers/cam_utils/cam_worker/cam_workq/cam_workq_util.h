@@ -63,6 +63,7 @@ struct cam_workq_task {
 	int32_t                    ret;
 	void                      *payload;
 	int32_t                  (*process_cb)(void *priv, void *data);
+	const char                *process_cb_name;
 	void                      *parent;
 	struct list_head           entry;
 	uint8_t                    cancel;

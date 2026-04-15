@@ -179,7 +179,8 @@ int cam_worker_wrapper_enqueue(
 	void                       *taskdata,
 	void                       *handler_priv,
 	void                       *evt_payload_priv,
-	CAM_IRQ_HANDLER_BOTTOM_HALF bottom_half_handler);
+	CAM_IRQ_HANDLER_BOTTOM_HALF bottom_half_handler,
+	const char                 *bottom_half_handler_name);
 
 /**
  * cam_worker_wrapper_get_task_payload()

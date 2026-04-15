@@ -2893,7 +2893,8 @@ static void __cam_req_mgr_sof_freeze(struct timer_list *timer_data)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
-		link, task_data, &__cam_req_mgr_process_sof_freeze);
+		link, task_data, __cam_req_mgr_process_sof_freeze,
+		"crm_sof_freeze");
 	if (rc)
 		CAM_ERR(CAM_CRM, "Enqueue worker failed.");
 }
@@ -4656,7 +4657,8 @@ static int cam_req_mgr_cb_add_req(struct cam_req_mgr_add_request *add_req)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
-		link, task_data, &cam_req_mgr_process_add_req);
+		link, task_data, cam_req_mgr_process_add_req,
+		"crm_add_req");
 	if (rc) {
 		CAM_ERR(CAM_CRM, "Enqueue worker failed.");
 		goto end;
@@ -4743,7 +4745,8 @@ static int cam_req_mgr_cb_notify_err(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
-		link, task_data, &cam_req_mgr_process_error);
+		link, task_data, cam_req_mgr_process_error,
+		"crm_error");
 	if (rc)
 		CAM_ERR(CAM_CRM, "Enqueue worker failed.");
 
@@ -4903,7 +4906,8 @@ static int cam_req_mgr_cb_notify_stop(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
-		link, task_data, &cam_req_mgr_process_stop);
+		link, task_data, cam_req_mgr_process_stop,
+		"crm_stop");
 	if (rc)
 		CAM_ERR(CAM_CRM, "enqueue worker failed");
 
@@ -5128,7 +5132,8 @@ static int cam_req_mgr_cb_notify_trigger(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
-		link, task_data, &cam_req_mgr_process_trigger);
+		link, task_data, cam_req_mgr_process_trigger,
+		"crm_trigger");
 	if (rc)
 		CAM_ERR(CAM_CRM, "enqueue worker failed.");
 
@@ -5264,7 +5269,8 @@ static int cam_req_mgr_cb_notify_msg(
 
 			task.task_priority = WORKER_TASK_PRIORITY_0;
 			rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
-				link, task_data, &cam_req_mgr_issue_resume);
+				link, task_data, cam_req_mgr_issue_resume,
+				"crm_resume");
 		}
 	}
 		break;
@@ -6440,7 +6446,8 @@ int cam_req_mgr_flush_requests(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
-		link, task_data, &cam_req_mgr_process_flush_req);
+		link, task_data, cam_req_mgr_process_flush_req,
+		"crm_flush_req");
 	if (rc) {
 		CAM_ERR(CAM_CRM, "Failed to queue flush task rc: %d", rc);
 		goto end;

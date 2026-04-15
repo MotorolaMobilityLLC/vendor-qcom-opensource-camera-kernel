@@ -324,6 +324,7 @@ enum cam_isp_hw_cmd_type {
  *                                specific to the resource
  * @top_half_handler:             Top Half handler function
  * @bottom_half_handler:          Bottom Half handler function
+ * @bottom_half_handler_name:     Name of Bottom Half handler
  * @res_name:                     Name of resource
  * @is_rdi_primary_res:           Indicates whether RDI is primiary resource or not.
  *                                Based on this, We need to enable interrupts on RDI path only.
@@ -349,6 +350,7 @@ struct cam_isp_resource_node {
 		uint32_t cmd_type, void *cmd_args, uint32_t arg_size);
 	CAM_IRQ_HANDLER_TOP_HALF       top_half_handler;
 	CAM_IRQ_HANDLER_BOTTOM_HALF    bottom_half_handler;
+	const char                    *bottom_half_handler_name;
 	uint8_t                        res_name[CAM_ISP_RES_NAME_LEN];
 	bool                           is_rdi_primary_res;
 };

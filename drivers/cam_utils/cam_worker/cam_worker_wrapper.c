@@ -261,7 +261,8 @@ int cam_worker_wrapper_enqueue(
 	void                        *taskdata,
 	void                        *handler_priv,
 	void                        *evt_payload_priv,
-	CAM_IRQ_HANDLER_BOTTOM_HALF  bottom_half_handler)
+	CAM_IRQ_HANDLER_BOTTOM_HALF  bottom_half_handler,
+	const char                  *bottom_half_handler_name)
 {
 	struct cam_worker_wrapper_taskdata_args *taskdata_temp_args = taskdata;
 	struct cam_worker_wrapper_ctx           *temp_worker = worker_ctx_priv;
@@ -269,10 +270,20 @@ int cam_worker_wrapper_enqueue(
 	struct cam_kthread_task                 *kthread_task;
 	int rc = 0;
 
+	if (!worker_ctx_priv || !taskdata || !bottom_half_handler ||
+		!bottom_half_handler_name) {
+		CAM_ERR(CAM_WORKER,
+			"Invalid enqueue args worker_ctx=%pK taskdata=%pK cb=%pK cb_name=%pK",
+			worker_ctx_priv, taskdata, (void *)bottom_half_handler,
+			bottom_half_handler_name);
+		return -EINVAL;
+	}
+
 	switch (temp_worker->worker_type) {
 	case WORKER_TYPE_WORKQ:
 		workq_task = (struct cam_workq_task *)taskdata_temp_args->task_data;
 		workq_task->process_cb = bottom_half_handler;
+		workq_task->process_cb_name = bottom_half_handler_name;
 		workq_task->payload = evt_payload_priv;
 		rc = cam_workq_enqueue_task(
 			workq_task,
@@ -286,11 +297,13 @@ int cam_worker_wrapper_enqueue(
 			taskdata_temp_args->task_data,
 			handler_priv,
 			evt_payload_priv,
-			bottom_half_handler);
+			bottom_half_handler,
+			bottom_half_handler_name);
 		break;
 	case WORKER_TYPE_KTHREAD:
 		kthread_task = (struct cam_kthread_task *)taskdata_temp_args->task_data;
 		kthread_task->process_cb = bottom_half_handler;
+		kthread_task->process_cb_name = bottom_half_handler_name;
 		kthread_task->payload = evt_payload_priv;
 		rc = cam_kthread_enqueue_task(
 			kthread_task,

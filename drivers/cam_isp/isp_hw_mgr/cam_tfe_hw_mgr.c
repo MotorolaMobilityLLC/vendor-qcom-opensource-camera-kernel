@@ -5654,7 +5654,7 @@ static int cam_tfe_hw_mgr_do_error_recovery(
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(g_tfe_hw_mgr.worker_ctx, &task,
 		recovery_data->affected_ctx[0]->hw_mgr, recovery_data,
-		&cam_tfe_mgr_process_recovery_cb);
+		&cam_tfe_mgr_process_recovery_cb, "cam_tfe_mgr_process_recovery_cb");
 
 	return rc;
 }

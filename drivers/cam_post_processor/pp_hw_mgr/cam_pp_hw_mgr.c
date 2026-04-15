@@ -169,7 +169,8 @@ static int __cam_pp_hw_mgr_schedule_requests_locked(
 	task_data->type = CAM_PP_REQUEST_WORK_TYPE;
 	task.task_priority = WORKER_TASK_PRIORITY_1;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->request_worker, &task,
-		ctx, task_data, __cam_pp_hw_mgr_resubmit_requests);
+		ctx, task_data, __cam_pp_hw_mgr_resubmit_requests,
+		"__cam_pp_hw_mgr_resubmit_requests");
 	if (rc) {
 		CAM_ERR(CAM_PP, "Failed at enqueuing request task on %s",
 			hw_mgr->device_cfg->name);
@@ -465,7 +466,8 @@ static int __cam_pp_hw_mgr_irq_cb(void *priv, void *data)
 	task_data->type = CAM_PP_IRQ_BH_WORK_TYPE;
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->irq_bh_worker, &task,
-		hw_mgr, task_data, __cam_pp_hw_mgr_irq_bh);
+		hw_mgr, task_data, __cam_pp_hw_mgr_irq_bh,
+		"__cam_pp_hw_mgr_irq_bh");
 	if (rc)
 		CAM_ERR(CAM_PP, "Failed to enqueue task for bh handling on %s",
 			hw_mgr->device_cfg->name);
@@ -1095,7 +1097,8 @@ static void __cam_pp_ctx_req_timer_cb(struct timer_list *timer_data)
 	task_data->type = CAM_PP_TIMER_WORK_TYPE;
 	task.task_priority = WORKER_TASK_PRIORITY_1;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->idle_monitor_worker, &task,
-		hw_mgr, task_data, __cam_pp_ctx_req_timer_handler);
+		hw_mgr, task_data, __cam_pp_ctx_req_timer_handler,
+		"__cam_pp_ctx_req_timer_handler");
 	if (rc) {
 		CAM_ERR(CAM_PP, "Failed at enqueuing task to workq, ctx: %s",
 			ctx_data->ctx_id_string);
@@ -1232,7 +1235,8 @@ static void __cam_pp_hw_mgr_device_timer_cb(
 	task_data->type = CAM_PP_TIMER_WORK_TYPE;
 	task.task_priority = WORKER_TASK_PRIORITY_1;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->idle_monitor_worker, &task,
-		hw_mgr, task_data, __cam_pp_hw_mgr_deinit_device_clk);
+		hw_mgr, task_data, __cam_pp_hw_mgr_deinit_device_clk,
+		"__cam_pp_hw_mgr_deinit_device_clk");
 	if (rc)
 		CAM_ERR(CAM_PP, "Failed at enqueuing dev timer task on %s",
 			hw_mgr->device_cfg->name);
@@ -2518,7 +2522,8 @@ static int __cam_pp_hw_mgr_config_hw(void *hw_priv,
 	task_data->type = CAM_PP_REQUEST_WORK_TYPE;
 	task.task_priority = WORKER_TASK_PRIORITY_1;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->request_worker, &task,
-		ctx_data, task_data, __cam_pp_submit_cdm_bl);
+		ctx_data, task_data, __cam_pp_submit_cdm_bl,
+		"__cam_pp_submit_cdm_bl");
 	if (rc) {
 		CAM_ERR(CAM_PP, "Failed at enqueuing request task on %s",
 			hw_mgr->device_cfg->name);

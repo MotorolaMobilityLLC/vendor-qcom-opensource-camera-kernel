@@ -184,6 +184,7 @@ int cam_irq_controller_subscribe_irq(void *irq_controller,
 	CAM_IRQ_HANDLER_TOP_HALF           top_half_handler,
 	CAM_IRQ_HANDLER_BOTTOM_HALF        bottom_half_handler,
 	void                              *bottom_half,
+	const char                        *bottom_half_handler_name,
 	enum cam_irq_event_group           evt_grp);
 
 /*

@@ -2103,9 +2103,8 @@ static int cam_cci_write_async_helper(void *priv, void *data)
 	enum cci_i2c_master_t master;
 	struct cam_cci_master_info *cci_master_info;
 
-	cam_common_util_thread_switch_delay_detect(
-		"cam_cci_worker", "schedule", cam_cci_write_async_helper,
-		write_async->worker_scheduled_ts,
+	cam_common_util_thread_switch_delay_detect("cam_cci_worker", "schedule",
+		"cam_cci_write_async_helper", write_async->worker_scheduled_ts,
 		CAM_WORKER_SCHEDULE_TIME_THRESHOLD);
 	cci_dev = write_async->cci_dev;
 	master = write_async->c_ctrl.cci_info->cci_i2c_master;
@@ -2192,7 +2191,8 @@ static int32_t cam_cci_i2c_write_async(struct v4l2_subdev *sd,
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(cci_dev->write_worker_ctx[write_async->queue],
-		&task, write_async, NULL, cam_cci_write_async_helper);
+		&task, write_async, NULL, cam_cci_write_async_helper,
+		"cam_cci_write_async_helper");
 	if (rc) {
 		CAM_ERR(CAM_CCI, "Failed to enqueue task for cci dev, async idx: %d",
 			write_async->queue);

@@ -1344,10 +1344,9 @@ static int cam_hw_cdm_work(void *priv, void *data)
 		goto end;
 	}
 
-	cam_common_util_thread_switch_delay_detect(
-		"cam_cdm_worker", "schedule", cam_hw_cdm_work,
-		payload->worker_scheduled_ts,
-		CAM_WORKER_SCHEDULE_TIME_THRESHOLD);
+	cam_common_util_thread_switch_delay_detect("cam_cdm_worker", "schedule",
+		"cam_hw_cdm_work",
+		payload->worker_scheduled_ts, CAM_WORKER_SCHEDULE_TIME_THRESHOLD);
 
 	CAM_DBG(CAM_CDM, "IRQ status=0x%x", payload->irq_status);
 	if (payload->irq_status &
@@ -1677,7 +1676,8 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 		} else {
 			task.task_priority = WORKER_TASK_PRIORITY_0;
 			rc = cam_worker_wrapper_enqueue(cdm_core->bl_fifo[i].worker_ctx, &task,
-				payload[i], NULL, cam_hw_cdm_work);
+				payload[i], NULL, cam_hw_cdm_work,
+				"cam_hw_cdm_work");
 			if (rc)
 				CAM_ERR(CAM_CDM,
 					"Failed to enqueue task for cdm object");

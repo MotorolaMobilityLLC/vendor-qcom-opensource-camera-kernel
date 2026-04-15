@@ -45,6 +45,7 @@ struct cam_irq_evt_handler {
 	void                              *handler_priv;
 	CAM_IRQ_HANDLER_TOP_HALF           top_half_handler;
 	CAM_IRQ_HANDLER_BOTTOM_HALF        bottom_half_handler;
+	const char                        *bottom_half_handler_name;
 	void                              *bottom_half;
 	struct list_head                   list_node;
 	struct list_head                   th_list_node;
@@ -557,6 +558,7 @@ int cam_irq_controller_subscribe_irq(void *irq_controller,
 	CAM_IRQ_HANDLER_TOP_HALF           top_half_handler,
 	CAM_IRQ_HANDLER_BOTTOM_HALF        bottom_half_handler,
 	void                              *bottom_half,
+	const char                        *bottom_half_handler_name,
 	enum cam_irq_event_group           evt_grp)
 {
 	struct cam_irq_controller  *controller  = irq_controller;
@@ -614,6 +616,7 @@ int cam_irq_controller_subscribe_irq(void *irq_controller,
 	evt_handler->handler_priv             = handler_priv;
 	evt_handler->top_half_handler         = top_half_handler;
 	evt_handler->bottom_half_handler      = bottom_half_handler;
+	evt_handler->bottom_half_handler_name = bottom_half_handler_name;
 	evt_handler->bottom_half              = bottom_half;
 	evt_handler->index                    = controller->hdl_idx++;
 	evt_handler->group                    = evt_grp;
@@ -874,7 +877,8 @@ static void __cam_irq_controller_th_processing(
 				&taskdata_args,
 				evt_handler->handler_priv,
 				th_payload->evt_payload_priv,
-				evt_handler->bottom_half_handler);
+				evt_handler->bottom_half_handler,
+				evt_handler->bottom_half_handler_name);
 		}
 	}
 
@@ -1293,7 +1297,7 @@ int cam_irq_controller_test_irq_line(void *irq_controller, const char *fmt, ...)
 
 	handle = cam_irq_controller_subscribe_irq(controller, CAM_IRQ_PRIORITY_0,
 		mask, test_priv, cam_irq_controller_test_irq_line_top_half,
-		NULL, NULL, CAM_IRQ_EVT_GROUP_0);
+		NULL, NULL, NULL, CAM_IRQ_EVT_GROUP_0);
 	if (handle < 0) {
 		CAM_ERR(CAM_IRQ_CTRL, "%s: failed to subscribe to test irq line",
 			controller->name);

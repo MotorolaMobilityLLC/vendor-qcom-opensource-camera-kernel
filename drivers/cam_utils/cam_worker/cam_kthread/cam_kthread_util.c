@@ -54,6 +54,7 @@ static void cam_kthread_put_task_unlocked(struct cam_kthread_task *task)
 
 	task->cancel = 0;
 	task->process_cb = NULL;
+	task->process_cb_name = NULL;
 	task->priv = NULL;
 
 	list_add_tail(&task->entry, &kthread->task.empty_head);
@@ -122,7 +123,7 @@ void cam_kthread_process(struct kthread_work *w)
 	int32_t                  i = CAM_KTHREAD_TASK_PRIORITY_0;
 	unsigned long            flags = 0;
 	ktime_t                  exec_start_time;
-	void                    *cb;
+	const char              *cb_name;
 
 	if (!w) {
 		CAM_ERR(CAM_WORKER, "NULL task pointer for kthread work");
@@ -137,8 +138,8 @@ void cam_kthread_process(struct kthread_work *w)
 		while (!list_empty(&worker_kthread->task.process_head[i])) {
 			task = list_first_entry(&worker_kthread->task.process_head[i],
 				struct cam_kthread_task, entry);
-			cb = (void *)task->process_cb;
-			if (!cb) {
+			cb_name = task->process_cb_name ? task->process_cb_name : "unknown";
+			if (!task->process_cb) {
 				CAM_ERR(CAM_WORKER,
 					"FATAL: no task handler registered for task, worker name: %s",
 					worker_kthread->worker_name);
@@ -148,7 +149,7 @@ void cam_kthread_process(struct kthread_work *w)
 
 			cam_common_util_thread_switch_delay_detect(
 				worker_kthread->worker_name, "kthread schedule",
-				cb, worker_kthread->worker_scheduled_ts,
+				cb_name, worker_kthread->worker_scheduled_ts,
 				CAM_KTHREAD_SCHEDULE_TIME_THRESHOLD);
 
 			exec_start_time = ktime_get_boottime();
@@ -162,7 +163,7 @@ void cam_kthread_process(struct kthread_work *w)
 
 			cam_common_util_thread_switch_delay_detect(
 				worker_kthread->worker_name, "kthread execution",
-				cb, exec_start_time, CAM_KTHREAD_EXE_TIME_THRESHOLD);
+				cb_name, exec_start_time, CAM_KTHREAD_EXE_TIME_THRESHOLD);
 			CAM_DBG(CAM_WORKER, "Processed task %pK, free_cnt %d, worker name: %s",
 				task, atomic_read(&worker_kthread->task.free_cnt),
 				worker_kthread->worker_name);

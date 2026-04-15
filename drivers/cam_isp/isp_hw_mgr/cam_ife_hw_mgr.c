@@ -17298,7 +17298,7 @@ static int cam_ife_hw_mgr_do_error_recovery(
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(g_ife_hw_mgr.worker_ctx, &task,
 		recovery_data->affected_ctx[0]->common.cb_priv,
-		recovery_data, &cam_context_handle_hw_recovery);
+		recovery_data, &cam_context_handle_hw_recovery, "cam_context_handle_hw_recovery");
 	return rc;
 }
 

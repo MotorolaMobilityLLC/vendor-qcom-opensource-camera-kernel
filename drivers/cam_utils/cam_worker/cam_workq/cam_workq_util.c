@@ -57,6 +57,7 @@ static void cam_workq_put_task(struct cam_workq_task *task)
 	list_del_init(&task->entry);
 	task->cancel = 0;
 	task->process_cb = NULL;
+	task->process_cb_name = NULL;
 	task->priv = NULL;
 	WORKQ_ACQUIRE_LOCK(workq, flags);
 	list_add_tail(&task->entry,
@@ -132,7 +133,7 @@ void cam_workq_process(struct work_struct *w)
 	int32_t                        i = CAM_WORKQ_TASK_PRIORITY_0;
 	unsigned long                  flags = 0;
 	ktime_t                        sched_start_time;
-	void                          *cb = NULL;
+	const char                    *cb_name = NULL;
 
 	if (!w) {
 		CAM_ERR(CAM_WORKER, "NULL task pointer can not schedule");
@@ -147,11 +148,10 @@ void cam_workq_process(struct work_struct *w)
 		while (!list_empty(&workq->task.process_head[i])) {
 			task = list_first_entry(&workq->task.process_head[i],
 				struct cam_workq_task, entry);
-			cb = (void *)task->process_cb;
+			cb_name = task->process_cb_name ? task->process_cb_name : "unknown";
 			cam_common_util_thread_switch_delay_detect(
-				workq->workq_name, "schedule", cb,
-				task->task_scheduled_ts,
-				CAM_WORKQ_SCHEDULE_TIME_THRESHOLD);
+				workq->workq_name, "schedule", cb_name,
+				task->task_scheduled_ts, CAM_WORKQ_SCHEDULE_TIME_THRESHOLD);
 			sched_start_time = ktime_get_boottime();
 			atomic_sub(1, &workq->task.pending_cnt);
 			list_del_init(&task->entry);
@@ -167,9 +167,8 @@ void cam_workq_process(struct work_struct *w)
 			 */
 			cam_workq_put_task(task);
 			cam_common_util_thread_switch_delay_detect(
-				workq->workq_name, "execution", cb,
-				sched_start_time,
-				CAM_WORKQ_SCHEDULE_TIME_THRESHOLD);
+				workq->workq_name, "execution", cb_name,
+				sched_start_time, CAM_WORKQ_SCHEDULE_TIME_THRESHOLD);
 			CAM_DBG(CAM_WORKER, "processed task %pK free_cnt %d",
 				task, atomic_read(&workq->task.free_cnt));
 			WORKQ_ACQUIRE_LOCK(workq, flags);

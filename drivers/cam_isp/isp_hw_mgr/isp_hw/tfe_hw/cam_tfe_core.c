@@ -932,7 +932,8 @@ irqreturn_t cam_tfe_irq(int irq_num, void *data)
 		bh_cmd,
 		core_info,
 		evt_payload,
-		cam_tfe_irq_bottom_half);
+		cam_tfe_irq_bottom_half,
+		"cam_tfe_irq_bottom_half");
 
 end:
 	return IRQ_HANDLED;

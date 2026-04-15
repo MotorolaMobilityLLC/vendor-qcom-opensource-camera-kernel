@@ -4020,7 +4020,7 @@ static int __cam_isp_ctx_schedule_apply_req(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(ctx_isp->worker_ctx, &task,
-		ctx_isp, NULL, __cam_isp_ctx_apply_pending_req);
+		ctx_isp, NULL, __cam_isp_ctx_apply_pending_req, "__cam_isp_ctx_apply_pending_req");
 	if (rc)
 		CAM_ERR(CAM_ISP, "Failed to schedule task rc:%d", rc);
 
