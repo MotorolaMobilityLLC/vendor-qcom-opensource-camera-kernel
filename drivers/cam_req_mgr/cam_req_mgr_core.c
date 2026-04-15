@@ -3338,15 +3338,24 @@ static int cam_req_mgr_process_flush_req(void *priv, void *data)
 	mutex_lock(&link->req.lock);
 	switch (flush_info->flush_type) {
 	case CAM_REQ_MGR_FLUSH_TYPE_ALL:
-		link->last_flush_id = flush_info->req_id;
 		CAM_INFO(CAM_CRM, "Last request id to flush is %lld on link 0x%x",
 			flush_info->req_id, link->link_hdl);
 		__cam_req_mgr_flush_req_slot(link);
 		__cam_req_mgr_reset_apply_data(link);
-		__cam_req_mgr_flush_dev_with_max_pd(link, flush_info, link->max_delay);
 		link->open_req_cnt = 0;
 		link->resume_sync_curr_mask = 0x0;
 		link->exp_time_for_resume = 0;
+		/*
+		 * Set last_flush_id under link->lock before calling device flush
+		 * callbacks. cam_req_mgr_cb_add_req() reads last_flush_id under
+		 * link->lock; setting it here ensures that any concurrent add_req
+		 * for a flushed request sees the updated value before the device
+		 * flush callbacks run, avoiding spurious log spew.
+		 */
+		mutex_lock(&link->lock);
+		link->last_flush_id = flush_info->req_id;
+		mutex_unlock(&link->lock);
+		__cam_req_mgr_flush_dev_with_max_pd(link, flush_info, link->max_delay);
 		break;
 	case CAM_REQ_MGR_FLUSH_TYPE_CANCEL_REQ:
 		link->last_flush_id = flush_info->req_id;
