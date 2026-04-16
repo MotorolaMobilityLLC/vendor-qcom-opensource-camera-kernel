@@ -292,6 +292,13 @@ def _define_module(target, variant):
                     "drivers/cam_sensor_module/cam_sensor_module_debug.c",
                 ],
             },
+            "CONFIG_MOT_DRV_AF_NOISE_ELIMINATION": {
+                True: [
+                    "drivers/cam_sensor_module/cam_actuator/mot_actuator.c",
+                    "drivers/cam_sensor_module/cam_actuator/mot_actuator_policy.c",
+                    "drivers/cam_sensor_module/cam_actuator/mot_ois.c",
+                ],
+            },
             "CONFIG_MOT_DRV_CCI_DEBUG_INTF": {
                 True: [
                     "drivers/cam_sensor_module/cam_cci/cci_intf.c",

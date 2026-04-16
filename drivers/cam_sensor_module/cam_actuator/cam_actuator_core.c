@@ -25,6 +25,11 @@ extern atomic_t m_ois_init;
 extern int cam_ois_write_af_drift(uint32_t dac);
 #endif
 
+#ifdef CONFIG_MOT_DRV_AF_NOISE_ELIMINATION
+#include "mot_actuator_policy.h"
+#include "mot_actuator.h"
+#endif
+
 int32_t cam_actuator_construct_default_power_setting(
 	struct cam_sensor_power_ctrl_t *power_info)
 {
@@ -291,6 +296,13 @@ static int32_t cam_actuator_apply_settings(struct cam_actuator_ctrl_t *a_ctrl,
 		CAM_ERR(CAM_ACTUATOR, " Invalid settings");
 		return -EINVAL;
 	}
+#ifdef CONFIG_MOT_DRV_AF_NOISE_ELIMINATION
+	/*Usually actuator initial setting will execute power down reset(PD), actuator can't respond
+	  CCI access for a while after PD. Add lock to avoid access actuator while PD operation.*/
+	if (a_ctrl->is_multi_user_supported) {
+		mot_actuator_lock();
+	}
+#endif
 
 	list_for_each_entry(i2c_list,
 		&(i2c_set->list_head), list) {
@@ -333,6 +345,13 @@ static int32_t cam_actuator_apply_settings(struct cam_actuator_ctrl_t *a_ctrl,
 #endif
 		}
 	}
+#ifdef CONFIG_MOT_DRV_AF_NOISE_ELIMINATION
+	/*Usually actuator initial setting will execute power down reset(PD), actuator can't respond
+	CCI access for a while after PD. Add lock to avoid access actuator while PD operation.*/
+	if (a_ctrl->is_multi_user_supported) {
+		mot_actuator_unlock();
+	}
+#endif
 
 	return rc;
 }
@@ -770,6 +789,12 @@ static int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 			}
 			cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
 		}
+#ifdef CONFIG_MOT_DRV_AF_NOISE_ELIMINATION
+		if (a_ctrl->cam_act_state == CAM_ACTUATOR_ACQUIRE &&
+			a_ctrl->is_multi_user_supported == true) {
+			mot_actuator_get(ACTUATOR_CLIENT_CAMERA);
+		}
+#endif
 
 		if (a_ctrl->cam_act_state == CAM_ACTUATOR_ACQUIRE) {
 			rc = cam_actuator_power_up(a_ctrl);
@@ -1188,6 +1213,11 @@ int32_t cam_actuator_driver_cmd(struct cam_actuator_ctrl_t *a_ctrl,
 		}
 
 		if (a_ctrl->cam_act_state == CAM_ACTUATOR_CONFIG) {
+#ifdef CONFIG_MOT_DRV_AF_NOISE_ELIMINATION
+			if (a_ctrl->is_multi_user_supported == true) {
+				mot_actuator_put(ACTUATOR_CLIENT_CAMERA);
+			}
+#endif
 			if (a_ctrl->is_deferred_park_lens) {
 				CAM_DBG(CAM_ACTUATOR, "Actuator park in deferred task");
 			} else {

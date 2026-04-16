@@ -38,6 +38,11 @@ int32_t cam_actuator_parse_dt(struct cam_actuator_ctrl_t *a_ctrl,
 	CAM_INFO(CAM_ACTUATOR, "af-drift-support %d", a_ctrl->af_drift_supported);
 #endif
 
+#ifdef CONFIG_MOT_DRV_AF_NOISE_ELIMINATION
+	a_ctrl->is_multi_user_supported = of_property_read_bool(soc_info->dev->of_node, "multi-user-support");
+	CAM_DBG(CAM_ACTUATOR, "multi-user-support %d", a_ctrl->is_multi_user_supported);
+#endif
+
 	if (!soc_info->gpio_data) {
 		CAM_DBG(CAM_ACTUATOR, "No GPIO found");
 		rc = 0;
