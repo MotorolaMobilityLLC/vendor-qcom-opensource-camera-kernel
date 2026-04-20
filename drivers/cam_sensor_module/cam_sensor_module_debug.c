@@ -19,6 +19,7 @@
 #define LINE_BUFFER_SIZE        150
 #define NUM_OF_READ_PARAMS      5
 #define NUM_OF_WRITE_PARAMS     7
+#define DEBUGFS_NAME_MAX_SIZE   10
 #define USAGE_STRING   "Read format: r/R, reg_addr(hex), addr_type, "\
 					"data_type, device_type, instance_id (ID pair)\n"\
 					"Write format: w/W, reg_addr(hex), reg_value(hex), "\
@@ -38,7 +39,8 @@ struct cam_sensor_i2c_devices {
 	int num_sensor;
 };
 
-static struct dentry *debugfs_root;
+static struct dentry *debugfs_rw_root;
+static struct dentry *debugfs_pkt_dump_root;
 static struct cam_sensor_i2c_devices devices = {0};
 
 static char *display_buf;
@@ -313,28 +315,52 @@ void cam_sensor_module_add_i2c_device(void *ctrl_struct, int device_type)
 	}
 }
 
-int cam_sensor_module_debug_register(void)
+int cam_sensor_module_debug_register(void *ctrl_struct)
 {
 	int rc = 0;
 	struct dentry *dbgfileptr = NULL;
-
-	display_buf = NULL;
+	char debugfs_name[DEBUGFS_NAME_MAX_SIZE];
+	struct cam_sensor_ctrl_t * s_ctrl = ctrl_struct;
 
 	if (!cam_debugfs_available())
 		return 0;
 
-	rc = cam_debugfs_create_subdir("i2c", &dbgfileptr);
-	if (rc) {
-		CAM_ERR(CAM_MEM, "DebugFS could not create directory!");
-		rc = -ENOENT;
-		goto end;
+	if (!debugfs_rw_root) {
+		rc = cam_debugfs_create_subdir("i2c", &dbgfileptr);
+		if (rc) {
+			CAM_ERR(CAM_MEM, "DebugFS could not create directory!");
+			rc = -ENOENT;
+			goto end;
+		}
+		debugfs_rw_root = dbgfileptr;
+
+		debugfs_create_file("i2c-rw", 0644, debugfs_rw_root,
+			NULL, &i2c_operations);
+
+		display_buf = CAM_MEM_ZALLOC(sizeof(char) * RW_BUFFER_SIZE, GFP_KERNEL);
 	}
 
-	debugfs_root =  dbgfileptr;
-	debugfs_create_file("i2c-rw", 0644, debugfs_root,
-		NULL, &i2c_operations);
+	if (!debugfs_pkt_dump_root) {
+		if (cam_debugfs_create_subdir("sensor", &dbgfileptr)) {
+			CAM_ERR(CAM_SENSOR,
+				"Debugfs for pkt dump could not create directory!");
+			return -ENOENT;
+		}
+		debugfs_pkt_dump_root = dbgfileptr;
+	}
 
-	display_buf = CAM_MEM_ZALLOC(sizeof(char) * RW_BUFFER_SIZE, GFP_KERNEL);
+	/* Create the sensor directory for this instance */
+	snprintf(debugfs_name, DEBUGFS_NAME_MAX_SIZE, "SENSOR%d",
+		s_ctrl->soc_info.index);
+	dbgfileptr = debugfs_create_dir(debugfs_name, debugfs_pkt_dump_root);
+	if (IS_ERR(dbgfileptr)) {
+		CAM_ERR(CAM_SENSOR, "Could not create a debugfs Sensor index subdirectory. rc: %ld",
+			dbgfileptr);
+		return -ENOENT;
+	}
+
+	debugfs_create_bool("en_req_dump", 0644,
+		dbgfileptr, &s_ctrl->en_req_dump);
 
 end:
 	return rc;
@@ -342,7 +368,8 @@ end:
 
 void cam_sensor_module_debug_deregister(void)
 {
-	debugfs_root = NULL;
+	debugfs_rw_root = NULL;
+	debugfs_pkt_dump_root = NULL;
 	if (display_buf)
 		CAM_MEM_FREE(display_buf);
 }

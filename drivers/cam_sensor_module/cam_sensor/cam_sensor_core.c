@@ -1330,6 +1330,45 @@ static uint16_t cam_sensor_id_by_mask(struct cam_sensor_ctrl_t *s_ctrl,
 	return sensor_id;
 }
 
+static int cam_sensor_dump_req_settings(
+	struct cam_sensor_ctrl_t *s_ctrl,
+	enum cam_sensor_packet_opcodes opcode,
+	uint64_t req_id,
+	struct i2c_settings_list *i2c_list)
+{
+	int i = 0;
+	struct cam_sensor_i2c_reg_setting *i2c_settings = NULL;
+	struct cam_sensor_i2c_reg_array *reg_setting = NULL;
+
+	if (!s_ctrl || ! i2c_list) {
+		CAM_ERR(CAM_SENSOR, "Invalid args");
+		return -EINVAL;
+	}
+
+	i2c_settings = &(i2c_list->i2c_settings);
+	if (!i2c_settings)
+		return 0;
+
+	reg_setting = i2c_settings->reg_setting;
+	if (!reg_setting)
+		return 0;
+
+	for (i = 0; i < i2c_settings->size; i++)
+		CAM_INFO(CAM_SENSOR,
+			"S[%s-%d] Req[%llu] Opcode[%d] [%d/%d] 0x%x=0x%x",
+			s_ctrl->sensor_name,
+			s_ctrl->soc_info.index,
+			req_id,
+			opcode,
+			i,
+			i2c_settings->size,
+			reg_setting[i].reg_addr,
+			reg_setting[i].reg_data);
+
+	return 0;
+}
+
+
 void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	struct cam_sensor_power_ctrl_t *power_info =
@@ -2583,10 +2622,14 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 			i2c_set[offset].request_id == req_id) {
 			list_for_each_entry(i2c_list,
 				&(i2c_set[offset].list_head), list) {
-				if (!s_ctrl->hw_no_ops)
+				if (!s_ctrl->hw_no_ops) {
+					if (s_ctrl->en_req_dump)
+						cam_sensor_dump_req_settings(s_ctrl, opcode,
+							req_id, i2c_list);
 					rc = cam_sensor_i2c_modes_util(
 						&(s_ctrl->io_master_info),
 						i2c_list);
+				}
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR,
 						"Sensor[%s] failed to apply settings for req:%lld rc:%d",

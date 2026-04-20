@@ -433,6 +433,7 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 	mutex_init(&(s_ctrl->cam_sensor_mutex));
 	INIT_LIST_HEAD(&(s_ctrl->read_buf_list));
 
+	cam_sensor_module_debug_register((void *) s_ctrl);
 	cam_sensor_module_add_i2c_device((void *) s_ctrl, CAM_SENSOR_DEVICE);
 
 	s_ctrl->bridge_intf.device_hdl = -1;
@@ -680,6 +681,8 @@ static int cam_sensor_component_bind(struct device *dev,
 	mutex_init(&(s_ctrl->cam_sensor_mutex));
 	INIT_LIST_HEAD(&(s_ctrl->read_buf_list));
 
+	cam_sensor_module_debug_register((void *) s_ctrl);
+
 	cam_sensor_module_add_i2c_device((void *) s_ctrl, CAM_SENSOR_DEVICE);
 
 	s_ctrl->bridge_intf.device_hdl = -1;
@@ -878,8 +881,6 @@ int cam_sensor_driver_init(void)
 		CAM_ERR(CAM_SENSOR, "i3c_driver registration failed, rc: %d", rc);
 		goto i3c_register_err;
 	}
-
-	cam_sensor_module_debug_register();
 
 	return 0;
 
