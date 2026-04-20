@@ -302,23 +302,26 @@ struct bist_reg_settings_t {
 
 /**
  * struct csiphy_ctrl_t
- * @csiphy_reg                : Register address
- * @csiphy_common_reg         : Common register set
- * @csiphy_irq_reg            : Irq register set
- * @csiphy_reset_enter_regs   : Reset register set
- * @csiphy_reset_exit_regs    : Reset release registers
- * @csiphy_lane_config_reg    : Lane select register
- * @csiphy_bist_reg           : Bist register set
- * @csiphy_2ph_reg            : 2phase register set
- * @csiphy_3ph_reg            : 3phase register set
- * @csiphy_2ph_clk_ln_reg     : 2phase clk ln reg settings
- * @csiphy_ln_offsets         : lane register offsets
- * @getclockvoting            : function pointer which is used to find the clock
- *                               voting for the sensor output data rate
- * @data_rate_settings_table  : Table which maintains the resgister settings specific to data rate
- * @link_overhead             : PHY link overhead multiplier in percent (100 = 1x, 120 = 1.2x)
- *                              The recovered clock frequency varies as a result of jitter in the
- *                              electrical signal hence the neeed for an overhead multiplier
+ * @csiphy_reg                     : Register address
+ * @csiphy_common_reg              : Common register set
+ * @csiphy_irq_reg                 : Irq register set
+ * @csiphy_reset_enter_regs        : Reset register set
+ * @csiphy_reset_exit_regs         : Reset release registers
+ * @csiphy_lane_config_reg         : Lane select register
+ * @csiphy_bist_reg                : Bist register set
+ * @csiphy_2ph_reg                 : 2phase register set
+ * @csiphy_3ph_reg                 : 3phase register set
+ * @csiphy_2ph_clk_ln_reg          : 2phase clk ln reg settings
+ * @csiphy_ln_offsets              : lane register offsets
+ * @getclockvoting                 : function pointer which is used to find the clock
+ *                                    voting for the sensor output data rate
+ * @data_rate_settings_table       : Table which maintains the resgister settings
+ *                                   specific to data rate
+ * @link_overhead                  : PHY link overhead multiplier in percent(100 = 1x, 120 = 1.2x)
+ *                                   The recovered clock frequency varies as a result of jitter in
+ *                                   the electrical signal hence the neeed of overhead multiplier
+ * @csiphy_settings_revision_major : PHY DV Pointer settings revision (major) released by HW team
+ * @csiphy_settings_revision_minor : PHY DV Pointer settings revision (minor) based on testing
  */
 struct csiphy_ctrl_t {
 	struct csiphy_reg_parms_t *csiphy_reg;
@@ -335,6 +338,8 @@ struct csiphy_ctrl_t {
 	enum   cam_vote_level (*getclockvoting)(struct csiphy_device *phy_dev, int32_t index);
 	struct data_rate_settings_t *data_rates_settings_table;
 	uint32_t link_overhead;
+	uint32_t csiphy_settings_revision_major;
+	uint32_t csiphy_settings_revision_minor;
 };
 
 /**

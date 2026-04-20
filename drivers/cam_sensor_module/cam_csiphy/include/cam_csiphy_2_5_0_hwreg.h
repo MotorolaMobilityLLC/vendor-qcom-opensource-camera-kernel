@@ -1083,6 +1083,8 @@ struct csiphy_ctrl_t ctrl_reg_2_5_0 = {
 	.csiphy_bist_reg = &bist_setting_2_5_0,
 	.getclockvoting = get_clk_voting_dynamic,
 	.link_overhead = 110,
+	.csiphy_settings_revision_major = 11,
+	.csiphy_settings_revision_minor = 0,
 };
 
 #endif /* _CAM_CSIPHY_2_5_0_HWREG_H_ */
