@@ -330,6 +330,7 @@ int32_t sem1218s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware 
 	int32_t i = 0;
 #if defined(CONFIG_MOT_DRV_OIS_MODIFY_VDDIO)
 	uint8_t reg_vddio = 0xff;
+	uint8_t boot_vddio_voltage = 0;
 #endif
 
 	if (o_ctrl == NULL) {
@@ -356,12 +357,12 @@ int32_t sem1218s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware 
 
 	vaddr = vmalloc(txn_regsetting_size);
 	if (!vaddr) {
-		CAM_ERR(CAM_OIS, "sem1217s Failed in allocating i2c_array");
+		CAM_ERR(CAM_OIS, "sem1218s Failed in allocating i2c_array");
 		return -ENOMEM;
 	}
 
-	CAM_INFO(CAM_OIS, "sem1217s FW prog size:%d.", total_bytes);
-	CAM_INFO(CAM_OIS, "sem1217s fw len: %d, addr_type: %d, data_type: %d, chunck: %d",
+	CAM_INFO(CAM_OIS, "sem1218s FW prog size:%d.", total_bytes);
+	CAM_INFO(CAM_OIS, "sem1218s fw len: %d, addr_type: %d, data_type: %d, chunck: %d",
 				total_bytes,
 				i2c_register_array.addr_type,
 				i2c_register_array.data_type,
@@ -391,7 +392,8 @@ int32_t sem1218s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware 
 		if (reg_vddio == VDDIO_1_8V) {
 			goto fw_update;
 		} else {
-			goto vddio_1p8;
+			boot_vddio_voltage = BOOT_VDDIO_1_8V;
+			goto vddio_voltage_reset;
 		}
 	} else
 #elif defined(CONFIG_BLANC_DTB)
@@ -405,11 +407,28 @@ int32_t sem1218s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware 
 		if (reg_vddio == VDDIO_1_8V) {
 			goto fw_update;
 		} else {
-			goto vddio_1p8;
+			boot_vddio_voltage = BOOT_VDDIO_1_8V;
+			goto vddio_voltage_reset;
 		}
 	} else
+#elif defined(CONFIG_WUKONG_DTB)
+	if (current_fw_ver > 0x0) {
+		rc = sem1218s_cci_read_byte(&(o_ctrl->io_master_info), REG_VDDIO_CHECK, &reg_vddio);
+		if (rc < 0) {
+			CAM_ERR(CAM_OIS, "read REG_VDDIO_CHECK failed, rc %d", rc);
+			goto release_firmware;
+		}
+		CAM_INFO(CAM_OIS, "OIS 0x1031 reg_vddio 0x%x", reg_vddio);
+		if (reg_vddio == VDDIO_1_2V) {
+			goto fw_update;
+		} else {
+			boot_vddio_voltage = BOOT_VDDIO_1_2V;
+			goto vddio_voltage_reset;
+		}
+	} else
+
 #endif
-vddio_1p8:
+vddio_voltage_reset:
 	{
 		new_fw_ver = *(uint32_t *)(pFwData + (fw->size - 12));
 
@@ -454,7 +473,7 @@ vddio_1p8:
 			CAM_ERR(CAM_OIS, "Write REG_BOOT_LOCK failed, rc %d", rc);
 			goto release_firmware;
 		}
-		rc = sem1218s_cci_write_byte(&(o_ctrl->io_master_info), REG_BOOT_CONFIG, BOOT_VDDIO_1_8V);
+		rc = sem1218s_cci_write_byte(&(o_ctrl->io_master_info), REG_BOOT_CONFIG, boot_vddio_voltage);
 		if (rc < 0) {
 			CAM_ERR(CAM_OIS, "Write REG_BOOT_CONFIG failed, rc %d", rc);
 			goto release_firmware;
