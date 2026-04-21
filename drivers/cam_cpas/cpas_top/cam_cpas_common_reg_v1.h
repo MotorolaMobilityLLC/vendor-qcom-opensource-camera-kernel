@@ -43,6 +43,11 @@
 #define CAM_CPAS_REG_V1_RDWR_NIU_BASE                0x5000
 #define CAM_CPAS_REG_V1_NIU_SIZE                     0x400
 
+#define CAM_CPAS_REG_V1_DEC_ID_LOW                     0x100
+#define CAM_CPAS_REG_V1_DEC_IDLE_LOW                   0x128
+#define CAM_CPAS_REG_V1_DEC_ERR_ID_LOW                 0x130
+#define CAM_CPAS_REG_V1_ENC_ID_LOW                     0x180
+#define CAM_CPAS_REG_V1_ENC_IDLE_LOW                   0x1A8
 #define CAM_CPAS_REG_V1_ENC_CTL_LOW                    0x188
 #define CAM_CPAS_REG_V1_ENC_ERR_STATUS_LOW             0x190
 #define CAM_CPAS_REG_V1_ENC_ERR_EN_LOW                 0x1A0
@@ -130,6 +135,8 @@ static struct cam_camnoc_xrt_reg_offset cam_cpas_reg_v1_offset = {
 	},
 	.niu              = {
 		.enc_ctl_low         = CAM_CPAS_REG_V1_ENC_CTL_LOW,
+		.enc_id_low          = CAM_CPAS_REG_V1_ENC_ID_LOW,
+		.enc_idle_low        = CAM_CPAS_REG_V1_ENC_IDLE_LOW,
 		.enc_err_status_low  = CAM_CPAS_REG_V1_ENC_ERR_STATUS_LOW,
 		.enc_err_en_low      = CAM_CPAS_REG_V1_ENC_ERR_EN_LOW,
 		.enc_err_clr_low     = CAM_CPAS_REG_V1_ENC_ERR_CLR_LOW,
@@ -137,6 +144,9 @@ static struct cam_camnoc_xrt_reg_offset cam_cpas_reg_v1_offset = {
 		.dec_ctl_low         = CAM_CPAS_REG_V1_DEC_CTL_LOW,
 		.dec_err_status_low  = CAM_CPAS_REG_V1_DEC_ERR_STATUS_LOW,
 		.dec_err_clr_low     = CAM_CPAS_REG_V1_DEC_ERR_CLR_LOW,
+		.dec_id_low          = CAM_CPAS_REG_V1_DEC_ID_LOW,
+		.dec_idle_low        = CAM_CPAS_REG_V1_DEC_IDLE_LOW,
+		.dec_err_id_low      = CAM_CPAS_REG_V1_DEC_ERR_ID_LOW,
 		.maxrd_low           = CAM_CPAS_REG_V1_MAX_RD_LOW,
 		.maxwr_low           = CAM_CPAS_REG_V1_MAX_WR_LOW,
 		.maxwrclr_low        = CAM_CPAS_REG_V1_MAX_WRCLR_LOW,
@@ -554,6 +564,34 @@ static int32_t cam_cpas_enable_sbm_irq_flag(
 	return 0;
 }
 
+static uint32_t cam_cpas_ubwc_niu_get_field_v1(uint32_t field_id, uint32_t reg_val)
+{
+	switch (field_id) {
+	case CAM_CPAS_UBWC_NIU_V1_ID_MAJ:
+		return (reg_val >> 28) & 0xF;
+	case CAM_CPAS_UBWC_NIU_V1_ID_MIN:
+		return (reg_val >> 16) & 0xFFF;
+	case CAM_CPAS_UBWC_NIU_V1_ID_STEP:
+		return reg_val & 0xFFFF;
+	case CAM_CPAS_UBWC_NIU_V1_CTL_EN:
+		return reg_val & 0x1;
+	case CAM_CPAS_UBWC_NIU_V1_CTL_MALSIZE:
+		return (reg_val >> 1) & 0x1;
+	case CAM_CPAS_UBWC_NIU_V1_CTL_INPUT_TYPE:
+		return (reg_val >> 2) & 0x1;
+	case CAM_CPAS_UBWC_NIU_V1_CTL_KEEPA7:
+		return (reg_val >> 3) & 0x1;
+	case CAM_CPAS_UBWC_NIU_V1_IDLE:
+		return reg_val & 0x1;
+	case CAM_CPAS_UBWC_NIU_V1_ERRID_SID:
+		return reg_val & 0x1F;
+	case CAM_CPAS_UBWC_NIU_V1_ERRID_AID:
+		return (reg_val >> 8) & 0x7;
+	default:
+		return 0;
+	}
+}
+
 static struct cam_camnoc_err_logger_info cpas_err_logger_offsets = {
 	.mainctrl     =  0x08, /* NOC_ERL_MAINCTL_LOW */
 	.errvld       =  0x10, /* NOC_ERL_ERRVLD_LOW */
@@ -653,6 +691,7 @@ static struct cam_camnoc_info cpas_camnoc_info_rt = {
 	.ubwc_enc_mask = 0x1000,
 	.ubwc_dec_mask = 0x0,
 	.niu_present_mask = 0x7001,
+	.ubwc_niu_get_field = cam_cpas_ubwc_niu_get_field_v1,
 	.enable_sbm_irq_flag = cam_cpas_enable_sbm_irq_flag,
 };
 
@@ -673,6 +712,7 @@ static struct cam_camnoc_info cpas_camnoc_info_nrt = {
 	.ubwc_enc_mask = 0x5000,
 	.ubwc_dec_mask = 0x3C,
 	.niu_present_mask = 0x700f03f,
+	.ubwc_niu_get_field = cam_cpas_ubwc_niu_get_field_v1,
 	.enable_sbm_irq_flag = cam_cpas_enable_sbm_irq_flag,
 	.dcd_div_offset = 0x6B08,
 };
