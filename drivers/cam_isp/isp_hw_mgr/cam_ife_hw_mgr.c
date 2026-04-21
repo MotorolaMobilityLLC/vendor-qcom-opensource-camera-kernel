@@ -16228,8 +16228,14 @@ static void cam_ife_mgr_dump_pf_data(
 	pf_args = hw_cmd_args->u.pf_cmd_args->pf_args;
 	ctx_found = &(pf_args->pf_context_info.ctx_found);
 
+	cam_packet_util_dump_io_bufs(packet, hw_mgr->mgr_common.img_iommu_hdl,
+		hw_mgr->mgr_common.img_iommu_hdl_secure, pf_args, ctx->flags.pf_mid_found);
+
+	cam_packet_util_dump_patch_info(packet, hw_mgr->mgr_common.img_iommu_hdl,
+		hw_mgr->mgr_common.img_iommu_hdl_secure, pf_args);
+
 	if ((*ctx_found) && (ctx->flags.pf_mid_found))
-		goto outportlog;
+		return;
 
 	if (!cam_smmu_is_fault_ids_valid(pf_args->pf_smmu_info))
 		goto pf_dump;
@@ -16290,13 +16296,6 @@ static void cam_ife_mgr_dump_pf_data(
 
 pf_dump:
 	cam_ife_mgr_pf_dump(ctx);
-
-outportlog:
-	cam_packet_util_dump_io_bufs(packet, hw_mgr->mgr_common.img_iommu_hdl,
-		hw_mgr->mgr_common.img_iommu_hdl_secure, pf_args, ctx->flags.pf_mid_found);
-
-	cam_packet_util_dump_patch_info(packet, hw_mgr->mgr_common.img_iommu_hdl,
-		hw_mgr->mgr_common.img_iommu_hdl_secure, pf_args);
 }
 
 static int cam_isp_config_csid_rup_aup(
