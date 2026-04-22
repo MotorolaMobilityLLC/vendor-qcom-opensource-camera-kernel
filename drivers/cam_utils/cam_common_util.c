@@ -145,7 +145,7 @@ int cam_common_modify_timer(struct timer_list *timer, int32_t timeout_val)
 }
 
 void cam_common_util_thread_switch_delay_detect(char *wq_name, const char *state,
-	void *cb, ktime_t scheduled_time, uint32_t threshold)
+	const char *cb_name, ktime_t scheduled_time, uint32_t threshold)
 {
 	uint64_t                         diff;
 	ktime_t                          cur_time;
@@ -159,9 +159,9 @@ void cam_common_util_thread_switch_delay_detect(char *wq_name, const char *state
 		scheduled_ts  = ktime_to_timespec64(scheduled_time);
 		cur_ts = ktime_to_timespec64(cur_time);
 		CAM_WARN_RATE_LIMIT_CUSTOM(CAM_UTIL, 5, 1,
-			"%s cb: %ps delay in %s detected %ld:%06ld cur %ld:%06ld\n"
+			"%s cb: %s delay in %s detected %ld:%06ld cur %ld:%06ld\n"
 			"diff %ld: threshold %d",
-			wq_name, cb, state, scheduled_ts.tv_sec,
+			wq_name, cb_name ? cb_name : "unknown", state, scheduled_ts.tv_sec,
 			scheduled_ts.tv_nsec/NSEC_PER_USEC,
 			cur_ts.tv_sec, cur_ts.tv_nsec/NSEC_PER_USEC,
 			diff, threshold);
@@ -903,13 +903,11 @@ int cam_common_mem_kdup(void **dst,
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_common_mem_kdup);
 
 void cam_common_mem_free(void *memory)
 {
 	kvfree(memory);
 }
-EXPORT_SYMBOL(cam_common_mem_free);
 
 void inline cam_common_inc_idx(int32_t *val, int32_t step, int32_t max_val)
 {

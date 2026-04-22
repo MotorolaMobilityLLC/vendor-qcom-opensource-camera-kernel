@@ -1394,7 +1394,8 @@ irqreturn_t cam_lrme_hw_irq(int irq_num, void *data)
 
 		task.task_priority = WORKER_TASK_PRIORITY_0;
 		rc = cam_worker_wrapper_enqueue(lrme_core->worker_ctx, &task,
-			data, work_data, cam_lrme_hw_process_irq);
+			data, work_data, cam_lrme_hw_process_irq,
+			"cam_lrme_hw_process_irq");
 		if (rc)
 			CAM_ERR(CAM_LRME,
 				"Failed in enqueue work task, rc=%d", rc);

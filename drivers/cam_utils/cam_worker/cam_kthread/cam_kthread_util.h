@@ -56,6 +56,7 @@ struct cam_kthread_task {
 	int32_t             priority;
 	void               *payload;
 	int32_t           (*process_cb)(void *priv, void *data);
+	const char         *process_cb_name;
 	void               *parent;
 	struct list_head    entry;
 	uint8_t             cancel;

@@ -388,13 +388,14 @@ int cam_common_modify_timer(struct timer_list *timer, int32_t timeout_val);
  *
  * @wq_name:               workq name
  * @state:                 either schedule or execution
- * @cb:                    callback scheduled or executed
+ * @cb_name:               callback name to be printed (or "unknown")
  * @scheduled_time:        Time when workq or tasklet was scheduled
  * @threshold:             Threshold time
  *
  */
 void cam_common_util_thread_switch_delay_detect(char *wq_name, const char *state,
-	void *cb, ktime_t scheduled_time, uint32_t threshold);
+	const char *cb_name, ktime_t scheduled_time,
+	uint32_t threshold);
 
 /**
  * cam_soc_util_calc_adjusted_bw()

@@ -16,14 +16,24 @@
 
 static int cam_ife_csid_1190_override_cb(void *hw_info)
 {
-	struct cam_ife_csid_core_info *core_info = (struct cam_ife_csid_core_info *)hw_info;
-	struct cam_ife_csid_ver2_reg_info *csid_reg = NULL;
+	struct cam_ife_csid_core_info     *core_info = (struct cam_ife_csid_core_info *)hw_info;
+	struct cam_ife_csid_ver2_reg_info *csid_reg;
+	struct cam_ife_csid_ver2_reg_info *base_reg;
 
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)core_info->csid_reg;
 	core_info->csid_reg = csid_reg->base;
 
+	/*
+	 * Call base (common_reg_v1) override_cb if present.
+	 * common_reg_v1 has override_cb = NULL, so this is a no-op.
+	 * Pattern is kept symmetric with 1290/1390 for consistency.
+	 */
+	base_reg = (struct cam_ife_csid_ver2_reg_info *)csid_reg->base;
+	if (base_reg && base_reg->override_cb)
+		base_reg->override_cb(hw_info);
+
 	/* Override values over the base values */
-	csid_reg = csid_reg->base;
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)core_info->csid_reg;
 	csid_reg->cmn_reg->rd_ctxt_sel_shift = 0;
 	csid_reg->cmn_reg->capabilities |= CAM_IFE_CSID_CAP_SPLIT_CTXT_RD_WR_SEL;
 

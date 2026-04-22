@@ -517,6 +517,8 @@ static struct cam_vfe_hw_info cam_vfe_lite_common_reg_v1_hw_info = {
 
 	.top_version                   = CAM_VFE_TOP_VER_4_0,
 	.top_hw_info                   = &vfe_lite_common_reg_v1_top_hw_info,
+
+	.hw_query_supported            = true,
 };
 
 #endif /* _CAM_VFE_LITE_COMMON_REG_V1_H_ */

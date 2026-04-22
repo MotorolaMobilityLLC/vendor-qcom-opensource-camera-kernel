@@ -178,7 +178,8 @@ static void cam_qrtr_sock_data_ready(struct sock *sk)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(handle->worker_ctx, &task,
-		handle, NULL, cam_qrtr_handle_incoming_message);
+		handle, NULL, cam_qrtr_handle_incoming_message,
+		"cam_qrtr_handle_incoming_message");
 	if (rc)
 		CAM_ERR(CAM_VMRM, "Failed to enqueue task.");
 
@@ -407,4 +408,3 @@ int cam_get_inter_vm_comms_function_table(struct cam_inter_vm_comms_ops *ops_tab
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_get_inter_vm_comms_function_table);

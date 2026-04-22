@@ -997,7 +997,7 @@ static void cam_icp_ctx_timer_cb(struct timer_list *timer_data)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->timer_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_ctx_timer);
+		hw_mgr, task_data, cam_icp_ctx_timer, "cam_icp_ctx_timer");
 	if (rc) {
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker, ctx_id: %d",
 			ctx_info->ctx_id);
@@ -1039,7 +1039,7 @@ static void cam_icp_device_timer_cb(struct timer_list *timer_data)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->timer_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_deinit_idle_clk);
+		hw_mgr, task_data, cam_icp_deinit_idle_clk, "cam_icp_deinit_idle_clk");
 	if (rc)
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker");
 	spin_unlock_irqrestore(&hw_mgr->hw_mgr_lock, flags);
@@ -3961,7 +3961,7 @@ static int32_t cam_icp_hw_mgr_cb(void *data, bool recover)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->msg_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_mgr_process_cb);
+		hw_mgr, task_data, cam_icp_mgr_process_cb, "cam_icp_mgr_process_cb");
 	if (rc)
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker");
 	spin_unlock_irqrestore(&hw_mgr->hw_mgr_lock, flags);
@@ -6412,7 +6412,7 @@ static int cam_icp_mgr_enqueue_config(struct cam_icp_hw_mgr *hw_mgr,
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_mgr_process_cmd);
+		hw_mgr, task_data, cam_icp_mgr_process_cmd, "cam_icp_mgr_process_cmd");
 	if (rc)
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker");
 
@@ -6493,7 +6493,7 @@ static int cam_icp_mgr_send_config_io(struct cam_icp_hw_ctx_data *ctx_data,
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_mgr_process_cmd);
+		hw_mgr, task_data, cam_icp_mgr_process_cmd, "cam_icp_mgr_process_cmd");
 	if (rc) {
 		CAM_ERR_RATE_LIMIT(CAM_ICP, "%s: Failed to enqueue io config task",
 			ctx_data->ctx_id_string);
@@ -6544,7 +6544,7 @@ static int cam_icp_mgr_send_recfg_io(struct cam_icp_hw_ctx_data *ctx_data,
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_mgr_process_cmd);
+		hw_mgr, task_data, cam_icp_mgr_process_cmd, "cam_icp_mgr_process_cmd");
 	if (rc)
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker");
 	return rc;
@@ -7965,7 +7965,7 @@ static int cam_icp_mgr_delete_sync_obj(struct cam_icp_hw_ctx_data *ctx_data)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_mgr_delete_sync);
+		hw_mgr, task_data, cam_icp_mgr_delete_sync, "cam_icp_mgr_delete_sync");
 	if (rc) {
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker, ctx_id: %d",
 			ctx_info->ctx_id);
@@ -8103,7 +8103,8 @@ static int cam_icp_mgr_enqueue_abort(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_mgr_abort_handle_worker);
+		hw_mgr, task_data,
+		cam_icp_mgr_abort_handle_worker, "cam_icp_mgr_abort_handle_worker");
 	if (rc) {
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker, ctx_id: %d",
 			ctx_info->ctx_id);
@@ -8704,7 +8705,7 @@ static int cam_icp_mgr_create_handle(struct cam_icp_hw_mgr *hw_mgr,
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_mgr_process_cmd);
+		hw_mgr, task_data, cam_icp_mgr_process_cmd, "cam_icp_mgr_process_cmd");
 	if (rc) {
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker, ctx_id: %d",
 			ctx_info->ctx_id);
@@ -8777,7 +8778,7 @@ static int cam_icp_mgr_send_ping(struct cam_icp_hw_mgr *hw_mgr,
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
-		hw_mgr, task_data, cam_icp_mgr_process_cmd);
+		hw_mgr, task_data, cam_icp_mgr_process_cmd, "cam_icp_mgr_process_cmd");
 	if (rc) {
 		CAM_ERR(CAM_ICP, "Failed at enqueuing task to worker, ctx_id: %d",
 			ctx_info->ctx_id);

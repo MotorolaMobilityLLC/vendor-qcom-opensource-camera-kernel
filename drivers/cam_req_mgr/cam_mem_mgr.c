@@ -321,7 +321,6 @@ void *cam_mem_trace_alloc(size_t size, gfp_t gfp_flags,
 
 	return mem_kva;
 }
-EXPORT_SYMBOL(cam_mem_trace_alloc);
 
 static inline char *cam_mem_trace_get_gfp_type(gfp_t flags)
 {
@@ -486,7 +485,6 @@ void cam_mem_trace_free(const void *vaddr_ptr, bool force_kfree)
 	else
 		kvfree(header_kva);
 }
-EXPORT_SYMBOL(cam_mem_trace_free);
 
 void *memdup_user_trace(const void __user *src, size_t len,
 	const char *owner, int line)
@@ -504,7 +502,6 @@ void *memdup_user_trace(const void __user *src, size_t len,
 
 	return p;
 }
-EXPORT_SYMBOL(memdup_user_trace);
 
 static void cam_mem_trace_overview(void)
 {
@@ -1120,7 +1117,6 @@ err:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_get_io_buf);
 
 int cam_mem_get_cpu_buf(int32_t buf_handle, uintptr_t *vaddr_ptr, size_t *len)
 {
@@ -1182,7 +1178,6 @@ end:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_get_cpu_buf);
 
 int cam_mem_mgr_cpu_access_op(struct cam_mem_cpu_access_op *cmd)
 {
@@ -1268,7 +1263,6 @@ end:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_mgr_cpu_access_op);
 
 #if IS_REACHABLE(CONFIG_DMABUF_HEAPS)
 
@@ -1330,7 +1324,6 @@ end:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_mgr_cache_ops);
 
 static void cam_mem_mgr_put_dma_heaps(void)
 {
@@ -1863,7 +1856,6 @@ end:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_mgr_cache_ops);
 
 bool cam_mem_mgr_ubwc_p_heap_supported(void)
 {
@@ -2980,7 +2972,6 @@ void cam_mem_put_cpu_buf(int32_t buf_handle)
 end:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
 }
-EXPORT_SYMBOL(cam_mem_put_cpu_buf);
 
 void cam_mem_put_kref(int32_t buf_handle)
 {
@@ -3022,7 +3013,6 @@ warn:
 	CAM_ERR(CAM_MEM, "Buffer unmap called from UMD before KMD , not unmapping!");
 
 }
-EXPORT_SYMBOL(cam_mem_put_kref);
 
 int cam_mem_mgr_release(struct cam_mem_mgr_release_cmd *cmd)
 {
@@ -3240,7 +3230,6 @@ map_fail:
 ion_fail:
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_mgr_request_mem);
 
 int cam_mem_mgr_release_mem(struct cam_mem_mgr_memory_desc *inp)
 {
@@ -3291,7 +3280,6 @@ end:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_mgr_release_mem);
 
 int cam_mem_mgr_reserve_memory_region(struct cam_mem_mgr_request_desc *inp,
 	enum cam_smmu_region_id region,
@@ -3412,7 +3400,6 @@ kmap_fail:
 ion_fail:
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_mgr_reserve_memory_region);
 
 static void *cam_mem_mgr_user_dump_buf(
 	void *dump_struct,
@@ -3609,7 +3596,6 @@ end:
 	mutex_unlock(&tbl.bufq[idx].q_lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_mgr_free_memory_region);
 
 #ifdef CONFIG_CAM_PRESIL
 struct dma_buf *cam_mem_mgr_get_dma_buf(int fd)
@@ -3865,7 +3851,6 @@ int cam_mem_mgr_send_all_buffers_to_presil(int32_t iommu_hdl)
 
 	return rc;
 }
-EXPORT_SYMBOL(cam_mem_mgr_send_all_buffers_to_presil);
 
 int cam_mem_mgr_retrieve_buffer_from_presil(int32_t buf_handle, uint32_t buf_size,
 	uint32_t offset, int32_t iommu_hdl)

@@ -2798,6 +2798,7 @@ skip_core_cfg:
 			vfe_res->top_half_handler,
 			vfe_res->bottom_half_handler,
 			vfe_res->worker_ctx,
+			vfe_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->frame_irq_handle < 1) {
@@ -2820,6 +2821,7 @@ skip_frame_irq_subscribe:
 			vfe_res->top_half_handler,
 			vfe_res->bottom_half_handler,
 			vfe_res->worker_ctx,
+			vfe_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 		if (rsrc_data->sof_irq_handle < 1) {
 			CAM_ERR(CAM_ISP, "VFE:%u SOF IRQ handle subscribe failed");
@@ -2839,6 +2841,7 @@ skip_frame_irq_subscribe:
 			cam_vfe_ver4_err_irq_top_half,
 			vfe_res->bottom_half_handler,
 			vfe_res->worker_ctx,
+			vfe_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->irq_err_handle < 1) {
@@ -3034,6 +3037,7 @@ static int cam_vfe_res_mux_init(
 	vfe_res->stop                = cam_vfe_resource_stop;
 	vfe_res->top_half_handler    = cam_vfe_handle_irq_top_half;
 	vfe_res->bottom_half_handler = cam_vfe_handle_irq_bottom_half;
+	vfe_res->bottom_half_handler_name = "cam_vfe_handle_irq_bottom_half";
 
 	spin_lock_init(&vfe_priv->spin_lock);
 	INIT_LIST_HEAD(&vfe_priv->free_payload_list);
@@ -3065,6 +3069,7 @@ static int cam_vfe_res_mux_deinit(
 	vfe_res->process_cmd         = NULL;
 	vfe_res->top_half_handler    = NULL;
 	vfe_res->bottom_half_handler = NULL;
+	vfe_res->bottom_half_handler_name = NULL;
 	vfe_res->res_priv            = NULL;
 
 	if (!vfe_priv) {

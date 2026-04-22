@@ -683,7 +683,8 @@ static int cam_flash_ops(struct cam_flash_ctrl *flash_ctrl,
 				rc = cam_worker_wrapper_enqueue(
 					flash_ctrl->precise_flash.timer_worker_ctx,
 					&task, flash_ctrl, NULL,
-					cam_flash_task_handler);
+					cam_flash_task_handler,
+					"cam_flash_task_handler");
 				if (rc) {
 					CAM_ERR(CAM_FLASH,
 						"cam_flash[%u] Failed to schedule task rc:%d",

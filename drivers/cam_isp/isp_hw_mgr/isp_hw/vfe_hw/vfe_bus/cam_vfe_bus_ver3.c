@@ -2468,6 +2468,7 @@ static int cam_vfe_bus_ver3_start_vfe_out(
 			cam_vfe_bus_ver3_handle_mc_comp_done_top_half,
 			vfe_out->bottom_half_handler,
 			vfe_out->worker_ctx,
+			vfe_out->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->mc_comp_irq_handle < 1) {
@@ -2485,6 +2486,7 @@ static int cam_vfe_bus_ver3_start_vfe_out(
 			vfe_out->top_half_handler,
 			vfe_out->bottom_half_handler,
 			vfe_out->worker_ctx,
+			vfe_out->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 		if (vfe_out->irq_handle < 1) {
 			CAM_ERR(CAM_ISP, "Subscribe IRQ failed for VFE out_res %d, VFE:%u",
@@ -2512,6 +2514,7 @@ static int cam_vfe_bus_ver3_start_vfe_out(
 			vfe_out->top_half_handler,
 			vfe_out->bottom_half_handler,
 			rsrc_data->bus_priv->worker_ctx,
+			vfe_out->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->early_done_irq_handle < 1) {
@@ -2547,6 +2550,7 @@ static int cam_vfe_bus_ver3_start_vfe_out(
 				cam_vfe_bus_ver3_handle_rup_top_half,
 				cam_vfe_bus_ver3_handle_rup_bottom_half,
 				vfe_out->worker_ctx,
+				"cam_vfe_bus_ver3_handle_rup_bottom_half",
 				CAM_IRQ_EVT_GROUP_1);
 
 		if (common_data->rup_irq_handle[source_group] < 1) {
@@ -2836,6 +2840,8 @@ static void cam_vfe_bus_ver3_populate_vfe_out(uint32_t index,
 		cam_vfe_bus_ver3_handle_vfe_out_done_top_half;
 	vfe_out->bottom_half_handler =
 		cam_vfe_bus_ver3_handle_vfe_out_done_bottom_half;
+	vfe_out->bottom_half_handler_name =
+		"cam_vfe_bus_ver3_handle_vfe_out_done_bottom_half";
 	vfe_out->process_cmd = cam_vfe_bus_ver3_process_cmd;
 	vfe_out->hw_intf = bus_priv->common_data.hw_intf;
 	vfe_out->irq_handle = 0;
@@ -3081,6 +3087,7 @@ static int cam_vfe_bus_ver3_deinit_vfe_out_resource(
 	vfe_out->stop = NULL;
 	vfe_out->top_half_handler = NULL;
 	vfe_out->bottom_half_handler = NULL;
+	vfe_out->bottom_half_handler_name = NULL;
 	vfe_out->hw_intf = NULL;
 	vfe_out->irq_handle = 0;
 
@@ -3796,6 +3803,7 @@ static int cam_vfe_bus_ver3_subscribe_init_irq(
 		cam_vfe_bus_ver3_handle_bus_irq,
 		NULL,
 		NULL,
+		NULL,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (bus_priv->bus_irq_handle < 1) {
@@ -3819,6 +3827,7 @@ static int cam_vfe_bus_ver3_subscribe_init_irq(
 			cam_vfe_bus_ver3_handle_err_irq_top_half,
 			cam_vfe_bus_ver3_handle_err_irq_bottom_half,
 			bus_priv->worker_ctx,
+			"cam_vfe_bus_ver3_handle_err_irq_bottom_half",
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (bus_priv->error_irq_handle < 1) {
@@ -3836,6 +3845,7 @@ static int cam_vfe_bus_ver3_subscribe_init_irq(
 			top_irq_reg_mask,
 			bus_priv,
 			cam_vfe_bus_ver3_handle_rup_irq,
+			NULL,
 			NULL,
 			NULL,
 			CAM_IRQ_EVT_GROUP_0);

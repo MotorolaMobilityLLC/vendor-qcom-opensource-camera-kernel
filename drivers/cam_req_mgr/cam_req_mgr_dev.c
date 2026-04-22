@@ -123,7 +123,6 @@ void cam_record_bind_latency(const char *driver_name, unsigned long time_in_usec
 {
 	cam_req_mgr_debug_record_bind_latency(driver_name, time_in_usec);
 }
-EXPORT_SYMBOL(cam_record_bind_latency);
 
 void cam_req_mgr_rwsem_read_op(enum cam_subdev_rwsem lock)
 {
@@ -341,7 +340,6 @@ uint32_t cam_req_mgr_get_id_subscribed(void)
 {
 	return g_dev.v4l2_sub_ids;
 }
-EXPORT_SYMBOL(cam_req_mgr_get_id_subscribed);
 
 static int cam_unsubscribe_event(struct v4l2_fh *fh,
 	const struct v4l2_event_subscription *sub)
@@ -525,13 +523,21 @@ static long cam_private_ioctl(struct file *file, void *fh,
 			return -ENOMEM;
 		}
 
+		/* Copy full struct (header + link_hdls[]) from userspace */
 		if (copy_from_user(sched_req, u64_to_user_ptr(k_ioctl->handle), sched_req_size)) {
 			CAM_MEM_FREE(sched_req);
 			sched_req = NULL;
 			return -EFAULT;
 		}
 
-		crm_sched_req.num_links = num_links;
+		/* Reject if header num_links mismatches validated value */
+		if (sched_req->num_links != num_links) {
+			CAM_ERR(CAM_CRM, "num_links mismatch: hdr:%d body:%d",
+				num_links, sched_req->num_links);
+			CAM_MEM_FREE(sched_req);
+			sched_req = NULL;
+			return -EINVAL;
+		}
 
 		rc = cam_req_mgr_schedule_request_v3(sched_req);
 		CAM_MEM_FREE(sched_req);
@@ -907,7 +913,6 @@ int cam_req_mgr_notify_message(struct cam_req_mgr_message *msg,
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_req_mgr_notify_message);
 
 static void cam_video_device_cleanup(void)
 {
@@ -932,7 +937,6 @@ void cam_subdev_notify_message(u32 subdev_type,
 		}
 	}
 }
-EXPORT_SYMBOL(cam_subdev_notify_message);
 
 bool cam_req_mgr_is_open(void)
 {
@@ -944,13 +948,11 @@ bool cam_req_mgr_is_open(void)
 
 	return crm_status;
 }
-EXPORT_SYMBOL(cam_req_mgr_is_open);
 
 bool cam_req_mgr_is_shutdown(void)
 {
 	return g_dev.shutdown_state;
 }
-EXPORT_SYMBOL(cam_req_mgr_is_shutdown);
 
 int cam_register_subdev(struct cam_subdev *csd)
 {
@@ -1008,7 +1010,6 @@ reg_fail:
 	mutex_unlock(&g_dev.dev_lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_register_subdev);
 
 int cam_unregister_subdev(struct cam_subdev *csd)
 {
@@ -1024,7 +1025,6 @@ int cam_unregister_subdev(struct cam_subdev *csd)
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_unregister_subdev);
 
 static inline void cam_req_mgr_destroy_timer_slab(void)
 {
@@ -1313,7 +1313,6 @@ int cam_req_mgr_init(void)
 {
 	return platform_driver_register(&cam_req_mgr_driver);
 }
-EXPORT_SYMBOL(cam_req_mgr_init);
 
 void cam_req_mgr_exit(void)
 {

@@ -502,7 +502,8 @@ static int cam_lrme_mgr_util_schedule_frame_req(
 	CAM_DBG(CAM_LRME, "enqueue submit task");
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_device->worker_ctx, &task,
-		hw_mgr, work_data, cam_lrme_mgr_util_submit_req);
+		hw_mgr, work_data, cam_lrme_mgr_util_submit_req,
+		"cam_lrme_mgr_util_submit_req");
 
 	return rc;
 }

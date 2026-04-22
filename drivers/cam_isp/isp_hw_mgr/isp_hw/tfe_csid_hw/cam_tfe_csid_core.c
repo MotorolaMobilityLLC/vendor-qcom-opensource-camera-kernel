@@ -3407,7 +3407,8 @@ static int cam_tfe_csid_handle_hw_err_irq(
 		bh_cmd,
 		csid_hw,
 		evt_payload,
-		cam_tfe_csid_evt_bottom_half_handler);
+		cam_tfe_csid_evt_bottom_half_handler,
+		"cam_tfe_csid_evt_bottom_half_handler");
 
 	return rc;
 }

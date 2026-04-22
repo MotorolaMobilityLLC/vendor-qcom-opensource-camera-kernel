@@ -209,7 +209,8 @@ int cam_sync_register_callback(sync_callback cb_func,
 
 			task.task_priority = WORKER_TASK_PRIORITY_0;
 			rc = cam_worker_wrapper_enqueue(sync_dev->worker_ctx, &task,
-				sync_cb, NULL, cam_sync_util_cb_dispatch);
+				sync_cb, NULL, cam_sync_util_cb_dispatch,
+				"cam_sync_util_cb_dispatch");
 			if (rc)
 				CAM_ERR(CAM_SYNC,
 					"Failed to enqueue tassk for sync object:%s[%d]",

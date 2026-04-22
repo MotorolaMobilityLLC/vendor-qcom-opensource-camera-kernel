@@ -84,7 +84,8 @@ void cam_tasklet_enqueue_cmd(
 	void                              *bh_cmd,
 	void                              *handler_priv,
 	void                              *evt_payload_priv,
-	CAM_IRQ_HANDLER_BOTTOM_HALF        bottom_half_handler);
+	CAM_IRQ_HANDLER_BOTTOM_HALF        bottom_half_handler,
+	const char                        *bottom_half_handler_name);
 
 /**
  * cam_tasklet_get_cmd()

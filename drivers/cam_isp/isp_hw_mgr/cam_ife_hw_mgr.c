@@ -16281,10 +16281,12 @@ static void cam_ife_mgr_dump_pf_data(
 			break;
 	}
 
-	if (g_ife_hw_mgr.hw_pid_support && (i == ctx->num_base || !*ctx_found))
+	if (g_ife_hw_mgr.hw_pid_support && (i == ctx->num_base || !*ctx_found)) {
 		CAM_INFO(CAM_ISP,
 			"This context does not cause pf:pid:%d ctx_id:%u",
 			pf_args->pf_smmu_info->pid, ctx->ctx_index);
+		return;
+	}
 
 pf_dump:
 	cam_ife_mgr_pf_dump(ctx);
@@ -17298,7 +17300,7 @@ static int cam_ife_hw_mgr_do_error_recovery(
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(g_ife_hw_mgr.worker_ctx, &task,
 		recovery_data->affected_ctx[0]->common.cb_priv,
-		recovery_data, &cam_context_handle_hw_recovery);
+		recovery_data, &cam_context_handle_hw_recovery, "cam_context_handle_hw_recovery");
 	return rc;
 }
 

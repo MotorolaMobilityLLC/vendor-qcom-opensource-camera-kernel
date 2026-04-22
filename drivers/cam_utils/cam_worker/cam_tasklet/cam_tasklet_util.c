@@ -45,6 +45,7 @@ struct cam_tasklet_queue_cmd {
 	void                              *payload;
 	void                              *handler_priv;
 	CAM_IRQ_HANDLER_BOTTOM_HALF        bottom_half_handler;
+	const char                        *bottom_half_handler_name;
 	ktime_t                            tasklet_enqueue_ts;
 };
 
@@ -137,6 +138,10 @@ void cam_tasklet_put_cmd(
 	}
 
 	spin_lock_irqsave(&tasklet->tasklet_lock, flags);
+	tasklet_cmd->payload = NULL;
+	tasklet_cmd->handler_priv = NULL;
+	tasklet_cmd->bottom_half_handler = NULL;
+	tasklet_cmd->bottom_half_handler_name = NULL;
 	list_del_init(&tasklet_cmd->list);
 	list_add_tail(&tasklet_cmd->list, &tasklet->free_cmd_list);
 	*bh_cmd = NULL;
@@ -189,7 +194,8 @@ void cam_tasklet_enqueue_cmd(
 	void                              *bh_cmd,
 	void                              *handler_priv,
 	void                              *evt_payload_priv,
-	CAM_IRQ_HANDLER_BOTTOM_HALF        bottom_half_handler)
+	CAM_IRQ_HANDLER_BOTTOM_HALF        bottom_half_handler,
+	const char                        *bottom_half_handler_name)
 {
 	unsigned long                  flags;
 	struct cam_tasklet_queue_cmd  *tasklet_cmd = bh_cmd;
@@ -215,6 +221,7 @@ void cam_tasklet_enqueue_cmd(
 	CAM_DBG(CAM_WORKER, "Enqueue tasklet cmd idx:%d", tasklet->index);
 	if (!cam_presil_mode_enabled()) {
 		tasklet_cmd->bottom_half_handler = bottom_half_handler;
+		tasklet_cmd->bottom_half_handler_name = bottom_half_handler_name;
 		tasklet_cmd->payload = evt_payload_priv;
 		tasklet_cmd->handler_priv = handler_priv;
 		tasklet_cmd->tasklet_enqueue_ts = ktime_get_boottime();
@@ -336,24 +343,24 @@ static void cam_tasklet_action(unsigned long data)
 	struct cam_tasklet_info          *tasklet_info = NULL;
 	struct cam_tasklet_queue_cmd     *tasklet_cmd = NULL;
 	ktime_t                           tasklet_exec_start_time;
-	void                             *cb = NULL;
 	tasklet_info = (struct cam_tasklet_info *)data;
 
 	while (!cam_tasklet_dequeue_cmd(tasklet_info, &tasklet_cmd)) {
-		cb = (void *)tasklet_cmd->bottom_half_handler;
 		cam_common_util_thread_switch_delay_detect(
-			"ISP Tasklet", "schedule", cb,
-			tasklet_cmd->tasklet_enqueue_ts,
-			CAM_TASKLET_SCHED_TIME_THRESHOLD);
+			"ISP Tasklet", "schedule",
+			tasklet_cmd->bottom_half_handler_name ?
+			tasklet_cmd->bottom_half_handler_name : "unknown",
+			tasklet_cmd->tasklet_enqueue_ts, CAM_TASKLET_SCHED_TIME_THRESHOLD);
 		tasklet_exec_start_time = ktime_get_boottime();
 
 		tasklet_cmd->bottom_half_handler(tasklet_cmd->handler_priv,
 			tasklet_cmd->payload);
 
 		cam_common_util_thread_switch_delay_detect(
-			"ISP Tasklet", "execution", cb,
-			tasklet_exec_start_time,
-			CAM_TASKLET_SCHED_TIME_THRESHOLD);
+			"ISP Tasklet", "execution",
+			tasklet_cmd->bottom_half_handler_name ?
+			tasklet_cmd->bottom_half_handler_name : "unknown",
+			tasklet_exec_start_time, CAM_TASKLET_SCHED_TIME_THRESHOLD);
 		cam_tasklet_put_cmd(tasklet_info, (void **)(&tasklet_cmd));
 	}
 }

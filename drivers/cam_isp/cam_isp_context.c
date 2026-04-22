@@ -4020,7 +4020,7 @@ static int __cam_isp_ctx_schedule_apply_req(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(ctx_isp->worker_ctx, &task,
-		ctx_isp, NULL, __cam_isp_ctx_apply_pending_req);
+		ctx_isp, NULL, __cam_isp_ctx_apply_pending_req, "__cam_isp_ctx_apply_pending_req");
 	if (rc)
 		CAM_ERR(CAM_ISP, "Failed to schedule task rc:%d", rc);
 
@@ -5250,6 +5250,15 @@ static int __cam_isp_ctx_trigger_error_req_reapply(
 	struct cam_context *ctx = ctx_isp->base;
 	struct cam_hw_cmd_args hw_cmd_args;
 	struct cam_isp_hw_cmd_args isp_hw_cmd_args;
+	uint64_t current_frame_id = ctx_isp->frame_id;
+
+	if (current_frame_id <= 1) {
+		CAM_DBG(CAM_ISP,
+			"Skip internal recovery at early frame_id: %llu err_type: 0x%x ctx: %u link: 0x%x",
+			current_frame_id, err_type, ctx->ctx_id, ctx->link_hdl);
+		err_event_data->try_internal_recovery = false;
+		return -EINVAL;
+	}
 
 	if ((err_type & CAM_ISP_HW_ERROR_RECOVERY_OVERFLOW) &&
 		(isp_ctx_debug.disable_internal_recovery_mask &

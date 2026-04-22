@@ -4786,7 +4786,8 @@ static irqreturn_t cam_ife_csid_irq(int irq_num, void *data)
 		bh_cmd,
 		csid_hw,
 		evt_payload,
-		cam_ife_csid_ver1_bottom_half_handler);
+		cam_ife_csid_ver1_bottom_half_handler,
+		"cam_ife_csid_ver1_bottom_half_handler");
 
 	return IRQ_HANDLED;
 
@@ -5047,7 +5048,6 @@ err:
 	cam_ife_csid_ver1_free_res(ife_csid_hw);
 	return rc;
 }
-EXPORT_SYMBOL(cam_ife_csid_hw_ver1_init);
 
 int cam_ife_csid_hw_ver1_deinit(struct cam_hw_info *hw_priv)
 {
@@ -5069,4 +5069,3 @@ int cam_ife_csid_hw_ver1_deinit(struct cam_hw_info *hw_priv)
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_ife_csid_hw_ver1_deinit);

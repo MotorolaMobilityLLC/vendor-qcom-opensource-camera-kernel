@@ -567,6 +567,7 @@ skip_core_cfg:
 			camif_res->top_half_handler,
 			camif_res->bottom_half_handler,
 			camif_res->worker_ctx,
+			camif_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->irq_handle < 1) {
@@ -590,6 +591,7 @@ skip_core_cfg:
 			camif_res->top_half_handler,
 			camif_res->bottom_half_handler,
 			camif_res->worker_ctx,
+			camif_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->sof_irq_handle < 1) {
@@ -608,6 +610,7 @@ subscribe_err:
 			cam_vfe_camif_ver3_err_irq_top_half,
 			camif_res->bottom_half_handler,
 			camif_res->worker_ctx,
+			camif_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (rsrc_data->irq_err_handle < 1) {
@@ -1300,6 +1303,8 @@ int cam_vfe_camif_ver3_init(
 	camif_node->top_half_handler = cam_vfe_camif_ver3_handle_irq_top_half;
 	camif_node->bottom_half_handler =
 		cam_vfe_camif_ver3_handle_irq_bottom_half;
+	camif_node->bottom_half_handler_name =
+		"cam_vfe_camif_ver3_handle_irq_bottom_half";
 	spin_lock_init(&camif_priv->spin_lock);
 	INIT_LIST_HEAD(&camif_priv->free_payload_list);
 	for (i = 0; i < CAM_VFE_CAMIF_EVT_MAX; i++) {
@@ -1335,6 +1340,7 @@ int cam_vfe_camif_ver3_deinit(
 	camif_node->process_cmd = NULL;
 	camif_node->top_half_handler = NULL;
 	camif_node->bottom_half_handler = NULL;
+	camif_node->bottom_half_handler_name = NULL;
 	camif_node->res_priv = NULL;
 
 	if (!camif_priv) {

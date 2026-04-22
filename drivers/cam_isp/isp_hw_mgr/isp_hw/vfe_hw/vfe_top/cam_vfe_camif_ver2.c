@@ -489,6 +489,7 @@ static int cam_vfe_camif_resource_start(
 			camif_res->top_half_handler,
 			camif_res->bottom_half_handler,
 			camif_res->worker_ctx,
+			camif_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 		if (rsrc_data->irq_handle < 1) {
 			CAM_ERR(CAM_ISP, "IRQ handle subscribe failure");
@@ -506,6 +507,7 @@ subscribe_err:
 			cam_vfe_camif_err_irq_top_half,
 			camif_res->bottom_half_handler,
 			camif_res->worker_ctx,
+			camif_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 		if (rsrc_data->irq_err_handle < 1) {
 			CAM_ERR(CAM_ISP, "Error IRQ handle subscribe failure");
@@ -955,6 +957,7 @@ int cam_vfe_camif_ver2_init(
 	camif_node->process_cmd = cam_vfe_camif_process_cmd;
 	camif_node->top_half_handler = cam_vfe_camif_handle_irq_top_half;
 	camif_node->bottom_half_handler = cam_vfe_camif_handle_irq_bottom_half;
+	camif_node->bottom_half_handler_name = "cam_vfe_camif_handle_irq_bottom_half";
 
 	spin_lock_init(&camif_priv->spin_lock);
 	INIT_LIST_HEAD(&camif_priv->free_payload_list);
@@ -987,6 +990,7 @@ int cam_vfe_camif_ver2_deinit(
 	camif_node->process_cmd = NULL;
 	camif_node->top_half_handler = NULL;
 	camif_node->bottom_half_handler = NULL;
+	camif_node->bottom_half_handler_name = NULL;
 
 	camif_node->res_priv = NULL;
 

@@ -2303,6 +2303,7 @@ static int cam_vfe_bus_start_vfe_out(
 		common_data->bus_irq_controller, CAM_IRQ_PRIORITY_1,
 		bus_irq_reg_mask, vfe_out, vfe_out->top_half_handler,
 		vfe_out->bottom_half_handler, vfe_out->worker_ctx,
+		vfe_out->bottom_half_handler_name,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (vfe_out->irq_handle < 1) {
@@ -2513,6 +2514,8 @@ static int cam_vfe_bus_init_vfe_out_resource(uint32_t  index,
 	vfe_out->top_half_handler = cam_vfe_bus_handle_vfe_out_done_top_half;
 	vfe_out->bottom_half_handler =
 		cam_vfe_bus_handle_vfe_out_done_bottom_half;
+	vfe_out->bottom_half_handler_name =
+		"cam_vfe_bus_handle_vfe_out_done_bottom_half";
 	vfe_out->process_cmd = cam_vfe_bus_process_cmd;
 	vfe_out->hw_intf = ver2_bus_priv->common_data.hw_intf;
 	vfe_out->irq_handle = 0;
@@ -2541,6 +2544,7 @@ static int cam_vfe_bus_deinit_vfe_out_resource(
 	vfe_out->stop = NULL;
 	vfe_out->top_half_handler = NULL;
 	vfe_out->bottom_half_handler = NULL;
+	vfe_out->bottom_half_handler_name = NULL;
 	vfe_out->hw_intf = NULL;
 	vfe_out->irq_handle = 0;
 
@@ -3551,6 +3555,7 @@ static int cam_vfe_bus_init_hw(void *hw_priv,
 		cam_vfe_bus_ver2_handle_irq,
 		NULL,
 		NULL,
+		NULL,
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (bus_priv->irq_handle < 1) {
@@ -3568,6 +3573,7 @@ static int cam_vfe_bus_init_hw(void *hw_priv,
 			cam_vfe_bus_error_irq_top_half,
 			cam_vfe_bus_err_bottom_half,
 			bus_priv->worker_ctx,
+			"cam_vfe_bus_err_bottom_half",
 			CAM_IRQ_EVT_GROUP_0);
 
 		if (bus_priv->error_irq_handle < 1) {

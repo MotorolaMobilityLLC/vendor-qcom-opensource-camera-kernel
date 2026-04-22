@@ -1855,7 +1855,6 @@ unlock_and_end:
 end:
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_alloc_firmware);
 
 int cam_smmu_dealloc_firmware(int32_t smmu_hdl)
 {
@@ -1932,7 +1931,6 @@ unlock_and_end:
 end:
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_dealloc_firmware);
 
 static int cam_smmu_retrieve_region_info(
 	struct cam_context_bank_info *cb_info,
@@ -2158,7 +2156,6 @@ unlock_and_end:
 end:
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_map_phy_mem_region);
 
 int cam_smmu_unmap_phy_mem_region(int32_t smmu_hdl,
 	uint32_t region_id, uint32_t subregion_id)
@@ -2258,7 +2255,6 @@ unlock_and_end:
 end:
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_unmap_phy_mem_region);
 
 int cam_smmu_get_io_region_info(int32_t smmu_hdl,
 	dma_addr_t *iova, size_t *len,
@@ -2456,7 +2452,6 @@ int cam_smmu_get_region_info(int32_t smmu_hdl,
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return 0;
 }
-EXPORT_SYMBOL(cam_smmu_get_region_info);
 
 int cam_smmu_reserve_buf_region(enum cam_smmu_region_id region,
 	int32_t smmu_hdl, struct dma_buf *buf, dma_addr_t *iova,
@@ -2613,7 +2608,6 @@ err_out:
 	mutex_unlock(&cb_info->lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_reserve_buf_region);
 
 int cam_smmu_release_buf_region(enum cam_smmu_region_id region,
 	int32_t smmu_hdl)
@@ -2717,7 +2711,6 @@ int cam_smmu_release_buf_region(enum cam_smmu_region_id region,
 
 	return 0;
 }
-EXPORT_SYMBOL(cam_smmu_release_buf_region);
 
 static int cam_smmu_util_return_map_entry(struct cam_smmu_buffer_tracker *entry)
 {
@@ -2759,7 +2752,6 @@ void cam_smmu_buffer_tracker_putref(struct list_head *track_list)
 
 	}
 }
-EXPORT_SYMBOL(cam_smmu_buffer_tracker_putref);
 
 static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 	int idx, int multi_client_device_idx, enum dma_data_direction dma_dir,
@@ -3293,7 +3285,6 @@ int cam_smmu_get_handle(char *identifier, int *handle_ptr)
 
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_get_handle);
 
 int cam_smmu_ops(int handle, enum cam_smmu_ops_param ops)
 {
@@ -3338,7 +3329,6 @@ int cam_smmu_ops(int handle, enum cam_smmu_ops_param ops)
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return ret;
 }
-EXPORT_SYMBOL(cam_smmu_ops);
 
 static int cam_smmu_alloc_scratch_buffer_add_to_list(int idx,
 	size_t virt_len,
@@ -3821,7 +3811,6 @@ get_addr_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_map_stage2_iova);
 
 static int cam_smmu_secure_unmap_buf_and_remove_from_list(
 		struct cam_sec_buff_info *mapping_info,
@@ -3929,7 +3918,6 @@ put_addr_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_unmap_stage2_iova);
 
 static int cam_smmu_map_iova_validate_params(int handle,
 	enum cam_smmu_map_dir dir,
@@ -4087,7 +4075,6 @@ get_addr_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_map_user_iova);
 
 int cam_smmu_map_kernel_iova(int handle, struct dma_buf *buf,
 	enum cam_smmu_map_dir dir, dma_addr_t *paddr_ptr,
@@ -4147,7 +4134,6 @@ get_addr_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_map_kernel_iova);
 
 int cam_smmu_get_iova(int handle, int ion_fd, struct dma_buf *dma_buf,
 	dma_addr_t *paddr_ptr, size_t *len_ptr, struct list_head *buf_tracker,
@@ -4211,7 +4197,6 @@ get_addr_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_get_iova);
 
 int cam_smmu_get_stage2_iova(int handle, int ion_fd, struct dma_buf *dma_buf,
 	dma_addr_t *paddr_ptr, size_t *len_ptr, struct list_head *buf_tracker,
@@ -4274,7 +4259,6 @@ get_addr_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_get_stage2_iova);
 
 static int cam_smmu_unmap_validate_params(int handle)
 {
@@ -4368,7 +4352,6 @@ unmap_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_unmap_user_iova);
 
 int cam_smmu_unmap_kernel_iova(int handle,
 	struct dma_buf *buf, enum cam_smmu_region_id region_id)
@@ -4420,7 +4403,6 @@ unmap_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_unmap_kernel_iova);
 
 
 int cam_smmu_put_iova(int handle, int ion_fd, struct dma_buf *dma_buf)
@@ -4465,7 +4447,6 @@ put_addr_end:
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return rc;
 }
-EXPORT_SYMBOL(cam_smmu_put_iova);
 
 int cam_smmu_destroy_handle(int handle)
 {
@@ -4542,7 +4523,6 @@ int cam_smmu_destroy_handle(int handle)
 	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 	return 0;
 }
-EXPORT_SYMBOL(cam_smmu_destroy_handle);
 
 static void cam_smmu_deinit_cb(struct cam_context_bank_info *cb)
 {

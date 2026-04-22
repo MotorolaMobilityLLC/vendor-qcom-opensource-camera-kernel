@@ -985,7 +985,7 @@ static int cam_fd_mgr_util_schedule_frame_worker_task(
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->worker_ctx, &task,
-		hw_mgr, work_data, cam_fd_mgr_util_submit_frame);
+		hw_mgr, work_data, cam_fd_mgr_util_submit_frame, "cam_fd_mgr_util_submit_frame");
 	if (rc)
 		CAM_ERR(CAM_FD, "enqueue work process to worker failed.");
 	return rc;
@@ -1155,7 +1155,7 @@ static int cam_fd_mgr_irq_cb(void *data, enum cam_fd_hw_irq_type irq_type)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(hw_mgr->worker_ctx, &task,
-		hw_mgr, work_data, cam_fd_mgr_worker_irq_cb);
+		hw_mgr, work_data, cam_fd_mgr_worker_irq_cb, "cam_fd_mgr_worker_irq_cb");
 	if (rc)
 		CAM_ERR(CAM_FD, "Failed in enqueue work task, rc=%d", rc);
 

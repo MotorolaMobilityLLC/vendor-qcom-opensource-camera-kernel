@@ -38,7 +38,7 @@ static int cam_virtual_cdm_work(void *priv, void *data)
 		core = (struct cam_cdm *)cdm_hw->core_info;
 
 		cam_common_util_thread_switch_delay_detect(
-			"virtual_cdm_worker", "schedule", cam_virtual_cdm_work,
+			"virtual_cdm_worker", "schedule", "cam_virtual_cdm_work",
 			payload->worker_scheduled_ts,
 			CAM_WORKER_SCHEDULE_TIME_THRESHOLD);
 
@@ -208,7 +208,8 @@ int cam_virtual_cdm_submit_bl(struct cam_hw_info *cdm_hw,
 					task.task_priority = WORKER_TASK_PRIORITY_0;
 					rc = cam_worker_wrapper_enqueue(core->worker_ctx,
 						&task, payload,
-						NULL, cam_virtual_cdm_work);
+						NULL, cam_virtual_cdm_work,
+						"cam_virtual_cdm_work");
 					if (rc) {
 						CAM_ERR(CAM_CDM,
 							"Failed to enqueue task for cdm.");

@@ -659,10 +659,9 @@ int cam_sync_util_cb_dispatch(void *priv, void *data)
 {
 	struct sync_callback_info *cb_info = (struct sync_callback_info *)priv;
 	sync_callback sync_data = cb_info->callback_func;
-	void *cb = cb_info->callback_func;
 
 	cam_common_util_thread_switch_delay_detect(
-		"cam_sync_worker", "schedule", cb,
+		"cam_sync_worker", "schedule", "cam_sync_util_cb_dispatch",
 		cb_info->worker_scheduled_ts,
 		CAM_WORKER_SCHEDULE_TIME_THRESHOLD);
 	sync_data(cb_info->sync_obj, cb_info->status, cb_info->cb_data);
@@ -710,7 +709,8 @@ void cam_sync_util_dispatch_signaled_cb(int32_t sync_obj,
 		} else {
 			task.task_priority = WORKER_TASK_PRIORITY_0;
 			rc = cam_worker_wrapper_enqueue(sync_dev->worker_ctx, &task,
-				sync_cb, NULL, cam_sync_util_cb_dispatch);
+				sync_cb, NULL, cam_sync_util_cb_dispatch,
+				"cam_sync_util_cb_dispatch");
 			if (rc)
 				CAM_ERR(CAM_SYNC,
 					"Failed to enqueue task for sync object:%s[%d]",

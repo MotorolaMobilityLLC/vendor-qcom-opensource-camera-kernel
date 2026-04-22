@@ -588,7 +588,8 @@ exit:
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(g_jpeg_hw_mgr.worker_process_frame, &task,
-		&g_jpeg_hw_mgr, work_task_data, cam_jpeg_mgr_process_hw_update_entries);
+		&g_jpeg_hw_mgr, work_task_data, cam_jpeg_mgr_process_hw_update_entries,
+		"cam_jpeg_mgr_process_hw_update_entries");
 	if (rc) {
 		CAM_ERR(CAM_JPEG, "could not enque task %d", rc);
 		goto err;
@@ -630,7 +631,8 @@ static int cam_jpeg_hw_mgr_sched_bottom_half(uint32_t irq_status, int32_t irq_da
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(g_jpeg_hw_mgr.worker_process_irq_cb, &task,
-		&g_jpeg_hw_mgr, task_data, cam_jpeg_mgr_bottom_half_irq);
+		&g_jpeg_hw_mgr, task_data, cam_jpeg_mgr_bottom_half_irq,
+		"cam_jpeg_mgr_bottom_half_irq");
 	if (rc)
 		CAM_ERR(CAM_JPEG, "enqueue work process to worker failed.");
 
@@ -998,7 +1000,8 @@ static int cam_jpeg_mgr_config_hw(void *hw_mgr_priv, void *config_hw_args)
 
 	task.task_priority = WORKER_TASK_PRIORITY_0;
 	rc = cam_worker_wrapper_enqueue(g_jpeg_hw_mgr.worker_process_frame, &task,
-		&g_jpeg_hw_mgr, task_data, cam_jpeg_mgr_process_hw_update_entries);
+		&g_jpeg_hw_mgr, task_data, cam_jpeg_mgr_process_hw_update_entries,
+		"cam_jpeg_mgr_process_hw_update_entries");
 	if (rc) {
 		CAM_ERR(CAM_JPEG, "failed to enqueue task %d", rc);
 		goto err_after_get_task;

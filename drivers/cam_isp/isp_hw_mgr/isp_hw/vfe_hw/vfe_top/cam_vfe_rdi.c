@@ -257,6 +257,7 @@ static int cam_vfe_rdi_resource_start(
 			cam_vfe_rdi_err_irq_top_half,
 			rdi_res->bottom_half_handler,
 			rdi_res->worker_ctx,
+			rdi_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 		if (rsrc_data->irq_err_handle < 1) {
 			CAM_ERR(CAM_ISP, "Error IRQ handle subscribe failure");
@@ -285,6 +286,7 @@ static int cam_vfe_rdi_resource_start(
 			rdi_res->top_half_handler,
 			rdi_res->bottom_half_handler,
 			rdi_res->worker_ctx,
+			rdi_res->bottom_half_handler_name,
 			CAM_IRQ_EVT_GROUP_0);
 		if (rsrc_data->irq_handle < 1) {
 			CAM_ERR(CAM_ISP, "IRQ handle subscribe failure");
@@ -571,6 +573,7 @@ int cam_vfe_rdi_ver2_init(
 	rdi_node->process_cmd = cam_vfe_rdi_process_cmd;
 	rdi_node->top_half_handler = cam_vfe_rdi_handle_irq_top_half;
 	rdi_node->bottom_half_handler = cam_vfe_rdi_handle_irq_bottom_half;
+	rdi_node->bottom_half_handler_name = "cam_vfe_rdi_handle_irq_bottom_half";
 
 	spin_lock_init(&rdi_priv->spin_lock);
 	INIT_LIST_HEAD(&rdi_priv->free_payload_list);
@@ -606,6 +609,7 @@ int cam_vfe_rdi_ver2_deinit(
 	rdi_node->process_cmd = NULL;
 	rdi_node->top_half_handler = NULL;
 	rdi_node->bottom_half_handler = NULL;
+	rdi_node->bottom_half_handler_name = NULL;
 
 	rdi_node->res_priv = NULL;
 
