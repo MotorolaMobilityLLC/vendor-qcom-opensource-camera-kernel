@@ -121,7 +121,7 @@ static int cam_vfe_component_bind(struct device *dev,
 
 	if (hw_info->override_cb && !hw_info->override_done) {
 		CAM_DBG(CAM_ISP, "VFE[%u] calling override", vfe_hw_intf->hw_idx);
-		rc = hw_info->override_cb((void *)hw_info, &vfe_hw->soc_info);
+		rc = hw_info->override_cb((void *)hw_info);
 
 		if (rc) {
 			CAM_ERR(CAM_ISP, "VFE[%u] Failed to override", vfe_hw_intf->hw_idx);
