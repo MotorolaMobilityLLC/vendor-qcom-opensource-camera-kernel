@@ -3,6 +3,7 @@
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
+#include <linux/sched/prio.h>
 #include "cam_irq_controller.h"
 #include "cam_worker_wrapper_api.h"
 #include "cam_worker_wrapper.h"
@@ -510,6 +511,92 @@ int cam_worker_wrapper_prop_update_init(void)
 	rc = cam_kthread_property_update_init();
 	if (rc)
 		CAM_ERR(CAM_WORKER, "Failed at setting up kthread property update, rc: %d", rc);
+
+	return rc;
+}
+
+int cam_worker_wrapper_set_thread_prop(
+	struct cam_req_mgr_thread_prop_control *thread_prop)
+{
+	struct cam_kthread_set_prop_args      thread_prop_args = { 0 };
+	struct cam_req_mgr_thread_attributes *attribute;
+	int                                   rc = 0, i;
+
+	if (!thread_prop) {
+		CAM_ERR(CAM_WORKER, "NULL thread property input");
+		return -EINVAL;
+	}
+
+	if (!IS_KTHREAD_IN_USE) {
+		CAM_WARN(CAM_WORKER, "Kthread is not in use, not available to tune property");
+		return -EOPNOTSUPP;
+	}
+
+	if (!thread_prop->num_attributes) {
+		CAM_ERR(CAM_WORKER, "No thread attributes provided");
+		return -EINVAL;
+	}
+
+	for (i = 0; i < thread_prop->num_attributes; i++) {
+		attribute = &thread_prop->attributes[i];
+		switch (attribute->attribute_type) {
+		case CAM_REQ_MGR_SCHED_ATTRIBUTE_POLICY:
+			thread_prop_args.policy = attribute->attribute_value;
+			break;
+		case CAM_REQ_MGR_SCHED_ATTRIBUTE_PRIORITY:
+			thread_prop_args.priority = attribute->attribute_value;
+			break;
+		case CAM_REQ_MGR_SCHED_ATTRIBUTE_NICE:
+			thread_prop_args.nice = attribute->attribute_value;
+			break;
+		case CAM_REQ_MGR_SCHED_ATTRIBUTE_AFFINITY:
+			thread_prop_args.affinity = attribute->attribute_value;
+			break;
+		default:
+			CAM_ERR(CAM_WORKER, "No support for attribute type: %u",
+				attribute->attribute_type);
+			return -EOPNOTSUPP;
+		}
+	}
+
+	if (thread_prop_args.policy != SCHED_NORMAL &&
+		thread_prop_args.policy != SCHED_BATCH &&
+		thread_prop_args.policy != SCHED_FIFO &&
+		thread_prop_args.policy != SCHED_RR) {
+		CAM_ERR(CAM_WORKER, "No support for scheduling policy: %u",
+			thread_prop_args.policy);
+		return -EOPNOTSUPP;
+	}
+
+	if (thread_prop_args.policy == SCHED_FIFO ||
+		thread_prop_args.policy == SCHED_RR) {
+		if (thread_prop_args.priority <= 0 ||
+			thread_prop_args.priority >= MAX_RT_PRIO) {
+			CAM_ERR(CAM_WORKER,
+				"Invalid RT priority: %d, expected range: [1, %d]",
+				thread_prop_args.priority,
+				MAX_RT_PRIO - 1);
+			return -EINVAL;
+		}
+	} else {
+		if (thread_prop_args.priority != 0) {
+			CAM_ERR(CAM_WORKER,
+				"Priority %d only valid for RT policy",
+				thread_prop_args.priority);
+			return -EINVAL;
+		}
+
+		if (thread_prop_args.nice < MIN_NICE ||
+			thread_prop_args.nice > MAX_NICE) {
+			CAM_ERR(CAM_WORKER, "Invalid nice value: %d",
+				thread_prop_args.nice);
+			return -EINVAL;
+		}
+	}
+
+	rc = cam_kthread_set_thread_prop(&thread_prop_args);
+	if (rc)
+		CAM_ERR(CAM_WORKER, "Failed at set thread prop, rc: %d", rc);
 
 	return rc;
 }

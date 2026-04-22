@@ -6,6 +6,7 @@
 #define _CAM_WORKER_WRAPPER_API_H_
 
 #include "cam_irq_controller.h"
+#include "media/cam_req_mgr.h"
 
 #define CAM_WORKER_FLAG_SERIAL          (1 << 1)
 #define CAM_WORKER_FLAG_UNBOUND         (1 << 2)
@@ -236,5 +237,16 @@ int cam_worker_wrapper_prop_update_init(void);
  * @return:              Void
  */
 void cam_worker_wrapper_prop_update_deinit(void);
+
+/**
+ * cam_worker_wrapper_set_thread_prop
+ *
+ * @brief:               Tune the kernel thread property
+ * @thread_prop:         Thread property indicated from userspace
+ * @return:              0-Success
+ *                       Negative-Failure
+ */
+int cam_worker_wrapper_set_thread_prop(
+	struct cam_req_mgr_thread_prop_control *thread_prop);
 
 #endif
