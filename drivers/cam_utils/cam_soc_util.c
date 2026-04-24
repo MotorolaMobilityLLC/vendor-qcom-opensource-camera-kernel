@@ -3693,6 +3693,9 @@ int cam_soc_util_power_domain_tracking_add_user(struct cam_hw_soc_info *soc_info
 		return -EINVAL;
 	}
 
+	if (!cam_is_mmrm_supported_on_current_chip())
+		return 0;
+
 	mutex_lock(&g_cam_power_domain_tracking_lock);
 
 	if (!g_cam_power_domain_active) {
@@ -3730,6 +3733,9 @@ void cam_soc_util_power_domain_tracking_remove_user(struct cam_hw_soc_info *soc_
 		CAM_ERR(CAM_PWR, "Invalid parameters");
 		return;
 	}
+
+	if (!cam_is_mmrm_supported_on_current_chip())
+		return;
 
 	mutex_lock(&g_cam_power_domain_tracking_lock);
 	if (g_cam_power_domain_num_users <= 0) {
