@@ -249,7 +249,7 @@ static struct cam_common_rd_bus_reg_offset_common rd_bus_cmn_offsets = {
 	.misr_reset = 0x2C,
 	.iso_cfg = 0x34,
 	.iso_seed = 0x38,
-	.test_bus_ctrl = 0x203C,
+	.test_bus_ctrl = 0x3C,
 	.cons_violation_status = 0x40,
 	.ccif_violation_status = 0x44,
 	.query_version = 0x1C8,
@@ -339,47 +339,53 @@ static struct cam_common_rd_bus_shift_mask_info rd_bus_shift_masks = {
 	.debug_status_1_sel_mask = 0xFF,
 };
 
+static struct cam_common_rd_bus_res_hw_info cpp_rd_hw_res_info[] = {
+	{
+		.csl_res = CAM_CPP_IN_RES_FULL,
+		.max_num_planes = 2,
+		.rm_idx = {0, 1},
+		.latency_buf_alloc = {0x1300, 0x1200},
+		.meta_latency_buf_alloc = 0x400,
+	},
+	{
+		.csl_res = CAM_CPP_IN_RES_GRID_STATS,
+		.max_num_planes = 1,
+		.rm_idx = {2},
+		.latency_buf_alloc = {0x300},
+	},
+	{
+		.csl_res = CAM_CPP_IN_RES_FRAME_STATS,
+		.max_num_planes = 1,
+		.rm_idx = {3},
+		.latency_buf_alloc = {0x300},
+	},
+	{
+		.csl_res = CAM_CPP_IN_RES_GRID_2_STATS,
+		.max_num_planes = 1,
+		.rm_idx = {4},
+		.latency_buf_alloc = {0x300},
+	},
+};
+
 static struct cam_common_rd_bus_hw_info rd_bus_hw_info = {
-	.version = 0x70000,
-	.hw_type = "CPP_BUS_RD_v1190",
 	.log_type = CAM_PP,
-	.hw_idx = 0x0,
 	.rd_bus_base = 0x2000,
 	.common_reg = &rd_bus_cmn_offsets,
 	.bus_client_reg = &rd_bus_client_offsets,
 	.client_reg_base = 0x400,
 	.client_reg_size = 0x100,
-	.num_in_res = 3,
 	.is_res_sharing = true,
 	.irq_mask = {0xC0000000, 0, 0, 0},
 	.core_caps = {
-		.valid_rm_mask = 0xF,
+		.valid_rm_client_mask = 0xF,
 		.cap_mask = CAM_COMMON_RD_BUS_GO_CMD,
 	},
 	.in_res_base = CAM_CPP_IN_RES_FULL,
-	.rd_hw_res_info =  {
-		{
-			.csl_res = CAM_CPP_IN_RES_FULL,
-			.max_num_planes = 2,
-			.rm_idx = {0, 1},
-			.latency_buf_alloc = {0x1300, 0x1200},
-			.meta_latency_buf_alloc = 0x400,
-		},
-		{
-			.csl_res = CAM_CPP_IN_RES_GRID_STATS,
-			.max_num_planes = 1,
-			.rm_idx = {2},
-			.latency_buf_alloc = {0x300},
-		},
-		{
-			.csl_res = CAM_CPP_IN_RES_FRAME_STATS,
-			.max_num_planes = 1,
-			.rm_idx = {3},
-			.latency_buf_alloc = {0x300},
-		},
-	},
+	.rd_hw_res_info = cpp_rd_hw_res_info,
+	.num_in_res = ARRAY_SIZE(cpp_rd_hw_res_info),
 	.client_caps = {
 		{
+			/* Client 0 - Full Y */
 			.linear_max_width = 0x0,
 			.linear_max_height = 0x0,
 			.ubwc_max_width = 0x0,
@@ -401,6 +407,7 @@ static struct cam_common_rd_bus_hw_info rd_bus_hw_info = {
 				BIT_ULL(CAM_FORMAT_PLAIN16_16),
 		},
 		{
+			/* Client 1 - Full C */
 			.linear_max_width = 0x0,
 			.linear_max_height = 0x0,
 			.ubwc_max_width = 0x0,
@@ -422,6 +429,7 @@ static struct cam_common_rd_bus_hw_info rd_bus_hw_info = {
 				BIT_ULL(CAM_FORMAT_PLAIN16_16),
 		},
 		{
+			/* Client 2 - STATS_GRID */
 			.linear_max_width = 0x0,
 			.linear_max_height = 0x0,
 			.ubwc_max_width = 0x0,
@@ -435,6 +443,21 @@ static struct cam_common_rd_bus_hw_info rd_bus_hw_info = {
 				BIT_ULL(CAM_FORMAT_PLAIN128),
 		},
 		{
+			/* Client 3 - STATS_FRAME */
+			.linear_max_width = 0x0,
+			.linear_max_height = 0x0,
+			.ubwc_max_width = 0x0,
+			.ubwc_max_height = 0x0,
+			.mid = NULL,
+			.num_mid = 0x0,
+			.is_ubwc_supported = 0x0,
+			.ica_preset = 0x0,
+			.msf_meta_fetch_disable = 0x0,
+			.supported_formats = BIT_ULL(CAM_FORMAT_PLAIN64) |
+				BIT_ULL(CAM_FORMAT_PLAIN128),
+		},
+		{
+			/* Client 4 - STATS_GRID_2 */
 			.linear_max_width = 0x0,
 			.linear_max_height = 0x0,
 			.ubwc_max_width = 0x0,
@@ -640,18 +663,37 @@ static struct cam_common_wr_bus_shift_mask_info wr_bus_shift_masks = {
 	.debug_status_1_sel_mask = 0xFF,
 };
 
+static struct cam_common_wr_bus_res_hw_info cpp_out_hw_info[] = {
+	{
+		.csl_res = CAM_CPP_OUT_RES_FULL,
+		.max_num_planes = 2,
+		.wm_idx = {0, 1},
+	},
+	{
+		.csl_res = CAM_CPP_OUT_RES_GRID_STATS,
+		.max_num_planes = 1,
+		.wm_idx = {2},
+	},
+	{
+		.csl_res = CAM_CPP_OUT_RES_FRAME_STATS,
+		.max_num_planes = 1,
+		.wm_idx = {3},
+	},
+	{
+		.csl_res = CAM_CPP_OUT_RES_GRID_2_STATS,
+		.max_num_planes = 1,
+		.wm_idx = {4},
+	},
+};
+
 static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
-	.version = 0x70000,
 	.log_type = CAM_PP,
-	.hw_type = "CPP_BUS_WR_v1190",
-	.hw_idx = 0x0,
 	.wr_bus_base = 0x3000,
 	.common_reg = &wr_bus_cmn_offets,
 	.bus_client_reg = &wr_bus_client_offsets,
-	.num_out_res = 3,
 	.is_res_sharing = true,
 	.core_caps = {
-		.valid_wm_mask = 0xF,
+		.valid_wm_client_mask = 0xF,
 	},
 	.irq_mask = {0, 0xD0000000, 0, 0},
 	.shift_mask_info = &wr_bus_shift_masks,
@@ -660,25 +702,11 @@ static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
 	.max_supported_passes = 2,
 	.out_res_base = CAM_CPP_OUT_RES_FULL,
 	.ubwc_static_ctrl = 0x1036,
-	.out_hw_info = {
-		{
-			.csl_res = CAM_CPP_OUT_RES_FULL,
-			.max_num_planes = 2,
-			.wm_idx = {0, 1},
-		},
-		{
-			.csl_res = CAM_CPP_OUT_RES_GRID_STATS,
-			.max_num_planes = 1,
-			.wm_idx = {2},
-		},
-		{
-			.csl_res = CAM_CPP_OUT_RES_FRAME_STATS,
-			.max_num_planes = 1,
-			.wm_idx = {3},
-		},
-	},
+	.out_hw_info = cpp_out_hw_info,
+	.num_out_res = ARRAY_SIZE(cpp_out_hw_info),
 	.client_caps = {
 		{
+			/* Client 0 - Full Y */
 			.max_width = 0x0,
 			.max_height = 0x0,
 			.source_group = 0x0,
@@ -690,6 +718,7 @@ static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
 			.supported_formats = 0x0,
 		},
 		{
+			/* Client 1 - Full C */
 			.max_width = 0x0,
 			.max_height = 0x0,
 			.source_group = 0x0,
@@ -701,6 +730,7 @@ static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
 			.supported_formats = 0x0,
 		},
 		{
+			/* Client 2 - STATS_GRID */
 			.max_width = 0x0,
 			.max_height = 0x0,
 			.source_group = 0x0,
@@ -712,6 +742,19 @@ static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
 			.supported_formats = 0x0,
 		},
 		{
+			/* Client 3 - STATS_FRAME */
+			.max_width = 0x0,
+			.max_height = 0x0,
+			.source_group = 0x0,
+			.mid = NULL,
+			.num_mid = 0x0,
+			.num_ctxt = 0x0,
+			.is_ubwc_supported =  false,
+			.comp_group = 0x0,
+			.supported_formats = 0x0,
+		},
+		{
+			/* Client 4 - STATS_GRID_2 */
 			.max_width = 0x0,
 			.max_height = 0x0,
 			.source_group = 0x0,

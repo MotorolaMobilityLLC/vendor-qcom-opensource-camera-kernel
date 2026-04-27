@@ -348,11 +348,11 @@ struct cam_common_wr_constraint_error_info {
  * struct cam_common_wr_bus_core_hw_caps:
  *
  * @Brief:                 Structure holding the core caps
- * @valid_wm_mask:         Bit mask indicating valid write masters
+ * @valid_wm_client_mask:  Bit mask indicating valid write masters
  * @cap_mask:              Bus top level capability mask
  */
 struct cam_common_wr_bus_core_hw_caps {
-	uint64_t  valid_wm_mask;
+	uint64_t  valid_wm_client_mask;
 	uint64_t  cap_mask;
 };
 
@@ -638,7 +638,7 @@ struct cam_common_wr_bus_hw_info {
 	struct cam_common_wr_bus_reg_offset_bus_client *bus_client_reg;
 	uint32_t                                        client_reg_base;
 	uint32_t                                        client_reg_size;
-	struct cam_common_wr_bus_res_hw_info            out_hw_info[CAM_COMMON_BUS_OUT_MAX];
+	struct cam_common_wr_bus_res_hw_info           *out_hw_info;
 	struct cam_common_wr_bus_client_hw_caps         client_caps[CAM_COMMON_BUS_OUT_MAX];
 	struct cam_common_wr_bus_shift_mask_info       *shift_mask_info;
 	uint32_t                                        num_cons_err;

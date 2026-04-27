@@ -157,9 +157,30 @@ int cam_cpp_core_init(struct cam_cpp_hw_core_info *core_info,
 	struct cam_cpp_top_dependent_irq_handlers dependent_handlers = {0};
 
 	core_info->soc_info = soc_info;
+	if (hw_info->override_cb) {
+		rc = hw_info->override_cb((void *)core_info);
+		if (rc) {
+			CAM_ERR(CAM_PP, "CPP[%u] override init failed with rc: %d",
+				hw_intf->hw_idx, rc);
+			return rc;
+		}
+
+		if (!core_info->hw_info || !core_info->hw_info->rd_bus_hw_info ||
+			!core_info->hw_info->wr_bus_hw_info) {
+			CAM_ERR(CAM_PP, "CPP[%u] override resulted in invalid hw_info",
+				hw_intf->hw_idx);
+			return -EINVAL;
+		}
+
+		CAM_DBG(CAM_PP, "CPP[%u] hw_info overridden", hw_intf->hw_idx);
+	}
 
 	/* Power on the core */
 	__cam_cpp_init_hw_util(core_info);
+
+	/* Set HW index */
+	hw_info->rd_bus_hw_info->hw_idx = hw_intf->hw_idx;
+	hw_info->wr_bus_hw_info->hw_idx = hw_intf->hw_idx;
 
 	/* Bus Rd init */
 	hw_info->rd_bus_hw_info->hw_base = soc_info->reg_map[0].mem_base;
@@ -435,6 +456,12 @@ int cam_cpp_process_cmd(void *dev_priv, uint32_t cmd_type,
 		struct cam_cpp_top *cpp_top = core_info->cpp_top;
 		struct cam_pp_hw_capability *caps =
 			(struct cam_pp_hw_capability *)cmd_args;
+		struct cam_common_rd_bus_hw_info *rd_hw =
+			core_info->hw_info->rd_bus_hw_info;
+		struct cam_common_wr_bus_hw_info *wr_hw =
+			core_info->hw_info->wr_bus_hw_info;
+		uint64_t valid_in = 0, valid_out = 0;
+		int i, j;
 
 		if (cmd_arg_size < sizeof(struct cam_pp_hw_capability)) {
 			CAM_ERR(CAM_PP, "Invalid cmd args size: %u", cmd_arg_size);
@@ -444,6 +471,59 @@ int cam_cpp_process_cmd(void *dev_priv, uint32_t cmd_type,
 		if (likely(cpp_top->hw_ops.process_cmd))
 			rc = cpp_top->hw_ops.process_cmd(cpp_top->top_data,
 				CAM_PP_HW_QUERY_CAPS, caps, cmd_arg_size);
+
+		/*
+		 * num_in/out_ports = num_in/out_res: the number of logical
+		 * resource entries defined in rd/wr_hw_res_info[].  This is
+		 * the index SPAN for arrays indexed by (res_type - base) and
+		 * is the same across SoC variants that share the same hw_info
+		 * table
+		 *
+		 * valid_in/out_mask is a bitmask of LOGICAL resources that are
+		 * actually available on this SoC.  It is derived by checking
+		 * whether every HW RM/WM used by each logical resource
+		 * is present in valid_rm/wm_mask.
+		 */
+		for (i = 0; i < rd_hw->num_in_res; i++) {
+			struct cam_common_rd_bus_res_hw_info *res =
+				&rd_hw->rd_hw_res_info[i];
+			bool ok = true;
+
+			for (j = 0; j < res->max_num_planes; j++) {
+				if (!(BIT_ULL(res->rm_idx[j]) &
+					rd_hw->core_caps.valid_rm_client_mask)) {
+					ok = false;
+					break;
+				}
+			}
+			if (ok)
+				valid_in |= BIT_ULL(res->csl_res - rd_hw->in_res_base);
+		}
+
+		for (i = 0; i < wr_hw->num_out_res; i++) {
+			struct cam_common_wr_bus_res_hw_info *res =
+				&wr_hw->out_hw_info[i];
+			bool ok = true;
+
+			for (j = 0; j < res->max_num_planes; j++) {
+				if (!(BIT_ULL(res->wm_idx[j]) &
+					wr_hw->core_caps.valid_wm_client_mask)) {
+					ok = false;
+					break;
+				}
+			}
+			if (ok)
+				valid_out |= BIT_ULL(res->csl_res - wr_hw->out_res_base);
+		}
+
+		caps->num_in_ports   = rd_hw->num_in_res;
+		caps->num_out_ports  = wr_hw->num_out_res;
+		caps->valid_in_res_mask  = valid_in;
+		caps->valid_out_res_mask = valid_out;
+		CAM_DBG(CAM_PP,
+			"CPP num_ports [in: %u out: %u] valid_res_mask [in: %u out: %u]",
+			caps->num_in_ports, caps->num_out_ports,
+			caps->valid_in_res_mask, caps->valid_out_res_mask);
 	}
 		break;
 	case CAM_PP_HW_BW_VOTE: {

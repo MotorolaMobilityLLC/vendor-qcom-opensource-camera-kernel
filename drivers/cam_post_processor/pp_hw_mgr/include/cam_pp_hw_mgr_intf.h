@@ -151,18 +151,30 @@ struct cam_pp_hw_intf_data {
 /**
  * struct cam_pp_hw_capability
  *
- * @version:       Device HW version
- * @num_out_ports: Number of output ports supported on this device
- * @out_base:      Output port base definition
- * @num_in_ports:  Number of input ports supported on this device
- * @in_base:       Input port base definition
+ * @version:            Device HW version
+ * @num_out_ports:      Output port index SPAN = fls64(valid_out_mask).
+ *                      This is the highest valid client index + 1, used to
+ *                      size all arrays indexed by (res_type % out_base).
+ *                      NOT the count of valid clients; use
+ *                      hweight64(valid_out_mask) for that.
+ * @out_base:           Output port base definition
+ * @valid_out_res_mask: Bitmask of present output clients.  Bit N is set when
+ *                      client index N is valid.  Used for per-port validation
+ *                      and for counting valid ports via hweight64().
+ * @num_in_ports:       Input port index SPAN = fls64(valid_in_mask).
+ *                      Same semantics as num_out_ports.
+ * @in_base:            Input port base definition
+ * @valid_in_res_mask:  Bitmask of present input clients.  Same semantics as
+ *                      valid_out_mask.
  */
 struct cam_pp_hw_capability {
 	uint32_t version;
 	uint32_t num_out_ports;
 	uint32_t out_base;
+	uint64_t valid_out_res_mask;
 	uint32_t num_in_ports;
 	uint32_t in_base;
+	uint64_t valid_in_res_mask;
 };
 
 

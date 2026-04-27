@@ -420,7 +420,7 @@ uint32_t cam_common_rd_bus_acquire(uint32_t *bus_ctx_hdl,
 
 	for (i = 0; i < rd_hw_info->max_num_planes; i++) {
 		if (!(BIT(rd_hw_info->rm_idx[i]) &
-			hw_info->core_caps.valid_rm_mask)) {
+			hw_info->core_caps.valid_rm_client_mask)) {
 			CAM_ERR(hw_info->log_type,
 				"ctx %d RM %d not valid for port %d",
 				ctx->ctx_id, rd_hw_info->rm_idx[i],
@@ -1687,7 +1687,7 @@ int cam_common_rd_bus_disable_all_rm(uint32_t *bus_ctx_hdl,
 	rd_bus = ctx->bus_hdl;
 	cdm_util_ops = (struct cam_cdm_utils_ops *)disable_cmd->cdm_ops;
 
-	valid_mask = rd_bus->hw_info->core_caps.valid_rm_mask;
+	valid_mask = rd_bus->hw_info->core_caps.valid_rm_client_mask;
 	while (valid_mask) {
 		client_idx = ffs(valid_mask) - 1;
 		client_base = rd_bus->client_base[client_idx];
