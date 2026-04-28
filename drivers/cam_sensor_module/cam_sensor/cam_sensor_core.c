@@ -2646,6 +2646,27 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 
 		if (s_ctrl->i2c_data.read_settings.is_settings_valid) {
+#ifdef CONFIG_MOT_DRV_EVS_READ_TEMP
+			if (s_ctrl->sensordata->slave_info.sensor_id == 0x0f && strcmp(s_ctrl->sensor_name, "evs") == 0) {
+				static struct cam_sensor_i2c_reg_array trigger_update[1] = {
+					{0x7301, 0x01, 0, 0},
+				};
+				static struct cam_sensor_i2c_reg_setting trigger_update_write = {
+					.reg_setting = trigger_update,
+					.size = ARRAY_SIZE(trigger_update),
+					.addr_type = CAMERA_SENSOR_I2C_TYPE_WORD,
+					.data_type = CAMERA_SENSOR_I2C_TYPE_BYTE,
+					.delay = 10,
+				};
+				rc = camera_io_dev_write(&(s_ctrl->io_master_info), &trigger_update_write);
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR, "%s: cannot write data: %d",
+						s_ctrl->sensor_name, rc);
+					return rc;
+				}
+				CAM_DBG(CAM_SENSOR,"update the trigger reg sucess !!");
+			}
+#endif
 			if (!s_ctrl->hw_no_ops)
 				rc = cam_sensor_i2c_read_data(
 					&s_ctrl->i2c_data.read_settings,
