@@ -196,6 +196,15 @@ config SPECTRA_SOC_QCOM_SOCINFO
 		configuration and capabilities. It is required for features
 		relying on SoC-specific information.
 
+config SPECTRA_QCOM_CLK_DUMP
+	bool "Enable Qcom clock dump feature"
+	depends on COMMON_CLK_QCOM
+	help
+		This option enables the Qcom clock dump feature which provides
+		detailed clock information for debugging purposes. This feature
+		depends on the Qcom common clock framework APIs and allows
+		dumping of clock states and rates for camera hardware components.
+
 config VIDEO_QCOM_CAMERA
 	tristate "enable camera module compilation"
 	depends on VIDEO_DEV && MEDIA_CONTROLLER && m
