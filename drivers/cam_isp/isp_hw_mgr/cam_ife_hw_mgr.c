@@ -8843,6 +8843,10 @@ skip_bw_clk_update:
 					ctx->curr_num_exp = hw_update_data->num_exp;
 					ctx->current_leading_dt =
 						hw_update_data->expected_leading_dt;
+					CAM_INFO(CAM_ISP,
+						"Last applied MUP: %u for req_id=%llu ctx_index %u",
+						hw_update_data->mup_val, cfg->request_id,
+						ctx->ctx_index);
 				}
 
 				hw_update_data->mup_en = false;
