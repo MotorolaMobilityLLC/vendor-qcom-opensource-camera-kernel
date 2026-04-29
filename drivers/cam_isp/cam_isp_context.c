@@ -69,6 +69,13 @@ static int __cam_isp_ctx_print_event_record(struct cam_isp_context *ctx_isp);
 static int __cam_isp_ctx_flush_req(struct cam_context *ctx,
 	struct list_head *req_list, struct cam_req_mgr_flush_request *flush_req);
 
+static void __cam_isp_ctx_check_previous_req(struct cam_isp_context *ctx_isp,
+	int64_t curr_request_id);
+
+static int __cam_isp_context_match_last_consumed_addr_with_other_port(
+	struct cam_isp_hw_done_event_data *done,
+	struct cam_isp_context *ctx_isp, struct cam_hw_fence_map_entry *fence);
+
 static const char *__cam_isp_evt_val_to_type(
 	uint32_t evt_id)
 {
@@ -2593,6 +2600,9 @@ static int __cam_isp_ctx_handle_buf_done_for_req_list(
 			buf_done_req_id, ctx_isp->active_req_cnt, ctx->ctx_id, ctx->link_hdl);
 		ctx_isp->req_info.last_bufdone_req_id = req->request_id;
 		ctx_isp->last_bufdone_err_apply_req_id = 0;
+
+		if (req_isp->hw_update_data.mup_en)
+			__cam_isp_ctx_check_previous_req(ctx_isp, req->request_id);
 	}
 
 	/* Reset it in case a previous rup affect new frame */
@@ -2609,6 +2619,120 @@ static int __cam_isp_ctx_handle_buf_done_for_req_list(
 	__cam_isp_ctx_update_event_record(ctx_isp,
 		CAM_ISP_CTX_EVENT_BUFDONE, req, NULL);
 	return rc;
+}
+
+static void __cam_isp_ctx_check_previous_req(struct cam_isp_context *ctx_isp,
+	int64_t curr_request_id)
+{
+	int i, rc = 0;
+	struct cam_context *ctx = ctx_isp->base;
+	struct cam_ctx_request *req, *req_temp;
+	struct cam_isp_ctx_req *req_isp;
+	struct cam_isp_hw_done_event_data done;
+
+	if (list_empty(&ctx->active_req_list))
+		return;
+
+	list_for_each_entry_safe(req, req_temp, &ctx->active_req_list, list) {
+		if (req->request_id >= curr_request_id)
+			continue;
+
+		CAM_DBG(CAM_ISP,
+			"Checking previous req:%lld for unsignaled buf done, num_out_acked:%d, curr_req:%d",
+			req->request_id, req->num_out_acked, curr_request_id);
+
+		req_isp = (struct cam_isp_ctx_req *) req->req_priv;
+		for (i = 0; i < req_isp->num_fence_map_out; i++) {
+			if (req_isp->fence_map_out[i].sync_id == -1)
+				continue;
+
+			if ((req_isp->fence_map_out[i].resource_handle >=
+				CAM_ISP_SFE_OUT_RES_BASE) &&
+				(req_isp->fence_map_out[i].resource_handle <=
+					CAM_ISP_SFE_OUT_RES_MAX))
+				done.hw_type = CAM_ISP_HW_TYPE_SFE;
+			else
+				done.hw_type = CAM_ISP_HW_TYPE_VFE;
+
+			/*
+			 * If the buf done for previous req is dropped due to some timing issue and
+			 * it is not detected as irq overlap, then its last consumed address may be
+			 * not update, so we still can try to match this output port.
+			 * E.g., RDI1 buf done of previous 2exp req is dropped and not processed,
+			 * but next req is a 1exp req, then we can try to match it again.
+			 */
+			rc = __cam_isp_context_match_last_consumed_addr_with_other_port(
+				&done, ctx_isp, &req_isp->fence_map_out[i]);
+			if (rc < 0) {
+				/* Should be a fatal error as next req has got all the buf done */
+				CAM_ERR(CAM_ISP,
+					"req %lld res 0x%x can't match the last consumed address, ctx:%u link[0x%x]",
+					req->request_id,
+					req_isp->fence_map_out[i].resource_handle,
+					ctx->ctx_id, ctx->link_hdl);
+				continue;
+			}
+
+			CAM_DBG(CAM_ISP,
+				"Sync with success: req %lld res 0x%x %s fd 0x%x, ctx:%u link[0x%x]",
+				req->request_id,
+				req_isp->fence_map_out[i].resource_handle,
+				__cam_isp_resource_handle_id_to_type(ctx_isp->isp_device_type,
+					req_isp->fence_map_out[i].resource_handle),
+				req_isp->fence_map_out[i].sync_id,
+				ctx->ctx_id, ctx->link_hdl);
+
+			cam_smmu_buffer_tracker_buffer_putref(
+				req_isp->fence_map_out[i].buffer_tracker);
+			rc = cam_sync_signal(req_isp->fence_map_out[i].sync_id,
+				CAM_SYNC_STATE_SIGNALED_SUCCESS,
+				CAM_SYNC_COMMON_EVENT_SUCCESS);
+
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"Sync=%u for req=%llu failed with rc=%d ctx:%u link[0x%x]",
+					req_isp->fence_map_out[i].sync_id, req->request_id,
+					rc, ctx->ctx_id, ctx->link_hdl);
+			} else {
+				if (req_isp->fence_map_out[i].early_sync_id > 0) {
+					CAM_DBG(CAM_ISP,
+						"Sync with success: req %lld res 0x%x %s early_fd 0x%x, ctx:%u link[0x%x]",
+						req->request_id,
+						req_isp->fence_map_out[i].resource_handle,
+						__cam_isp_resource_handle_id_to_type(
+							ctx_isp->isp_device_type,
+							req_isp->fence_map_out[i].resource_handle),
+						req_isp->fence_map_out[i].early_sync_id,
+						ctx->ctx_id, ctx->link_hdl);
+					rc = cam_sync_signal(
+						req_isp->fence_map_out[i].early_sync_id,
+						CAM_SYNC_STATE_SIGNALED_SUCCESS,
+						CAM_SYNC_COMMON_EVENT_SUCCESS);
+					if (rc)
+						CAM_ERR(CAM_ISP,
+							"Early sync=%d for req=%llu failed with rc=%d ctx:%u link[0x%x]",
+							req_isp->fence_map_out[i].early_sync_id,
+							req->request_id, rc,
+							ctx->ctx_id, ctx->link_hdl);
+					else
+						req_isp->fence_map_out[i].early_sync_id = -1;
+				}
+
+				if (!rc) {
+					req_isp->fence_map_out[i].sync_id = -1;
+					req_isp->num_acked++;
+				}
+			}
+		}
+
+		if (req_isp->num_acked == req_isp->num_fence_map_out) {
+			rc = __cam_isp_ctx_handle_buf_done_for_req_list(ctx_isp, req);
+			if (rc)
+				CAM_ERR(CAM_ISP,
+					"Error in buf done for req = %llu with rc = %d, ctx_idx:%u link[0x%x]",
+					req->request_id, rc, ctx->ctx_id, ctx->link_hdl);
+		}
+	}
 }
 
 static int __cam_isp_ctx_handle_buf_done_for_request(
@@ -3743,7 +3867,10 @@ static void __cam_isp_ctx_try_buf_done_process_for_active_request(
 			}
 
 			curr_active_isp_req->num_acked++;
-			break;
+
+			/* Continue check for multi context port */
+			if (curr_active_isp_req->hw_update_data.num_exp > 1)
+				continue;
 		}
 	}
 }
