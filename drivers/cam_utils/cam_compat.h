@@ -11,6 +11,9 @@
 #include <linux/platform_device.h>
 #include <linux/component.h>
 #include <linux/iommu.h>
+#if KERNEL_VERSION(6, 18, 20) <= LINUX_VERSION_CODE
+#include <linux/qcom-iommu-util.h>
+#endif
 #if KERNEL_VERSION(6, 2, 0) <= LINUX_VERSION_CODE
 #include <linux/firmware/qcom/qcom_scm.h>
 #else
@@ -200,5 +203,16 @@ void cam_mem_heap_remove_kernel_pool(void *handle);
  * Return: true if in interrupt context, false otherwise
  */
 bool cam_in_interrupt_context(void);
+
+/**
+ * cam_compat_iommu_set_fault_handler() - Set IOMMU fault handler
+ *
+ * Wraps iommu_set_fault_handler / qcom_iommu_set_fault_handler depending on
+ * kernel version.
+ * - >= 6.18.20: Uses qcom_iommu_set_fault_handler()
+ * - <  6.18.20: Uses iommu_set_fault_handler()
+ */
+void cam_compat_iommu_set_fault_handler(struct iommu_domain *domain,
+	iommu_fault_handler_t handler, void *token);
 
 #endif /* _CAM_COMPAT_H_ */
