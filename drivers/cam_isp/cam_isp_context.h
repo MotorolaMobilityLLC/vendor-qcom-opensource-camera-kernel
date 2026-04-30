@@ -482,6 +482,11 @@ struct cam_isp_context_flags {
  * @subscribe_event:           The irq event mask that CRM subscribes to, IFE
  *                             will invoke CRM cb at those event.
  * @bubble_frame_cnt:          Count of the frame after bubble
+ * @rup_miss_applied_cnt:      Count of consecutive normal epochs where RUP was
+ *                             not received while in APPLIED state with
+ *                             bubble_recover_dis set. Reset on real RUP arrival
+ *                             or context reset. Recovery is forced after 3
+ *                             consecutive misses.
  * @aeb_error_cnt:             Count number of times a specific AEB error scenario is
  *                             enountered
  * @out_of_sync_cnt:           Out of sync error count for AEB
@@ -540,6 +545,7 @@ struct cam_isp_context {
 	int32_t                               active_req_cnt;
 	uint32_t                              subscribe_event;
 	uint32_t                              bubble_frame_cnt;
+	uint32_t                              rup_miss_applied_cnt;
 	uint32_t                              aeb_error_cnt;
 	uint32_t                              out_of_sync_cnt;
 	uint32_t                              congestion_cnt;

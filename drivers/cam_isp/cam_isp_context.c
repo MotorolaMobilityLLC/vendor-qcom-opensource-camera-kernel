@@ -4343,6 +4343,8 @@ static int __cam_isp_ctx_reg_upd_in_applied_state(
 				ctx_isp->boot_timestamp%NSEC_PER_SEC);
 	}
 
+	ctx_isp->rup_miss_applied_cnt = 0;
+
 	/*
 	 * This function only called directly from applied and bubble applied
 	 * state so change substate here.
@@ -4734,27 +4736,59 @@ static int __cam_isp_ctx_epoch_in_applied(struct cam_isp_context *ctx_isp,
 	}
 
 	if (ctx_isp->flags.bubble_recover_dis && !ctx_isp->flags.sfe_en) {
+		/*
+		 * Early epoch opens the apply window; being in APPLIED here is
+		 * expected — RUP will arrive before normal epoch.
+		 */
+		if (epoch_done_event_data->start_early_apply)
+			return 0;
+
 		if (atomic_read(&ctx_isp->unserved_rup)) {
-			CAM_INFO(CAM_ISP, "Processed a unserved rup, ctx:%u link: 0x%x",
+			CAM_INFO(CAM_ISP, "Processed unserved rup, ctx:%u link: 0x%x",
 				ctx->ctx_id, ctx->link_hdl);
-			__cam_isp_ctx_reg_upd_in_applied_state(ctx_isp, NULL);
-			irq_ops = &ctx_isp->substate_machine_irq[ctx_isp->substate_activated];
-			if (irq_ops->irq_ops[CAM_ISP_HW_EVENT_EPOCH])
-				irq_ops->irq_ops[CAM_ISP_HW_EVENT_EPOCH](ctx_isp, evt_data);
-			else
-				CAM_DBG(CAM_ISP,
-					"No handle function for Substate[%s], evt id %d, ctx:%u link: 0x%x",
-					__cam_isp_ctx_substate_val_to_type(
-					ctx_isp->substate_activated),
-					CAM_ISP_HW_EVENT_EPOCH,
-					ctx->ctx_id, ctx->link_hdl);
 			atomic_set(&ctx_isp->unserved_rup, 0);
+			ctx_isp->rup_miss_applied_cnt = 0;
 		} else {
-			CAM_INFO(CAM_ISP, "Bubble Recovery Disabled");
+			ctx_isp->rup_miss_applied_cnt++;
+			CAM_INFO(CAM_ISP,
+				"Bubble Recovery Disabled, missed RUP cnt:%u ctx:%u link: 0x%x",
+				ctx_isp->rup_miss_applied_cnt,
+				ctx->ctx_id, ctx->link_hdl);
+			if (ctx_isp->rup_miss_applied_cnt < 3) {
+				__cam_isp_ctx_send_sof_timestamp(ctx_isp, 0,
+					CAM_REQ_MGR_SOF_EVENT_SUCCESS);
+				ctx_isp->last_sof_timestamp = ctx_isp->sof_timestamp_val;
+				return 0;
+			}
+			CAM_WARN(CAM_ISP,
+				"Missed RUP for %u consecutive epochs, forcing recovery ctx:%u link: 0x%x",
+				ctx_isp->rup_miss_applied_cnt,
+				ctx->ctx_id, ctx->link_hdl);
+			ctx_isp->rup_miss_applied_cnt = 0;
+		}
+
+		if (list_empty(&ctx->wait_req_list)) {
+			CAM_WARN(CAM_ISP,
+				"No wait req in APPLIED with bubble_recover_dis, transition to SOF ctx:%u link: 0x%x",
+				ctx->ctx_id, ctx->link_hdl);
 			__cam_isp_ctx_send_sof_timestamp(ctx_isp, 0,
 				CAM_REQ_MGR_SOF_EVENT_SUCCESS);
 			ctx_isp->last_sof_timestamp = ctx_isp->sof_timestamp_val;
+			ctx_isp->substate_activated = CAM_ISP_CTX_ACTIVATED_SOF;
+			return 0;
 		}
+
+		__cam_isp_ctx_reg_upd_in_applied_state(ctx_isp, NULL);
+		irq_ops = &ctx_isp->substate_machine_irq[ctx_isp->substate_activated];
+		if (irq_ops->irq_ops[CAM_ISP_HW_EVENT_EPOCH])
+			irq_ops->irq_ops[CAM_ISP_HW_EVENT_EPOCH](ctx_isp, evt_data);
+		else
+			CAM_DBG(CAM_ISP,
+				"No handle function for Substate[%s], evt id %d, ctx:%u link: 0x%x",
+				__cam_isp_ctx_substate_val_to_type(
+				ctx_isp->substate_activated),
+				CAM_ISP_HW_EVENT_EPOCH,
+				ctx->ctx_id, ctx->link_hdl);
 		return 0;
 	}
 
@@ -10188,10 +10222,12 @@ static inline void __cam_isp_context_reset_ctx_params(
 	ctx_isp->frame_id = 0;
 	ctx_isp->sof_timestamp_val = 0;
 	ctx_isp->boot_timestamp = 0;
+	ctx_isp->last_sof_timestamp = 0;
 	ctx_isp->active_req_cnt = 0;
 	ctx_isp->reported_req_id = 0;
 	ctx_isp->reported_frame_id = 0;
 	ctx_isp->bubble_frame_cnt = 0;
+	ctx_isp->rup_miss_applied_cnt = 0;
 	ctx_isp->congestion_cnt = 0;
 	ctx_isp->recovery_req_id = 0;
 	ctx_isp->aeb_error_cnt = 0;
