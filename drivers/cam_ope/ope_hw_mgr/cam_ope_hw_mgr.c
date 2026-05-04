@@ -2103,6 +2103,13 @@ static int cam_ope_mgr_process_cmd_io_buf_req(struct cam_ope_hw_mgr *hw_mgr,
 
 	in_frame_process = (struct ope_frame_process *)frame_process_addr;
 
+	if (!in_frame_process->batch_size ||
+		in_frame_process->batch_size > OPE_MAX_BATCH_SIZE) {
+		CAM_ERR(CAM_OPE, "Invalid batch_size: %u",
+			in_frame_process->batch_size);
+		return -EINVAL;
+	}
+
 	ope_request->num_batch = in_frame_process->batch_size;
 
 	for (i = 0; i < in_frame_process->batch_size; i++) {
@@ -2227,7 +2234,13 @@ static int cam_ope_mgr_process_cmd_io_buf_req(struct cam_ope_hw_mgr *hw_mgr,
 					CAM_ERR(CAM_OPE, "Invalid length");
 					return -EINVAL;
 				}
-
+				if (in_io_buf->plane_offset[k] >= len) {
+					CAM_ERR(CAM_OPE,
+						"Invalid plane_offset %u >= buf len %zu for rsc %d plane %d",
+						in_io_buf->plane_offset[k], len,
+						in_io_buf->resource_type, k);
+					return -EINVAL;
+				}
 				iova_addr += in_io_buf->plane_offset[k];
 				CAM_DBG(CAM_OPE,
 					"E rsc %d stripes %d dir %d plane %d",
@@ -2244,6 +2257,15 @@ static int cam_ope_mgr_process_cmd_io_buf_req(struct cam_ope_hw_mgr *hw_mgr,
 					stripe_info->format = in_io_buf->format;
 					stripe_info->s_location =
 						in_stripe_info->stripe_location;
+					if (stripe_info->offset >=
+						(len - in_io_buf->plane_offset[k])) {
+						CAM_ERR(CAM_OPE,
+							"Invalid stripe offset %u >= remaining len %zu rsc %d",
+							stripe_info->offset,
+							(len - in_io_buf->plane_offset[k]),
+							in_io_buf->resource_type);
+						return -EINVAL;
+					}
 					stripe_info->iova_addr =
 						iova_addr + stripe_info->offset;
 					stripe_info->width =
@@ -3766,7 +3788,7 @@ static int cam_ope_mgr_hw_open_u(void *hw_priv, void *fw_download_args)
 	return rc;
 }
 
-static cam_ope_mgr_hw_close_u(void *hw_priv, void *hw_close_args)
+static int cam_ope_mgr_hw_close_u(void *hw_priv, void *hw_close_args)
 {
 	struct cam_ope_hw_mgr *hw_mgr;
 	int rc = 0;
