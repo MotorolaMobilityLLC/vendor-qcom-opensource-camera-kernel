@@ -2174,9 +2174,9 @@ static int cam_generic_fence_handle_sync_release(
 		fence_input_info->num_fences_processed++;
 		/* Reset fields */
 		fence_cfg->reason_code = 0;
-		check_for_dma_release.sync_created_with_dma = false;
+		check_for_dma_release.dma_fence_row_idx = -1;
 		check_for_dma_release.dma_fence_fd = fence_cfg->dma_fence_fd;
-		check_for_synx_release.sync_created_with_synx = false;
+		check_for_synx_release.synx_obj_row_idx = -1;
 		check_for_synx_release.synx_obj = fence_cfg->synx_obj;
 
 		rc = cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
@@ -2192,9 +2192,9 @@ static int cam_generic_fence_handle_sync_release(
 
 		fence_sel_mask = fence_cfg->fence_sel_mask;
 		if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &fence_sel_mask)) {
-			if (!check_for_dma_release.sync_created_with_dma) {
+			if (check_for_dma_release.dma_fence_row_idx < 0) {
 				CAM_ERR(CAM_SYNC,
-					"Failed to release dma fence fd: %d with sync_obj: %d, not created together",
+					"Failed to release dma fence fd: %d with sync_obj: %d, not associated",
 					fence_cfg->dma_fence_fd, fence_cfg->sync_obj);
 				failed = true;
 				fence_cfg->reason_code = -EPERM;
@@ -2218,9 +2218,9 @@ static int cam_generic_fence_handle_sync_release(
 #if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
 		/* Release associated synx obj */
 		if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &fence_sel_mask)) {
-			if (!check_for_synx_release.sync_created_with_synx) {
+			if (check_for_synx_release.synx_obj_row_idx < 0) {
 				CAM_ERR(CAM_SYNC,
-					"Failed to release synx_obj: %d with sync_obj: %d, not created together",
+					"Failed to release synx_obj: %d with sync_obj: %d, not associated",
 					fence_cfg->synx_obj, fence_cfg->sync_obj);
 				failed = true;
 				fence_cfg->reason_code = -EPERM;
