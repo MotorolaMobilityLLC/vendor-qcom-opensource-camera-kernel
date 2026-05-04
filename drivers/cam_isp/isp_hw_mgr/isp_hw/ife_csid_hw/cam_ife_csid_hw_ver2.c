@@ -251,7 +251,9 @@ static bool cam_ife_csid_ver2_disable_sof_retime(
 	if (path_data->path_cfg.sfe_shdr || path_data->path_cfg.lcr_en)
 		return true;
 
-	if (csid_hw->flags.rdi_lcr_en && res->res_id == CAM_IFE_PIX_PATH_RES_PPP)
+	if (csid_hw->flags.rdi_lcr_en &&
+		((res->res_id == CAM_IFE_PIX_PATH_RES_PPP) ||
+		(res->res_id == CAM_IFE_PIX_PATH_RES_PPP_1)))
 		return true;
 
 	return false;
@@ -2611,6 +2613,57 @@ void cam_ife_csid_hw_ver2_rdi_line_buffer_conflict_handler(
 
 }
 
+void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(
+	void *csid)
+{
+	struct cam_ife_csid_ver2_hw       *csid_hw  = csid;
+	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
+	struct cam_hw_soc_info            *soc_info = &csid_hw->hw_info->soc_info;
+	void __iomem                      *base =
+		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
+	struct cam_ife_csid_ver2_path_reg_info *path_reg;
+	uint32_t i = 0, value = 0;
+	uint8_t *log_buf = csid_hw->log_buf;
+	size_t len = 0;
+	struct cam_ife_csid_ver2_path_data *path_data = NULL;
+	struct cam_isp_resource_node *res = NULL;
+
+	if (csid_reg->cmn_reg->num_ppp == 1) {
+		CAM_ERR(CAM_ISP, "num ppp is 1, this error cannot happen");
+		return;
+	}
+
+	memset(log_buf, 0x0, sizeof(uint8_t) * CAM_IFE_CSID_LOG_BUF_LEN);
+
+	value = cam_io_r_mb(base + csid_reg->cmn_reg->ppp_output_sel_cfg0_addr);
+
+	CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len, "PPP output sel %d", value);
+
+	for (i = 0; i < csid_reg->cmn_reg->num_ppp; i++) {
+		if (i == 0) {
+			res  = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP];
+			path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP];
+		} else {
+			res  = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1];
+			path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP_1];
+		}
+
+		path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+		if (!path_data)
+			continue;
+
+		value = cam_io_r_mb(base + path_reg->pix_store_cfg0_addr);
+
+		if (value & BIT(path_reg->pix_store_en_shift_val))
+			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+				"Line Buffer enabled for PPP%d", i);
+	}
+
+	if (len)
+		CAM_ERR(CAM_ISP, "CSID[%u] %s", csid_hw->hw_intf->hw_idx, log_buf);
+
+}
+
 void cam_ife_csid_hw_ver2_drv_err_handler(void *csid)
 {
 	struct cam_ife_csid_ver2_hw       *csid_hw  = csid;
@@ -4522,6 +4575,7 @@ static int cam_ife_csid_hw_ver2_prepare_config_path_data(
 	case CAM_IFE_PIX_PATH_RES_IPP_1:
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 	case CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 
 		for (i = 0; i < CAM_ISP_VC_DT_CFG; i++) {
 			if (cid_data->vc_dt[i].valid &&
@@ -4982,6 +5036,7 @@ static bool cam_ife_csid_hw_ver2_use_master_slave_cfg(
 			ret = true;
 		break;
 	case CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 		if (csid_hw->flags.rdi_lcr_en || path_reg->use_master_slave_default)
 			ret = true;
 		break;
@@ -5033,6 +5088,9 @@ static void cam_ife_csid_ver2_res_master_slave_cfg(struct cam_ife_csid_ver2_hw *
 		break;
 	case CAM_IFE_PIX_PATH_RES_PPP:
 		val |= BIT(csid_reg->cmn_reg->shdr_slave_ppp_shift);
+		break;
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
+		val |= BIT(csid_reg->cmn_reg->shdr_slave_ppp1_shift);
 		break;
 	default:
 		break;
@@ -5428,7 +5486,9 @@ static int cam_ife_csid_ver2_init_config_pxl_path(
 		if (!(csid_hw->debug_info.debug_val &
 				CAM_IFE_CSID_DEBUG_DISABLE_EARLY_EOF) &&
 			cmn_reg->early_eof_supported && path_cfg->crop_enable &&
-			!(csid_hw->flags.rdi_lcr_en && res->res_id == CAM_IFE_PIX_PATH_RES_PPP))
+			!(csid_hw->flags.rdi_lcr_en &&
+			((res->res_id == CAM_IFE_PIX_PATH_RES_PPP) ||
+			(res->res_id == CAM_IFE_PIX_PATH_RES_PPP_1))))
 			cfg1 |= (1 << path_reg->early_eof_en_shift_val);
 
 		if (csid_hw->debug_info.debug_val &
@@ -5494,6 +5554,7 @@ cam_ife_csid_ver2_get_path_bh(int res_id)
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 		return cam_ife_csid_ver2_ipp_bottom_half;
 	case CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 		return cam_ife_csid_ver2_ppp_bottom_half;
 	default:
 		return NULL;
@@ -6096,6 +6157,7 @@ static int cam_ife_csid_ver2_enable_path(
 	case CAM_IFE_PIX_PATH_RES_IPP_1:
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 	case CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 		if (path_data->path_cfg.sync_mode == CAM_ISP_HW_SYNC_SLAVE)
 			return 0;
 		break;
@@ -6126,6 +6188,73 @@ static int cam_ife_csid_ver2_enable_path(
 end:
 	/* Change state even if we don't configure start cmd */
 	res->res_state = CAM_ISP_RESOURCE_STATE_STREAMING;
+	return 0;
+}
+
+static int cam_ife_csid_ver2_set_ppp_switch(
+	struct cam_ife_csid_ver2_hw         *csid_hw,
+	struct cam_csid_ppp_switch_args     *ppp_args)
+{
+	struct cam_ife_csid_ver2_reg_info   *csid_reg;
+	struct cam_cdm_utils_ops            *cdm_util_ops;
+	struct cam_isp_resource_node        *ppp_res;
+	uint32_t                             reg_val_pair[2];
+	uint32_t                             size;
+	uint32_t                             ppp_output_sel;
+
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
+
+	if (!csid_reg->cmn_reg->ppp_output_sel_cfg0_addr) {
+		CAM_ERR(CAM_ISP, "CSID:%u PPP switch not supported",
+			csid_hw->hw_intf->hw_idx);
+		return -EINVAL;
+	}
+
+	if (ppp_args->ppp_output_sel_mask & BIT(0)) {
+		ppp_res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP];
+		ppp_output_sel = 0;
+	} else if (ppp_args->ppp_output_sel_mask & BIT(1)) {
+		ppp_res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1];
+		ppp_output_sel = 1;
+	} else {
+		CAM_ERR(CAM_ISP, "CSID:%u invalid sel mask 0x%x",
+			csid_hw->hw_intf->hw_idx, ppp_args->ppp_output_sel_mask);
+		return -EINVAL;
+	}
+
+	if (ppp_res->res_state < CAM_ISP_RESOURCE_STATE_RESERVED) {
+		CAM_ERR(CAM_ISP, "CSID:%u PPP state %d incorrect",
+			csid_hw->hw_intf->hw_idx, ppp_res->res_state);
+		return -EINVAL;
+	}
+
+	cdm_util_ops = (struct cam_cdm_utils_ops *)ppp_res->cdm_ops;
+	if (!cdm_util_ops) {
+		CAM_ERR(CAM_ISP, "CSID:%u Invalid cdm_ops for PPP switch",
+			csid_hw->hw_intf->hw_idx);
+		return -EINVAL;
+	}
+
+	size = cdm_util_ops->cdm_required_size_reg_random(1);
+	/* cdm_required_size_reg_random returns dwords; convert to bytes */
+	if ((size * 4) > ppp_args->cmd.size) {
+		CAM_ERR(CAM_ISP,
+			"CSID:%u buf size:%d not sufficient for PPP switch, expected:%d",
+			csid_hw->hw_intf->hw_idx,
+			ppp_args->cmd.size, (size * 4));
+		return -EINVAL;
+	}
+
+	reg_val_pair[0] = csid_reg->cmn_reg->ppp_output_sel_cfg0_addr;
+	reg_val_pair[1] = ppp_output_sel;
+
+	cdm_util_ops->cdm_write_regrandom(ppp_args->cmd.cmd_buf_addr, 1, reg_val_pair);
+	ppp_args->cmd.used_bytes = size * 4;
+
+	CAM_DBG(CAM_ISP, "CSID:%u PPP switch CDM: ppp_output_sel=%u offset=0x%x",
+		csid_hw->hw_intf->hw_idx, ppp_output_sel,
+		csid_reg->cmn_reg->ppp_output_sel_cfg0_addr);
+
 	return 0;
 }
 
@@ -6950,10 +7079,26 @@ static int cam_ife_csid_ver2_enable_hw(
 			csid_reg->csi2_reg->irq_clear_addr[CAM_IFE_CSID_RX2_IRQ_STATUS_REG1]);
 	}
 
-	path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP];
-	if (csid_reg->cmn_reg->num_ppp)
+	for (i = 0; i < csid_reg->cmn_reg->num_ppp; i++) {
+		switch (i) {
+		case 0:
+			path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP];
+			break;
+		case 1:
+			path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP_1];
+			break;
+		default:
+			path_reg = NULL;
+			break;
+		}
+
+		if (!path_reg) {
+			CAM_ERR(CAM_ISP, "Unsupported num_pix:%d", i);
+			return -EINVAL;
+		}
 		cam_io_w_mb(csid_reg->cmn_reg->ppp_irq_mask_all,
 			(mem_base + path_reg->irq_clear_addr));
+	}
 
 	for (i = 0; i < csid_reg->cmn_reg->num_rdis; i++) {
 		path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_RDI_0 + i];
@@ -7285,6 +7430,7 @@ static int cam_ife_csid_ver2_deinit_hw(void *hw_priv,
 	case CAM_IFE_PIX_PATH_RES_IPP_1:
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 	case  CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 	case CAM_IFE_PIX_PATH_RES_RDI_0:
 	case CAM_IFE_PIX_PATH_RES_RDI_1:
 	case CAM_IFE_PIX_PATH_RES_RDI_2:
@@ -7486,6 +7632,7 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 
 			break;
 		case  CAM_IFE_PIX_PATH_RES_PPP:
+		case CAM_IFE_PIX_PATH_RES_PPP_1:
 			rc = cam_ife_csid_ver2_program_ppp_path(csid_hw, res, &rup_aup_mask);
 			if (rc)
 				goto end;
@@ -7507,6 +7654,15 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 			break;
 		}
 	}
+
+	/*
+	 * Dynamic PPP Switch: reset MUX_SEL to 0 (PPP0 active) at every stream start.
+	 * Guard on num_ppp > 1 since ppp_output_sel_cfg0_addr is also defined on
+	 * pre-1290 chipsets via common_reg_v1.h.
+	 */
+	if ((csid_reg->cmn_reg->num_ppp > 1) && !start_args->is_internal_start)
+		cam_io_w_mb(0, csid_clc_membase +
+			csid_reg->cmn_reg->ppp_output_sel_cfg0_addr);
 
 	/*
 	 * For targets with MINK based API support, hand over relevant parameters
@@ -9527,6 +9683,10 @@ static int cam_ife_csid_ver2_process_cmd(void *hw_priv,
 	case CAM_ISP_HW_CMD_TRIGGER_ERR_NO_FAULT_STREAM:
 		rc = cam_ife_csid_ver2_trigger_err_irq(csid_hw, cmd_args, arg_size);
 		break;
+	case CAM_IFE_CSID_SET_PPP_SWITCH:
+		rc = cam_ife_csid_ver2_set_ppp_switch(csid_hw,
+			(struct cam_csid_ppp_switch_args *)cmd_args);
+		break;
 	default:
 		CAM_ERR(CAM_ISP, "CSID:%u unsupported cmd:%d",
 			csid_hw->hw_intf->hw_idx, cmd_type);
@@ -9583,6 +9743,8 @@ static void cam_ife_csid_ver2_free_res(struct cam_ife_csid_ver2_hw *csid_hw)
 	csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP_2].res_priv = NULL;
 	CAM_MEM_FREE(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_priv);
 	csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_priv = NULL;
+	CAM_MEM_FREE(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1].res_priv);
+	csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1].res_priv = NULL;
 }
 
 static int cam_ife_ver2_hw_alloc_res(
@@ -9681,6 +9843,28 @@ static int cam_ife_csid_ver2_hw_init_path_res(
 
 		scnprintf(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_name,
 			CAM_ISP_RES_NAME_LEN, "PPP");
+
+		/* Initialize PPP1 resource (Dynamic PPP Switch — 1290 only) */
+		if (csid_reg->cmn_reg->num_ppp > 1) {
+			res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1];
+			rc = cam_ife_ver2_hw_alloc_res(
+				res,
+				CAM_ISP_RESOURCE_PIX_PATH,
+				csid_hw->hw_intf,
+				CAM_IFE_PIX_PATH_RES_PPP_1);
+			if (rc) {
+				CAM_ERR(CAM_ISP, "CSID: %u PPP1 res init fail",
+					csid_hw->hw_intf->hw_idx);
+				goto free_res;
+			}
+
+			path_data = res->res_priv;
+			path_data->reg_offsets =
+				csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP_1];
+
+			scnprintf(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1].res_name,
+				CAM_ISP_RES_NAME_LEN, "PPP1");
+		}
 	}
 
 	/* Initialize the RDI resource */
@@ -9864,6 +10048,22 @@ static int cam_ife_csid_hw_init_irq(
 				"CSID:%u Failed to init CSID ppp irq controller rc = %d",
 				csid_hw->hw_intf->hw_idx, rc);
 			goto deinit_controller;
+		}
+
+		/* Initialize PPP1 IRQ controller (Dynamic PPP Switch — 1290 only) */
+		if (csid_reg->cmn_reg->num_ppp > 1) {
+			snprintf(name, CAM_CSID_IRQ_CTRL_NAME_LEN, "csid%d_ppp1",
+				csid_hw->hw_intf->hw_idx);
+			rc = cam_irq_controller_init(name, mem_base,
+				csid_reg->path_irq_reg_info[CAM_IFE_PIX_PATH_RES_PPP_1],
+				&csid_hw->path_irq_controller[CAM_IFE_PIX_PATH_RES_PPP_1]);
+
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"CSID:%u Failed to init CSID ppp1 irq controller rc = %d",
+					csid_hw->hw_intf->hw_idx, rc);
+				goto deinit_controller;
+			}
 		}
 	}
 

@@ -36,7 +36,15 @@ static int cam_ife_csid_1290_override_cb(void *hw_info)
 	/* Override values over the base values */
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)core_info->csid_reg;
 
-	/* TODO: Add CSID 1290 specific register overrides here */
+	/* 1290 has two PPP paths (PPP0 + PPP1) for Dynamic PPP Switch */
+	csid_reg->cmn_reg->num_ppp = 2;
+
+	/*
+	 * 1290-specific FATAL IRQ: TOP_IRQ_STATUS_2 bit[8] fires if both
+	 * PPP0 and PPP1 are enabling pixel store.
+	 * Add to top_err_irq_mask[1] (TOP_IRQ_2 index).
+	 */
+	csid_reg->cmn_reg->top_err_irq_mask[1] |= BIT(8);
 
 	return 0;
 }

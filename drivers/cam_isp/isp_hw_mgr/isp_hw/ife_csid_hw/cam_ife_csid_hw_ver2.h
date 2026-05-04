@@ -558,6 +558,7 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t aup_cmd_addr;
 	uint32_t offline_cmd_addr;
 	uint32_t shdr_master_slave_cfg_addr;
+	uint32_t ppp_output_sel_cfg0_addr;
 	uint32_t top_irq_status_addr[CAM_IFE_CSID_TOP_IRQ_STATUS_REG_MAX];
 	uint32_t top_irq_mask_addr[CAM_IFE_CSID_TOP_IRQ_STATUS_REG_MAX];
 	uint32_t top_irq_clear_addr[CAM_IFE_CSID_TOP_IRQ_STATUS_REG_MAX];
@@ -645,6 +646,7 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t mup_shift_val;
 	uint32_t rup_aup_set_shift_val;
 	uint32_t shdr_slave_ppp_shift;
+	uint32_t shdr_slave_ppp1_shift;
 	uint32_t shdr_slave_rdi2_shift;
 	uint32_t shdr_slave_rdi1_shift;
 	uint32_t shdr_master_rdi0_shift;
@@ -908,6 +910,7 @@ void cam_ife_csid_ver2_print_illegal_programming_irq_status(void *csid_hw, void 
 void cam_ife_csid_ver2_print_format_measure_info(void *csid_hw, void *res);
 void cam_ife_csid_hw_ver2_mup_mismatch_handler(void *csid_hw, void *res);
 void cam_ife_csid_hw_ver2_rdi_line_buffer_conflict_handler(void *csid_hw);
+void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(void *csid_hw);
 void cam_ife_csid_hw_ver2_drv_err_handler(void *csid);
 
 

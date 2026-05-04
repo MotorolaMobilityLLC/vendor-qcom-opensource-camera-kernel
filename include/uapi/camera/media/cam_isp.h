@@ -145,6 +145,7 @@
 #define CAM_ISP_GENERIC_BLOB_TYPE_EXP_ORDER_UPDATE          35
 #define CAM_ISP_GENERIC_BLOB_TYPE_FRAMEHEADER_CFG           36
 #define CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH_V2    37
+#define CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG    38
 
 #define CAM_ISP_VC_DT_CFG                4
 #define CAM_ISP_INVALID_VC_VALUE         0xFFFF
@@ -171,6 +172,7 @@
 #define CAM_ISP_RDI4_PATH         0x80
 #define CAM_ISP_PXL1_PATH         0x100
 #define CAM_ISP_PXL2_PATH         0x200
+#define CAM_ISP_PPP1_PATH         0x400
 
 /*
  * Multi Context Mask
@@ -1636,6 +1638,26 @@ struct cam_isp_path_exp_order_update {
 	__u32                                   valid_params_mask;
 	__u32                                   params[4];
 	struct cam_isp_per_path_exp_info        exp_info[];
+};
+
+/**
+ * struct cam_isp_dynamic_ppp_switch_cfg - Dynamic PPP path switch config
+ *        Sent as blob type CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG.
+ *        Selects which PPP path feeds TFE; takes effect on next RDI0 RUP.
+ *        Only valid on platforms with num_ppp > 1 (Titan 1290+, set in 1290 override_cb).
+ *
+ * @ppp_output_sel_mask    : PPP output path selection mask
+ *                           BIT(0) = PPP0 path (default)
+ *                           BIT(1) = PPP1 path
+ * @num_valid_params       : Number of valid params being used
+ * @valid_param_mask       : Indicate the exact params being used
+ * @params                 : Params for future change
+ */
+struct cam_isp_dynamic_ppp_switch_cfg {
+	__u32 ppp_output_sel_mask;
+	__u32 num_valid_params;
+	__u32 valid_param_mask;
+	__u32 params[5];
 };
 
 #define CAM_ISP_ACQUIRE_COMMON_VER0         0x1000

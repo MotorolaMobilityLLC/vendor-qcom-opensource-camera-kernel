@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/iopoll.h>
@@ -601,6 +601,8 @@ int cam_ife_csid_convert_res_to_irq_reg(uint32_t res_id)
 		return CAM_IFE_CSID_IRQ_REG_IPP_1;
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 		return CAM_IFE_CSID_IRQ_REG_IPP_2;
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
+		return CAM_IFE_CSID_IRQ_REG_PPP_1;
 	default:
 		return CAM_IFE_CSID_IRQ_REG_MAX;
 	}

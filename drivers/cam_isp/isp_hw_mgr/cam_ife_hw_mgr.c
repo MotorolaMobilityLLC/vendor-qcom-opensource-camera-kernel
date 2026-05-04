@@ -43,7 +43,7 @@
 	(CAM_ISP_PACKET_META_GENERIC_BLOB_COMMON + 1)
 
 #define CAM_ISP_GENERIC_BLOB_TYPE_MAX               \
-	(CAM_ISP_GENERIC_BLOB_TYPE_CSID_QCFA_CONFIG + 1)
+	(CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG + 1)
 
 #define MAX_INTERNAL_RECOVERY_ATTEMPTS    1
 
@@ -3559,7 +3559,10 @@ static int cam_convert_res_id_to_hw_path(int res_id, int csid_res_id)
 	if (res_id == CAM_ISP_HW_VFE_IN_LCR) {
 		return CAM_ISP_LCR_PATH;
 	} else if (res_id == CAM_ISP_HW_VFE_IN_PDLIB) {
-		return CAM_ISP_PPP_PATH;
+		if (csid_res_id == CAM_IFE_PIX_PATH_RES_PPP_1)
+			return CAM_ISP_PPP1_PATH;
+		else
+			return CAM_ISP_PPP_PATH;
 	} else if (res_id == CAM_ISP_HW_VFE_IN_CAMIF) {
 		if (csid_res_id == CAM_IFE_PIX_PATH_RES_IPP_1)
 			return CAM_ISP_PXL1_PATH;
@@ -3718,7 +3721,8 @@ static int cam_ife_hw_mgr_acquire_res_sfe_src(
 		if (csid_res->num_children)
 			continue;
 
-		if (csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP)
+		if ((csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP) ||
+			(csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP_1))
 			continue;
 
 		switch (csid_res->res_id) {
@@ -4217,7 +4221,8 @@ static int cam_ife_hw_mgr_acquire_res_ife_src(
 		if (acquire_lcr && csid_res->res_id != CAM_IFE_PIX_PATH_RES_IPP)
 			continue;
 
-		if (csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP && !acquire_ppp)
+		if (((csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP) ||
+			(csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP_1)) && !acquire_ppp)
 			continue;
 
 		/*
@@ -4285,6 +4290,7 @@ static int cam_ife_hw_mgr_acquire_res_ife_src(
 
 			break;
 		case CAM_IFE_PIX_PATH_RES_PPP:
+		case CAM_IFE_PIX_PATH_RES_PPP_1:
 			vfe_acquire.vfe_in.res_id = CAM_ISP_HW_VFE_IN_PDLIB;
 			vfe_acquire.vfe_in.sync_mode = CAM_ISP_HW_SYNC_NONE;
 
@@ -4594,6 +4600,9 @@ static int cam_ife_mgr_util_process_csid_path_res(
 	case CAM_ISP_PPP_PATH:
 		*path_res_id = CAM_IFE_PIX_PATH_RES_PPP;
 		break;
+	case CAM_ISP_PPP1_PATH:
+		*path_res_id = CAM_IFE_PIX_PATH_RES_PPP_1;
+		break;
 	default:
 		CAM_ERR(CAM_ISP, "Invalid csid path ID: 0x%x", path_id);
 		return -EINVAL;
@@ -4620,15 +4629,19 @@ static int cam_ife_hw_mgr_acquire_res_ife_csid_pxl(
 		if (in_port->major_ver == 3) {
 			rc = cam_ife_mgr_util_process_csid_path_res(in_port->path_id, &path_res_id);
 			if (rc) {
-				CAM_ERR(CAM_ISP, "Error in processing csid path resource rc:%d",
-					rc);
+				CAM_ERR(CAM_ISP,
+					"Error in processing csid path resource rc:%d, path_id:%d",
+					rc, in_port->path_id);
 				goto end;
 			}
 		} else {
 			path_res_id = CAM_IFE_PIX_PATH_RES_IPP;
 		}
 	} else {
-		path_res_id = CAM_IFE_PIX_PATH_RES_PPP;
+		if ((in_port->major_ver == 3) && (in_port->path_id == CAM_ISP_PPP1_PATH))
+			path_res_id = CAM_IFE_PIX_PATH_RES_PPP_1;
+		else
+			path_res_id = CAM_IFE_PIX_PATH_RES_PPP;
 	}
 
 	rc = cam_ife_hw_mgr_get_res(&ife_ctx->free_res_list, &csid_res);
@@ -12910,6 +12923,88 @@ end:
 	return rc;
 }
 
+static int cam_isp_blob_ppp_switch_update(
+	uint32_t                                    blob_type,
+	struct cam_isp_generic_blob_info           *blob_info,
+	struct cam_isp_dynamic_ppp_switch_cfg      *switch_cfg,
+	struct cam_hw_prepare_update_args          *prepare)
+{
+	struct cam_ife_hw_mgr_ctx               *ife_mgr_ctx;
+	struct cam_isp_hw_mgr_res               *hw_mgr_res;
+	struct cam_isp_resource_node            *isp_res;
+	struct cam_hw_intf                      *hw_intf;
+	struct cam_csid_ppp_switch_args          ppp_switch_args;
+	struct cam_kmd_buf_info                 *kmd_buf_info;
+	uint32_t                                 total_used_bytes = 0;
+	uint32_t                                 kmd_buf_remain_size;
+	int                                      rc = 0;
+
+	ife_mgr_ctx = (struct cam_ife_hw_mgr_ctx *)prepare->ctxt_to_hw_map;
+	if (!ife_mgr_ctx) {
+		CAM_ERR(CAM_ISP, "Invalid ctx");
+		return -EINVAL;
+	}
+
+	if ((switch_cfg->ppp_output_sel_mask != BIT(0)) &&
+		(switch_cfg->ppp_output_sel_mask != BIT(1))) {
+		CAM_ERR(CAM_ISP, "Invalid ppp_output_sel_mask %u, ctx_idx: %u",
+			switch_cfg->ppp_output_sel_mask, ife_mgr_ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	kmd_buf_info = blob_info->kmd_buf_info;
+	ppp_switch_args.ppp_output_sel_mask = switch_cfg->ppp_output_sel_mask;
+
+	list_for_each_entry(hw_mgr_res, &ife_mgr_ctx->res_list_ife_csid, list) {
+		isp_res = hw_mgr_res->hw_res[CAM_ISP_HW_SPLIT_LEFT];
+		if (!isp_res || !isp_res->hw_intf)
+			continue;
+
+		if ((kmd_buf_info->used_bytes + total_used_bytes) < kmd_buf_info->size) {
+			kmd_buf_remain_size = kmd_buf_info->size -
+				(kmd_buf_info->used_bytes + total_used_bytes);
+		} else {
+			CAM_ERR(CAM_ISP,
+				"No free kmd memory for PPP switch, used %u size %u ctx_idx: %u",
+				kmd_buf_info->used_bytes + total_used_bytes,
+				kmd_buf_info->size, ife_mgr_ctx->ctx_index);
+			return -ENOMEM;
+		}
+
+		ppp_switch_args.cmd.cmd_buf_addr = kmd_buf_info->cpu_addr +
+			kmd_buf_info->used_bytes / 4 + total_used_bytes / 4;
+		ppp_switch_args.cmd.size = kmd_buf_remain_size;
+		ppp_switch_args.cmd.used_bytes = 0;
+
+		hw_intf = isp_res->hw_intf;
+		if (hw_intf->hw_ops.process_cmd) {
+			rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+				CAM_IFE_CSID_SET_PPP_SWITCH,
+				&ppp_switch_args,
+				sizeof(ppp_switch_args));
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"PPP switch update failed rc %d ctx_idx: %u",
+					rc, ife_mgr_ctx->ctx_index);
+				return rc;
+			}
+		}
+
+		total_used_bytes += ppp_switch_args.cmd.used_bytes;
+		break;
+	}
+
+	if (total_used_bytes)
+		cam_ife_mgr_update_hw_entries_util(CAM_ISP_IQ_BL,
+			total_used_bytes, kmd_buf_info, prepare,
+			blob_info->entry_added);
+
+	CAM_DBG(CAM_ISP, "PPP switch CDM: ppp_output_sel_mask=0x%x used_bytes=%u ctx_idx: %u",
+		switch_cfg->ppp_output_sel_mask, total_used_bytes, ife_mgr_ctx->ctx_index);
+
+	return rc;
+}
+
 static int cam_isp_packet_generic_blob_handler(void *user_data,
 	uint32_t blob_type, uint32_t blob_size, uint8_t *blob_data)
 {
@@ -13765,6 +13860,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 	case CAM_ISP_GENERIC_BLOB_TYPE_FPS_CONFIG:
 	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH:
 	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH_V2:
+	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG:
 		break;
 	case CAM_ISP_GENERIC_BLOB_TYPE_IRQ_COMP_CFG:
 		{
@@ -14017,7 +14113,6 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 	case CAM_COMMON_BUS_WR_CFG_BLOB: {
 		rc = cam_ife_hw_mgr_handle_common_wr_cfg_blob(ife_mgr_ctx, blob_size,
 			blob_info, blob_data, blob_type);
-
 	}
 		break;
 	default:
@@ -14271,6 +14366,28 @@ static int cam_csid_packet_generic_blob_handler(void *user_data,
 		if (rc)
 			CAM_ERR(CAM_ISP, "Dynamic switch blob update failed, ctx_idx: %u",
 				ife_mgr_ctx->ctx_index);
+	}
+		break;
+	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG: {
+		struct cam_isp_dynamic_ppp_switch_cfg *switch_cfg;
+
+		if (blob_size < sizeof(struct cam_isp_dynamic_ppp_switch_cfg)) {
+			CAM_ERR(CAM_ISP,
+				"Invalid PPP switch blob size %u expected %lu, ctx_idx: %u",
+				blob_size,
+				sizeof(struct cam_isp_dynamic_ppp_switch_cfg),
+				ife_mgr_ctx->ctx_index);
+			return -EINVAL;
+		}
+
+		switch_cfg = (struct cam_isp_dynamic_ppp_switch_cfg *)blob_data;
+
+		rc = cam_isp_blob_ppp_switch_update(blob_type, blob_info,
+			switch_cfg, prepare);
+		if (rc)
+			CAM_ERR(CAM_ISP,
+				"PPP switch update failed rc %d, ctx_idx: %u",
+				rc, ife_mgr_ctx->ctx_index);
 	}
 		break;
 	default:
@@ -14712,6 +14829,7 @@ static int cam_sfe_packet_generic_blob_handler(void *user_data,
 	case CAM_ISP_GENERIC_BLOB_TYPE_VFE_OUT_CONFIG_V2:
 	case CAM_ISP_GENERIC_BLOB_TYPE_EXP_ORDER_UPDATE:
 	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH_V2:
+	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG:
 		break;
 	default:
 		CAM_WARN(CAM_ISP, "Invalid blob type: %u, ctx_idx: %u",

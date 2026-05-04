@@ -75,6 +75,7 @@ enum cam_ife_pix_path_res_id {
 	CAM_IFE_PIX_PATH_RES_UDI_2,
 	CAM_IFE_PIX_PATH_RES_IPP_1,
 	CAM_IFE_PIX_PATH_RES_IPP_2,
+	CAM_IFE_PIX_PATH_RES_PPP_1,
 	CAM_IFE_PIX_PATH_RES_MAX,
 };
 
@@ -401,6 +402,16 @@ struct cam_csid_reset_cfg_args {
  */
 struct cam_csid_reset_out_of_sync_count_args {
 	struct cam_isp_resource_node  *node_res;
+};
+
+/**
+ * struct cam_csid_ppp_switch_args - args for dynamic PPP output select
+ * @ppp_output_sel_mask: BIT(0) = route PPP0, BIT(1) = route PPP1
+ * @cmd:            CDM command buffer for the register write
+ */
+struct cam_csid_ppp_switch_args {
+	uint32_t ppp_output_sel_mask;
+	struct cam_isp_hw_cmd_buf_update cmd;
 };
 
 /**

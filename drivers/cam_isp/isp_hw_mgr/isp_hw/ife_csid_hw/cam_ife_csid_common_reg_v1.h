@@ -380,6 +380,14 @@ static struct cam_ife_csid_top_irq_desc cam_ife_csid_common_reg_v1_top_irq_desc[
 			.desc = "Sensor: Sensor HBI is less than expected HBI",
 			.debug = "Check sensor configuration",
 		},
+		{
+			.bitmask = BIT(8),
+			.err_type = CAM_ISP_HW_ERROR_CSID_OUTPUT_FIFO_OVERFLOW,
+			.err_name = "ERROR_PPP_LINE_BUFFER_CONFLICT",
+			.desc =
+				"System/SW: Multiple PPPs configured to access the same shared line buffer, more of a SW issue that led to this programming",
+			.err_handler = cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler,
+		},
 	},
 };
 
@@ -476,7 +484,15 @@ static char *cam_ife_csid_common_reg_v1_debug_vec_desc[][32] = {
 		"ERROR_SER_INVALID_CTXT_IPP1",
 		"ERROR_SER_CCIF_VIOLATION_IPP1",
 		"FATAL_SENSOR_SWITCH_OUT_OF_SYNC_FRAME_DROP_IPP1",
-		"ERROR_REC_FRAME_DROP_IPP1"
+		"ERROR_REC_FRAME_DROP_IPP1",
+		"ERROR_REC_OVERFLOW_PPP1",
+		"ERROR_CAMIF_CCIF_VIOLATION_PPP1",
+		"ERROR_ILLEGAL_BATCH_ID_PPP1",
+		"ERROR_UNBOUNDED_FRAME_PPP1",
+		"ERROR_SER_INVALID_CTXT_PPP1",
+		"ERROR_SER_CCIF_VIOLATION_PPP1",
+		"FATAL_SENSOR_SWITCH_OUT_OF_SYNC_FRAME_DROP_PPP1",
+		"ERROR_REC_FRAME_DROP_PPP1"
 	}
 };
 
@@ -582,6 +598,13 @@ static struct cam_irq_register_set
 		.clear_reg_offset  = 0x0000020C,
 		.status_reg_offset = 0x00000204,
 		.set_reg_offset    = 0x00000210,
+	},
+	/* PPP1 — index CAM_IFE_CSID_IRQ_REG_PPP_1 */
+	{
+		.mask_reg_offset   = 0x00000334,
+		.clear_reg_offset  = 0x00000338,
+		.status_reg_offset = 0x00000330,
+		.set_reg_offset    = 0x0000033C,
 	},
 };
 
@@ -691,6 +714,14 @@ static struct cam_irq_controller_reg_info
 		.global_set_bitmask    = 0x00000010,
 		.global_irq_cmd_offset = 0x00000110,
 		.skip_global_clear = true,
+	},
+	/* PPP1 — index CAM_IFE_PIX_PATH_RES_PPP_1 */
+	{
+		.num_registers = 1,
+		.irq_reg_set = &cam_ife_csid_common_reg_v1_irq_reg_set[CAM_IFE_CSID_IRQ_REG_PPP_1],
+		.global_set_bitmask    = 0x00000010,
+		.global_irq_cmd_offset = 0x00000110,
+		.skip_global_clear     = true,
 	},
 
 };
@@ -981,6 +1012,139 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.illegal_dt_irq_mask              = 0x80,
 		.rup_aup_set_mask                 = 0x1,
 		.top_irq_mask                     = {0x10,},
+		.rup_miss_irq_mask                = 0x100,
+		.epoch0_shift_val                 = 16,
+		.epoch1_shift_val                 = 0,
+		.sof_retiming_dis_shift           = 5,
+		.disable_sof_retime_default       = true,
+		.use_master_slave_default         = true,
+};
+
+/*
+ * PPP1 path register info — all absolute addresses from
+ * 1290_titan170_clc_csid_g3r0s16_v0_nonsecure.h (Honu/1290 only).
+ * Guarded by csid_reg->cmn_reg->num_ppp > 1 (set to 2 in cam_ife_csid1290.h).
+ * Used as path_reg[CAM_IFE_PIX_PATH_RES_PPP_1].
+ */
+static struct cam_ife_csid_ver2_path_reg_info
+	cam_ife_csid_common_reg_v1_ppp1_reg_info = {
+		/* IRQ registers — PPP1 absolute addresses */
+		.irq_status_addr                  = 0x0330,
+		.irq_mask_addr                    = 0x0334,
+		.irq_clear_addr                   = 0x0338,
+		.irq_set_addr                     = 0x033C,
+		/* Common registers — PPP1 absolute addresses (base = 0x3400, stride = 0x400) */
+		.cfg0_addr                        = 0x3480,
+		.ctrl_addr                        = 0x3488,
+		.debug_clr_cmd_addr               = 0x348C,
+		.multi_vcdt_cfg0_addr             = 0x3490,
+		.multi_vcdt_cfg1_addr             = 0x3484,
+		.bin_cfg0_addr                    = 0x3564,
+		/*
+		 * Pixel-store registers — PPP1 absolute addresses
+		 * (0x38xx block, not symmetric with PPP0 0x50xx)
+		 */
+		.cfg1_addr                        = 0x3880,
+		.pix_store_cfg0_addr              = 0x3884,
+		.sparse_pd_extractor_cfg_addr     = 0x3888,
+		.hcrop_addr                       = 0x388C,
+		.vcrop_addr                       = 0x3890,
+		.pix_drop_pattern_addr            = 0x3894,
+		.pix_drop_period_addr             = 0x3898,
+		.line_drop_pattern_addr           = 0x389C,
+		.line_drop_period_addr            = 0x38A0,
+		.lut_bank_cfg_addr                = 0x38A4,
+		.err_recovery_cfg0_addr           = 0,
+		.err_recovery_cfg1_addr           = 0,
+		.err_recovery_cfg2_addr           = 0,
+		.bin_pd_detect_cfg0_addr          = 0,
+		.bin_pd_detect_cfg1_addr          = 0,
+		.bin_pd_detect_cfg2_addr          = 0,
+		.camif_frame_cfg_addr             = 0x3494,
+		.epoch_irq_cfg_addr               = 0x3554,
+		.epoch0_subsample_ptrn_addr       = 0x3558,
+		.epoch1_subsample_ptrn_addr       = 0x355C,
+		.debug_rup_aup_status             = 0x3498,
+		.debug_camif_1_addr               = 0x349C,
+		.debug_camif_0_addr               = 0x34A0,
+		.frm_drop_pattern_addr            = 0x34B8,
+		.frm_drop_period_addr             = 0x34BC,
+		.irq_subsample_pattern_addr       = 0x34C0,
+		.irq_subsample_period_addr        = 0x34C4,
+		.debug_halt_status_addr           = 0x34A4,
+		.debug_misr_val0_addr             = 0x34A8,
+		.debug_misr_val1_addr             = 0x34AC,
+		.debug_misr_val2_addr             = 0x34B0,
+		.debug_misr_val3_addr             = 0x34B4,
+		.format_measure_cfg0_addr         = 0x34C8,
+		.format_measure_cfg1_addr         = 0x34CC,
+		.format_measure_cfg2_addr         = 0x34D0,
+		.format_measure0_addr             = 0x34D4,
+		.format_measure1_addr             = 0x34D8,
+		.format_measure2_addr             = 0x34DC,
+		.timestamp_curr0_sof_addr         = 0x34E0,
+		.timestamp_curr1_sof_addr         = 0x34E4,
+		.timestamp_perv0_sof_addr         = 0x34E8,
+		.timestamp_perv1_sof_addr         = 0x34EC,
+		.timestamp_curr0_eof_addr         = 0x34F0,
+		.timestamp_curr1_eof_addr         = 0x34F4,
+		.timestamp_perv0_eof_addr         = 0x34F8,
+		.timestamp_perv1_eof_addr         = 0x34FC,
+		.batch_id_cfg0_addr               = 0x3500,
+		.batch_id_cfg1_addr               = 0x3504,
+		.batch_period_cfg_addr            = 0x3508,
+		.batch_stream_id_cfg_addr         = 0x350C,
+		.epoch0_cfg_batch_id0_addr        = 0x3510,
+		.epoch1_cfg_batch_id0_addr        = 0x3514,
+		.epoch0_cfg_batch_id1_addr        = 0x3518,
+		.epoch1_cfg_batch_id1_addr        = 0x351C,
+		.epoch0_cfg_batch_id2_addr        = 0x3520,
+		.epoch1_cfg_batch_id2_addr        = 0x3524,
+		.epoch0_cfg_batch_id3_addr        = 0x3528,
+		.epoch1_cfg_batch_id3_addr        = 0x352C,
+		.epoch0_cfg_batch_id4_addr        = 0x3530,
+		.epoch1_cfg_batch_id4_addr        = 0x3534,
+		.epoch0_cfg_batch_id5_addr        = 0x3538,
+		.epoch1_cfg_batch_id5_addr        = 0x353C,
+		.secure_mask_cfg0                 = 0,
+		.path_batch_status                = 0x3540,
+		.path_frame_id                    = 0x3544,
+		.debug_sim_monitor                = 0x3568,
+
+		/* configurations — same as PPP0 */
+		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+		.resume_frame_boundary            = 1,
+		.start_mode_shift                 = 2,
+		.start_mode_internal              = 0x0,
+		.start_mode_global                = 0x1,
+		.start_mode_master                = 0x2,
+		.start_mode_slave                 = 0x3,
+		.start_master_sel_val             = 3,
+		.start_master_sel_shift           = 4,
+		.binning_supported                = 0x1,
+		.bin_h_en_shift_val               = 18,
+		.bin_en_shift_val                 = 18,
+		.early_eof_en_shift_val           = 16,
+		.pix_store_en_shift_val           = 0,
+		.crop_v_en_shift_val              = 13,
+		.crop_h_en_shift_val              = 12,
+		.drop_v_en_shift_val              = 11,
+		.drop_h_en_shift_val              = 10,
+		.format_measure_en_shift_val      = 4,
+		.timestamp_en_shift_val           = 6,
+		.overflow_ctrl_en                 = 0,
+		.overflow_ctrl_mode_val           = 0x8,
+		.min_hbi_shift_val                = 1,
+		.start_master_sel_shift_val       = 4,
+		.lut_bank_0_sel_val               = 0,
+		.lut_bank_1_sel_val               = 1,
+		.fatal_err_mask                   = 0x2c1c6001,
+		.non_fatal_err_mask               = 0x12000000,
+		.rup_mask                         = 0x20000,
+		.aup_mask                         = 0x20000,
+		.illegal_dt_irq_mask              = 0x80,
+		.rup_aup_set_mask                 = 0x1,
+		.top_irq_mask                     = {0x20,},
 		.rup_miss_irq_mask                = 0x100,
 		.epoch0_shift_val                 = 16,
 		.epoch1_shift_val                 = 0,
@@ -1380,6 +1544,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.rup_aup_cmd_addr                        = 0x011C,
 	.offline_cmd_addr                        = 0x0120,
 	.shdr_master_slave_cfg_addr              = 0x0124,
+	.ppp_output_sel_cfg0_addr                = 0x0320,
 	.multi_sensor_mode_addr                  = 0x0128,
 	.top_irq_status_addr                     = {0x0180, 0x0190},
 	.top_irq_mask_addr                       = {0x0184, 0x0194},
@@ -1458,6 +1623,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.vfr_en_shift_val                        = 0,
 	.mup_shift_val                           = 4,
 	.shdr_slave_ppp_shift                    = 16,
+	.shdr_slave_ppp1_shift                   = 8,
 	.shdr_slave_rdi2_shift                   = 18,
 	.shdr_slave_rdi1_shift                   = 17,
 	.shdr_master_rdi0_shift                  = 4,
@@ -1521,16 +1687,19 @@ static struct cam_ife_csid_ver2_common_reg_info
 							CAM_IFE_CSID_CAP_MULTI_CTXT,
 	.top_top2_irq_mask                       = 0x80000000,
 	.drv_rup_en_val_map = {
-		2, /*RDI0 */
-		3, /*RDI1 */
-		4, /*RDI2 */
-		5, /*RDI3 */
-		6, /*RDI4 */
-		0, /*IPP */
-		1, /*PPP */
-		0, /*UDI0 */
-		0, /*UDI1 */
-		0, /*UDI2 */
+		2, /* RDI0  — index 0 */
+		3, /* RDI1  — index 1 */
+		4, /* RDI2  — index 2 */
+		5, /* RDI3  — index 3 */
+		6, /* RDI4  — index 4 */
+		0, /* IPP   — index 5 */
+		1, /* PPP   — index 6 */
+		0, /* UDI0  — index 7 */
+		0, /* UDI1  — index 8 */
+		0, /* UDI2  — index 9 */
+		0, /* IPP_1 — index 10 (same DRV group as IPP) */
+		0, /* IPP_2 — index 11 (same DRV group as IPP) */
+		1, /* PPP1  — index 12 (same DRV group as PPP) */
 	},
 	.drv_path_idle_en_val_map = {
 		BIT(4), /*CAM_ISP_PXL_PATH */
@@ -1582,6 +1751,8 @@ static struct cam_ife_csid_ver2_reg_info cam_ife_csid_common_reg_v1_reg_info = {
 		NULL,
 		&cam_ife_csid_common_reg_v1_path_irq_reg_info[CAM_IFE_PIX_PATH_RES_IPP_1],
 		&cam_ife_csid_common_reg_v1_path_irq_reg_info[CAM_IFE_PIX_PATH_RES_IPP_2],
+		/* PPP1 — index CAM_IFE_PIX_PATH_RES_PPP_1 = 12 */
+		&cam_ife_csid_common_reg_v1_path_irq_reg_info[CAM_IFE_PIX_PATH_RES_PPP_1],
 	},
 	.buf_done_irq_reg_info = &cam_ife_csid_common_reg_v1_buf_done_irq_reg_info,
 	.cmn_reg                              = &cam_ife_csid_common_reg_v1_cmn_reg_info,
@@ -1592,6 +1763,7 @@ static struct cam_ife_csid_ver2_reg_info cam_ife_csid_common_reg_v1_reg_info = {
 	.path_reg[CAM_IFE_PIX_PATH_RES_IPP_1] = &cam_ife_csid_common_reg_v1_ipp_1_reg_info,
 	.path_reg[CAM_IFE_PIX_PATH_RES_IPP_2] = &cam_ife_csid_common_reg_v1_ipp_2_reg_info,
 	.path_reg[CAM_IFE_PIX_PATH_RES_PPP]   = &cam_ife_csid_common_reg_v1_ppp_reg_info,
+	.path_reg[CAM_IFE_PIX_PATH_RES_PPP_1]  = &cam_ife_csid_common_reg_v1_ppp1_reg_info,
 	.path_reg[CAM_IFE_PIX_PATH_RES_RDI_0] = &cam_ife_csid_common_reg_v1_rdi_0_reg_info,
 	.path_reg[CAM_IFE_PIX_PATH_RES_RDI_1] = &cam_ife_csid_common_reg_v1_rdi_1_reg_info,
 	.path_reg[CAM_IFE_PIX_PATH_RES_RDI_2] = &cam_ife_csid_common_reg_v1_rdi_2_reg_info,
