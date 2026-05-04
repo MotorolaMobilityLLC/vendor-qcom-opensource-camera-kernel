@@ -675,6 +675,10 @@ static enum cam_vfe_bus_ver3_packer_format
 	case CAM_FORMAT_BAYER_UBWC_P016:
 	case CAM_FORMAT_YUV422_PLAIN16:
 		return PACKER_FMT_VER3_PLAIN_16_16BPP;
+	case CAM_FORMAT_UBWC_G016_Y:
+	case CAM_FORMAT_UBWC_G016_UV:
+	case CAM_FORMAT_UBWC_BAYER16:
+		return PACKER_FMT_VER3_PLAIN_16_16BPP;
 	case CAM_FORMAT_PLAIN32:
 	case CAM_FORMAT_ARGB:
 		return PACKER_FMT_VER3_PLAIN_32;
@@ -1137,6 +1141,9 @@ static int cam_vfe_bus_ver3_config_ports_with_ubwc(
 	case CAM_FORMAT_YUV422_PLAIN16:
 	case CAM_FORMAT_UBWC_P210:
 	case CAM_FORMAT_YUV444_P010:
+	case CAM_FORMAT_UBWC_G016_Y:
+	case CAM_FORMAT_UBWC_G016_UV:
+	case CAM_FORMAT_UBWC_BAYER16:
 		switch (plane) {
 		case PLANE_C:
 			rsrc_data->cfg.height /= 2;

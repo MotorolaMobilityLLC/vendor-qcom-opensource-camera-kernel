@@ -351,6 +351,9 @@ struct cam_iommu_handle {
 #define CAM_FORMAT_GBR_LINEAR_PLAIN16_16        62
 #define CAM_FORMAT_GBR_UBWC_P016                63
 #define CAM_FORMAT_BAYER_UBWC_P016              64
+#define CAM_FORMAT_UBWC_G016_Y                  65
+#define CAM_FORMAT_UBWC_G016_UV                 66
+#define CAM_FORMAT_UBWC_BAYER16                 67
 
 /* This macro is deprecated and no longer needed */
 #define CAM_FORMAT_MAX                          51

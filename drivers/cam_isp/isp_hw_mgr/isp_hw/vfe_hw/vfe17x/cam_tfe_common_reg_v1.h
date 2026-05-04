@@ -10,6 +10,46 @@
 #include "cam_vfe_bus_ver3.h"
 #include "cam_irq_controller.h"
 
+/*
+ * enum cam_tfe_common_v1_bus_client - Bus write client indices for TFE common_v1.
+ * These indices correspond to the bus_client_reg[] array order defined in
+ * tfe_common_reg_v1_bus_hw_info and are specific to the common_v1 layout.
+ */
+enum cam_tfe_common_v1_bus_client {
+	TFE_BUS_CLIENT_FULL_Y          = 0,
+	TFE_BUS_CLIENT_FULL_C          = 1,
+	TFE_BUS_CLIENT_DS4_Y           = 2,
+	TFE_BUS_CLIENT_DS4_C           = 3,
+	TFE_BUS_CLIENT_DS16_Y          = 4,
+	TFE_BUS_CLIENT_DS16_C          = 5,
+	TFE_BUS_CLIENT_FD_Y            = 6,
+	TFE_BUS_CLIENT_FD_C            = 7,
+	TFE_BUS_CLIENT_PIXEL_RAW       = 8,
+	TFE_BUS_CLIENT_STATS_AEC_BE    = 9,
+	TFE_BUS_CLIENT_STATS_AEC_BHIST = 10,
+	TFE_BUS_CLIENT_STATS_TL_BG     = 11,
+	TFE_BUS_CLIENT_STATS_AWB_BG    = 12,
+	TFE_BUS_CLIENT_STATS_AWB_BFW   = 13,
+	TFE_BUS_CLIENT_STATS_AF_BHIST  = 14,
+	TFE_BUS_CLIENT_STATS_ALSC      = 15,
+	TFE_BUS_CLIENT_STATS_BAYER_RS  = 16,
+	TFE_BUS_CLIENT_STATS_TMC_BHIST = 17,
+	TFE_BUS_CLIENT_PDAF_0          = 18,
+	TFE_BUS_CLIENT_PDAF_1          = 19,
+	TFE_BUS_CLIENT_PDAF_2          = 20,
+	TFE_BUS_CLIENT_PDAF_3          = 21,
+	TFE_BUS_CLIENT_PDAF_4          = 22,
+	TFE_BUS_CLIENT_RDI_0           = 23,
+	TFE_BUS_CLIENT_RDI_1           = 24,
+	TFE_BUS_CLIENT_RDI_2           = 25,
+	TFE_BUS_CLIENT_RDI_3           = 26,
+	TFE_BUS_CLIENT_RDI_4           = 27,
+	TFE_BUS_CLIENT_FD_SECURE_Y     = 28,
+	TFE_BUS_CLIENT_FD_SECURE_C     = 29,
+	TFE_BUS_CLIENT_MAX             = 30,
+};
+
+
 /* Below IDs unique CLC IDs used to determine the violating CLCs.
  * Violation status register is updated with one of the below values
  * in case of any CLCs having violations.

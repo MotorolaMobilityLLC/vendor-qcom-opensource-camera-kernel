@@ -12,6 +12,7 @@ static int cam_tfe1290_override_cb(void *hw_info)
 {
 	struct cam_vfe_hw_info *base;
 	struct cam_vfe_hw_info *vfe_hw_info;
+	struct cam_vfe_bus_ver3_hw_info *bus_hw_info;
 	int rc = 0;
 
 	if (!hw_info) {
@@ -35,8 +36,26 @@ static int cam_tfe1290_override_cb(void *hw_info)
 	}
 
 	cam_vfe_core_copy_base_params(base, vfe_hw_info);
+	if (!vfe_hw_info->bus_hw_info) {
+		CAM_ERR(CAM_ISP, "bus_hw_info is NULL");
+		return -EINVAL;
+	}
+
+	bus_hw_info = (struct cam_vfe_bus_ver3_hw_info *)vfe_hw_info->bus_hw_info;
 
 	/* Override values over the base values */
+
+	if (TFE_BUS_CLIENT_PIXEL_RAW >= bus_hw_info->num_client) {
+		CAM_ERR(CAM_ISP, "Invalid client index %d", TFE_BUS_CLIENT_PIXEL_RAW);
+		return -EINVAL;
+	}
+
+	/* Update UBWC Supported Client mask for Bus Client 8 */
+	bus_hw_info->ubwc_clients_mask |= BIT_ULL(TFE_BUS_CLIENT_PIXEL_RAW);
+
+	/* Bus client 8 (PIXEL_RAW): TP_10 packer format is 1290-specific */
+	bus_hw_info->bus_client_reg[TFE_BUS_CLIENT_PIXEL_RAW].supported_pack_formats |=
+		BIT_ULL(PACKER_FMT_VER3_TP_10);
 
 	CAM_DBG(CAM_ISP, "v1290 tfe Override Complete!");
 	return 0;
