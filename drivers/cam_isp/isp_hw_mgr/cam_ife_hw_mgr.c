@@ -12782,7 +12782,7 @@ static int cam_isp_validate_fcg_configs(
 	return 0;
 }
 
-int cam_ife_hw_mgr_handle_common_wr_cfg_blob(struct cam_ife_hw_mgr_ctx *ctx,
+static int cam_ife_hw_mgr_handle_common_wr_cfg_blob(struct cam_ife_hw_mgr_ctx *ctx,
 	uint32_t blob_size, struct cam_isp_generic_blob_info *blob_info,
 	uint8_t *blob_data, uint32_t blob_type)
 {
