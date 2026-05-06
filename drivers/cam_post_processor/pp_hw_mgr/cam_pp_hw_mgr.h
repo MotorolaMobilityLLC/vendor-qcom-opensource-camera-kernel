@@ -40,8 +40,6 @@
 #define CAM_PP_IO_CFG_PORT_ID_MASK   0xFFFFFFF
 #define CAM_PP_IO_CFG_PASS_IDX_SHIFT 28
 
-#define CAM_PP_HW_MGR_CTX_MAX_RES  3
-
 #define CAM_PP_HW_MGR_REQUEUE_REQ_TIMEOUT msecs_to_jiffies(100)
 
 enum cam_pp_hw_mgr_req_states {
@@ -216,10 +214,8 @@ struct cam_pp_hw_mgr_ctx_request {
 	struct cam_pp_hw_mgr_req_hangdump hangdump_buf;
 	uint8_t rd_io_mask;
 	uint8_t wr_io_mask;
-	struct cam_pp_hw_io_config
-		wr_io_cfg[CAM_PP_HW_MGR_CTX_MAX_RES];
-	struct cam_pp_hw_io_config
-		rd_io_cfg[CAM_PP_HW_MGR_CTX_MAX_RES];
+	struct cam_pp_hw_io_config *wr_io_cfg;
+	struct cam_pp_hw_io_config *rd_io_cfg;
 	int merged_ip_fence;
 	struct cam_pp_config_meta *config_meta;
 	void *packet;

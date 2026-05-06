@@ -42,9 +42,15 @@
 #include "cam_common_dcvs_api.h"
 
 static inline bool __cam_pp_hw_mgr_is_valid_port(
-	int in_out_base, int max_ports, int res_type)
+	int in_out_base, uint64_t valid_mask, int res_type)
 {
-	return (res_type >= in_out_base) && (res_type < (in_out_base + max_ports));
+	int idx = res_type - in_out_base;
+
+	/*
+	 * Check the exact valid_mask rather than a contiguous range.
+	 * Client indices may be non-contiguous
+	 */
+	return (idx >= 0) && (valid_mask & BIT_ULL(idx));
 }
 
 static void __cam_pp_hw_mgr_timer_reset(
@@ -58,18 +64,27 @@ static void __cam_pp_hw_mgr_timer_reset(
 }
 
 static inline void __cam_pp_hw_mgr_free_pass_info(
-	struct cam_pp_hw_mgr_ctx_request *pp_req)
+	struct cam_pp_hw_mgr_ctx_request *pp_req,
+	uint32_t num_in_res, uint32_t num_out_res)
 {
 	struct cam_pp_hw_io_config *wr_io_cfg, *rd_io_cfg;
 
-	for (int i = 0; i < CAM_PP_HW_MGR_CTX_MAX_RES; i++) {
-		wr_io_cfg = &pp_req->wr_io_cfg[i];
-		rd_io_cfg = &pp_req->rd_io_cfg[i];
+	if (pp_req->wr_io_cfg) {
+		for (int i = 0; i < num_out_res; i++) {
+			wr_io_cfg = &pp_req->wr_io_cfg[i];
+			CAM_MEM_FREE(wr_io_cfg->io_buf);
+			CAM_MEM_FREE(wr_io_cfg->num_planes);
+		}
+		CAM_MEM_FREE(pp_req->wr_io_cfg);
+	}
 
-		CAM_MEM_FREE(wr_io_cfg->io_buf);
-		CAM_MEM_FREE(rd_io_cfg->io_buf);
-		CAM_MEM_FREE(wr_io_cfg->num_planes);
-		CAM_MEM_FREE(rd_io_cfg->num_planes);
+	if (pp_req->rd_io_cfg) {
+		for (int i = 0; i < num_in_res; i++) {
+			rd_io_cfg = &pp_req->rd_io_cfg[i];
+			CAM_MEM_FREE(rd_io_cfg->io_buf);
+			CAM_MEM_FREE(rd_io_cfg->num_planes);
+		}
+		CAM_MEM_FREE(pp_req->rd_io_cfg);
 	}
 
 	CAM_MEM_FREE(pp_req->num_stripes);
@@ -93,7 +108,9 @@ static void __cam_pp_hw_mgr_cleanup_req(
 	cam_mem_put_cpu_buf(pp_req->kmd_cmd_buf_info.handle);
 	pp_req->state = CAM_PP_REQ_INVALID_STATE;
 	CAM_MEM_FREE(pp_req->cdm_cmd);
-	__cam_pp_hw_mgr_free_pass_info(pp_req);
+	__cam_pp_hw_mgr_free_pass_info(pp_req,
+		ctx_data->device_info->caps.num_in_ports,
+		ctx_data->device_info->caps.num_out_ports);
 	CAM_MEM_FREE(ctx_data->req_list[idx]);
 	ctx_data->req_list[idx] = NULL;
 	clear_bit(idx, ctx_data->bitmap);
@@ -560,8 +577,10 @@ static int __cam_pp_get_ctx_acquire_info(
 
 	device_info =  &hw_mgr->device_info[hw_type];
 
-	if ((acquire_dev_info->num_in_res > device_info->caps.num_in_ports) ||
-		(acquire_dev_info->num_out_res > device_info->caps.num_out_ports)) {
+	if ((acquire_dev_info->num_in_res >
+			hweight64(device_info->caps.valid_in_res_mask)) ||
+		(acquire_dev_info->num_out_res >
+			hweight64(device_info->caps.valid_out_res_mask))) {
 		CAM_ERR(CAM_PP, "num_in: %u num_out: %u exceeding max supported: %u",
 			acquire_dev_info->num_in_res, acquire_dev_info->num_out_res,
 			CAM_PP_ACQ_RES_MAX);
@@ -699,6 +718,8 @@ static int __cam_pp_hw_mgr_acquire_ports(
 	struct cam_pp_common_bus_port_acquire_release port_acq = {0};
 	struct cam_hw_intf *pp_dev_intf = ctx_data->device_info->dev_intf[0]->hw_intf;
 	int num_res = is_read ? ctx_data->num_in_res : ctx_data->num_out_res;
+	int max_ports = is_read ? ctx_data->device_info->caps.num_in_ports :
+		ctx_data->device_info->caps.num_out_ports;
 	uint32_t **bus_hdl = is_read ? &ctx_data->bus_rd_hdl : &ctx_data->bus_wr_hdl;
 
 	if (num_res == 0)
@@ -719,7 +740,13 @@ static int __cam_pp_hw_mgr_acquire_ports(
 	}
 
 	*bus_hdl = bus_acq.bus_ctx_hdl;
-	for (i = 0; i < num_res; i++) {
+	for (i = 0; i < max_ports; i++) {
+		/* Skip empty slots (gaps in non-contiguous client set) */
+		if (is_read && !ctx_data->in_res[i].res_type)
+			continue;
+		if (!is_read && !ctx_data->out_res[i].res_type)
+			continue;
+
 		port_acq.bus_ctx_hdl = bus_acq.bus_ctx_hdl;
 		if (is_read) {
 			port_acq.res_type = ctx_data->in_res[i].res_type;
@@ -746,6 +773,11 @@ static int __cam_pp_hw_mgr_acquire_ports(
 
 release_ports:
 	for (i--; i >= 0; i--) {
+		/* Skip empty slots on error unwind */
+		if (is_read && !ctx_data->in_res[i].res_type)
+			continue;
+		if (!is_read && !ctx_data->out_res[i].res_type)
+			continue;
 		port_acq.bus_ctx_hdl = *bus_hdl;
 		port_acq.res_type = is_read ? ctx_data->in_res[i].res_type :
 			ctx_data->out_res[i].res_type;
@@ -767,7 +799,8 @@ static int __cam_pp_hw_mgr_release_ports(
 	struct cam_pp_common_bus_acquire_release bus_rel = {0};
 	struct cam_pp_common_bus_port_acquire_release port_rel = {0};
 	struct cam_hw_intf *pp_dev_intf = ctx_data->device_info->dev_intf[0]->hw_intf;
-	int num_res = is_read ? ctx_data->num_in_res : ctx_data->num_out_res;
+	int max_ports = is_read ? ctx_data->device_info->caps.num_in_ports :
+		ctx_data->device_info->caps.num_out_ports;
 	uint32_t *bus_hdl = is_read ? ctx_data->bus_rd_hdl : ctx_data->bus_wr_hdl;
 
 	if (!bus_hdl)
@@ -781,7 +814,13 @@ static int __cam_pp_hw_mgr_release_ports(
 		port_rel.read_port = true;
 	}
 
-	for (int i = 0; i < num_res; i++) {
+	for (int i = 0; i < max_ports; i++) {
+		/* Skip empty slots (gaps in non-contiguous client set) */
+		if (is_read && !ctx_data->in_res[i].res_type)
+			continue;
+		if (!is_read && !ctx_data->out_res[i].res_type)
+			continue;
+
 		port_rel.bus_ctx_hdl = bus_hdl;
 		port_rel.res_type = is_read ? ctx_data->in_res[i].res_type :
 			ctx_data->out_res[i].res_type;
@@ -1331,9 +1370,9 @@ static const char *__cam_pp_hw_dev_type_to_name(uint32_t dev_type)
 }
 
 static int __cam_pp_hw_mgr_validate_pkt_inout_config(
-	uint32_t in_base, uint32_t num_in, uint32_t out_base, uint32_t num_out,
-	uint32_t max_supported_passes, struct cam_packet *packet,
-	struct cam_pp_hw_mgr_ctx_request *pp_req)
+	uint32_t in_base, uint64_t valid_in_res_mask, uint32_t out_base,
+	uint64_t valid_out_res_mask, uint32_t max_supported_passes,
+	struct cam_packet *packet, struct cam_pp_hw_mgr_ctx_request *pp_req)
 {
 	int i;
 	uint32_t res_type, pass_idx;
@@ -1349,15 +1388,15 @@ static int __cam_pp_hw_mgr_validate_pkt_inout_config(
 			goto err;
 
 		if (io_cfg_ptr[i].direction == CAM_BUF_INPUT) {
-			if (!__cam_pp_hw_mgr_is_valid_port(in_base, num_in, res_type))
+			if (!__cam_pp_hw_mgr_is_valid_port(in_base, valid_in_res_mask, res_type))
 				goto err;
 
-			pp_req->rd_io_mask |= BIT(res_type % in_base);
+			pp_req->rd_io_mask |= BIT(res_type - in_base);
 		} else if (io_cfg_ptr[i].direction == CAM_BUF_OUTPUT) {
-			if (!__cam_pp_hw_mgr_is_valid_port(out_base, num_out, res_type))
+			if (!__cam_pp_hw_mgr_is_valid_port(out_base, valid_out_res_mask, res_type))
 				goto err;
 
-			pp_req->wr_io_mask |= BIT(res_type % out_base);
+			pp_req->wr_io_mask |= BIT(res_type - out_base);
 		} else {
 			goto err;
 		}
@@ -1392,8 +1431,8 @@ static int __cam_pp_hw_mgr_pkt_validation(
 	}
 
 	return __cam_pp_hw_mgr_validate_pkt_inout_config(device_info->caps.in_base,
-		device_info->caps.num_in_ports, device_info->caps.out_base,
-		device_info->caps.num_out_ports, max_supported_passes, packet, pp_req);
+		device_info->caps.valid_in_res_mask, device_info->caps.out_base,
+		device_info->caps.valid_out_res_mask, max_supported_passes, packet, pp_req);
 }
 
 static bool __cam_pp_hw_mgr_detect_bw_change(
@@ -2166,13 +2205,13 @@ static int __cam_pp_hw_mgr_process_io_cfg_util(
 
 		if (plane_id == 0) {
 			if (is_in_port) {
-				res_idx = res_type % ctx_data->device_info->caps.in_base;
+				res_idx = res_type - ctx_data->device_info->caps.in_base;
 				io_buf_info->packer_fmt = ctx_data->in_res[res_idx].format;
 				io_buf_info->pix_pattern = ctx_data->in_res[res_idx].pixel_pattern;
 				io_buf_info->alignment = ctx_data->in_res[res_idx].pix_alignment;
 				io_buf_info->unpack_fmt = ctx_data->in_res[res_idx].unpacker_format;
 			} else {
-				res_idx = res_type % ctx_data->device_info->caps.out_base;
+				res_idx = res_type - ctx_data->device_info->caps.out_base;
 				io_buf_info->packer_fmt = ctx_data->out_res[res_idx].format;
 				io_buf_info->pix_pattern = ctx_data->out_res[res_idx].pixel_pattern;
 				io_buf_info->alignment = ctx_data->out_res[res_idx].alignment;
@@ -2216,7 +2255,8 @@ static int __cam_pp_hw_mgr_process_io_config(
 	pp_req->num_passes = 0;
 
 	sync_in_obj = CAM_MEM_ZALLOC_ARRAY(
-		(CAM_PP_HW_MGR_CTX_MAX_RES * hw_mgr->device_cfg->max_passes_supported),
+		(ctx_data->device_info->caps.num_in_ports *
+		hw_mgr->device_cfg->max_passes_supported),
 		sizeof(*sync_in_obj), GFP_KERNEL);
 	if (!sync_in_obj) {
 		CAM_ERR(CAM_PP, "Failed to allocate input fence memory on req: %llu for ctx: %s",
@@ -2230,7 +2270,7 @@ static int __cam_pp_hw_mgr_process_io_config(
 		pass_idx = io_cfg_ptr[i].resource_type >> CAM_PP_IO_CFG_PASS_IDX_SHIFT;
 
 		if (io_cfg_ptr[i].direction == CAM_BUF_INPUT) {
-			rd_io_cfg = &pp_req->rd_io_cfg[res_type % in_base];
+			rd_io_cfg = &pp_req->rd_io_cfg[res_type - in_base];
 			rd_io_cfg->res_type = res_type;
 
 			rc = __cam_pp_hw_mgr_process_io_cfg_util(true, pass_idx, res_type,
@@ -2248,7 +2288,7 @@ static int __cam_pp_hw_mgr_process_io_config(
 				sync_in_obj[num_input++] = io_cfg_ptr[i].fence;
 
 		} else if (io_cfg_ptr[i].direction == CAM_BUF_OUTPUT) {
-			wr_io_cfg = &pp_req->wr_io_cfg[res_type % out_base];
+			wr_io_cfg = &pp_req->wr_io_cfg[res_type - out_base];
 			wr_io_cfg->res_type = res_type;
 			rc = __cam_pp_hw_mgr_process_io_cfg_util(false, pass_idx, res_type,
 				prepare_args, ctx_data, &io_cfg_ptr[i], wr_io_cfg);
@@ -2603,33 +2643,57 @@ static inline int __cam_pp_hw_mgr_allocate_cdm_cmd(
 
 static inline int __cam_pp_hw_mgr_allocate_for_passes(
 	bool striping_en, uint32_t max_passes,
+	uint32_t num_in_res, uint32_t num_out_res,
 	struct cam_pp_hw_mgr_ctx_request *pp_req)
 {
 	int rc = 0, i;
 	struct cam_pp_hw_io_config *wr_io_cfg, *rd_io_cfg;
 
-	for (i = 0; i < CAM_PP_HW_MGR_CTX_MAX_RES; i++) {
-		wr_io_cfg = &pp_req->wr_io_cfg[i];
-		rd_io_cfg = &pp_req->rd_io_cfg[i];
+	/* Allocate IO config arrays sized by queried port counts */
+	pp_req->wr_io_cfg = CAM_MEM_ZALLOC_ARRAY(num_out_res,
+		sizeof(*pp_req->wr_io_cfg), GFP_KERNEL);
+	pp_req->rd_io_cfg = CAM_MEM_ZALLOC_ARRAY(num_in_res,
+		sizeof(*pp_req->rd_io_cfg), GFP_KERNEL);
+	if (!pp_req->wr_io_cfg || !pp_req->rd_io_cfg) {
+		CAM_ERR(CAM_PP, "IO cfg array alloc failed on req: %llu",
+			pp_req->request_id);
+		CAM_MEM_FREE(pp_req->wr_io_cfg);
+		CAM_MEM_FREE(pp_req->rd_io_cfg);
+		return -ENOMEM;
+	}
 
+	for (i = 0; i < num_out_res; i++) {
+		wr_io_cfg = &pp_req->wr_io_cfg[i];
 		wr_io_cfg->io_buf = CAM_MEM_ALLOC(max_passes * sizeof(*wr_io_cfg->io_buf),
-			GFP_KERNEL);
-		rd_io_cfg->io_buf = CAM_MEM_ALLOC(max_passes * sizeof(*rd_io_cfg->io_buf),
 			GFP_KERNEL);
 		wr_io_cfg->num_planes = CAM_MEM_ALLOC(max_passes * sizeof(*wr_io_cfg->num_planes),
 			GFP_KERNEL);
-		rd_io_cfg->num_planes = CAM_MEM_ALLOC(max_passes * sizeof(*rd_io_cfg->num_planes),
-			GFP_KERNEL);
-		if (!wr_io_cfg->io_buf || !rd_io_cfg->io_buf ||
-			!wr_io_cfg->num_planes || !rd_io_cfg->num_planes) {
-			CAM_ERR(CAM_PP, "Memory allocation for pass info failed on req: %llu",
+		if (!wr_io_cfg->io_buf || !wr_io_cfg->num_planes) {
+			CAM_ERR(CAM_PP, "Memory allocation for wr pass info failed on req: %llu",
 				pp_req->request_id);
 			rc = -ENOMEM;
 			break;
 		}
 	}
 
-	if (rc == 0 && striping_en) {
+	if (!rc) {
+		for (i = 0; i < num_in_res; i++) {
+			rd_io_cfg = &pp_req->rd_io_cfg[i];
+			rd_io_cfg->io_buf = CAM_MEM_ALLOC(max_passes * sizeof(*rd_io_cfg->io_buf),
+				GFP_KERNEL);
+			rd_io_cfg->num_planes = CAM_MEM_ALLOC(
+				max_passes * sizeof(*rd_io_cfg->num_planes), GFP_KERNEL);
+			if (!rd_io_cfg->io_buf || !rd_io_cfg->num_planes) {
+				CAM_ERR(CAM_PP,
+					"Memory allocation for rd pass info failed on req: %llu",
+					pp_req->request_id);
+				rc = -ENOMEM;
+				break;
+			}
+		}
+	}
+
+	if (!rc && striping_en) {
 		pp_req->num_stripes = CAM_MEM_ALLOC(max_passes * sizeof(*pp_req->num_stripes),
 			GFP_KERNEL);
 		if (!pp_req->num_stripes) {
@@ -2639,17 +2703,8 @@ static inline int __cam_pp_hw_mgr_allocate_for_passes(
 		}
 	}
 
-	if (rc != 0) {
-		for (--i; i >= 0; i--) {
-			wr_io_cfg = &pp_req->wr_io_cfg[i];
-			rd_io_cfg = &pp_req->rd_io_cfg[i];
-
-			CAM_MEM_FREE(wr_io_cfg->io_buf);
-			CAM_MEM_FREE(rd_io_cfg->io_buf);
-			CAM_MEM_FREE(wr_io_cfg->num_planes);
-			CAM_MEM_FREE(rd_io_cfg->num_planes);
-		}
-	}
+	if (rc)
+		__cam_pp_hw_mgr_free_pass_info(pp_req, num_in_res, num_out_res);
 
 	return rc;
 }
@@ -2722,7 +2777,10 @@ static int __cam_pp_hw_mgr_prepare_update(void *hw_mgr_priv,
 	pp_req->merged_ip_fence = -1;
 
 	rc = __cam_pp_hw_mgr_allocate_for_passes(hw_mgr->device_cfg->striping_en,
-		hw_mgr->device_cfg->max_passes_supported, pp_req);
+		hw_mgr->device_cfg->max_passes_supported,
+		ctx_data->device_info->caps.num_in_ports,
+		ctx_data->device_info->caps.num_out_ports,
+		pp_req);
 	if (rc) {
 		CAM_ERR(CAM_PP,
 			"Failed to allocate res list on Req: %d for ctx: %s rc: %d",
@@ -2808,7 +2866,9 @@ put_kmd_buf:
 free_req:
 	if (pp_req->merged_ip_fence > 0)
 		cam_sync_destroy(pp_req->merged_ip_fence);
-	__cam_pp_hw_mgr_free_pass_info(pp_req);
+	__cam_pp_hw_mgr_free_pass_info(pp_req,
+		ctx_data->device_info->caps.num_in_ports,
+		ctx_data->device_info->caps.num_out_ports);
 free_req_holder:
 	CAM_MEM_FREE(ctx_data->req_list[request_idx]);
 	ctx_data->req_list[request_idx] = NULL;
@@ -3056,31 +3116,42 @@ static int __cam_pp_hw_mgr_populate_ctx_data(
 
 		in_port = (const struct cam_pp_in_res_info __user *)
 			(acquire_info + acquire_dev_info->in_res_offset);
-		if (copy_from_user(&ctx_data->in_res[0], in_port,
-			acquire_dev_info->num_in_res * sizeof(struct cam_pp_in_res_info))) {
-			CAM_ERR(CAM_PP, "Failed in copying input port config");
-			return -EFAULT;
-		}
 
+		/*
+		 * Scatter each resource to its client-index slot so that
+		 * in_res[res_type - in_base] is always the correct entry.
+		 * This handles non-contiguous client sets
+		 */
 		ctx_data->num_in_res = acquire_dev_info->num_in_res;
 		for (int i = 0; i < acquire_dev_info->num_in_res; i++) {
+			struct cam_pp_in_res_info entry;
+			int idx;
+
+			if (copy_from_user(&entry, &in_port[i], sizeof(entry))) {
+				CAM_ERR(CAM_PP, "Failed in copying input port config");
+				return -EFAULT;
+			}
+
 			valid_res = __cam_pp_hw_mgr_is_valid_port(
 				ctx_data->device_info->caps.in_base,
-				ctx_data->device_info->caps.num_in_ports,
-				ctx_data->in_res[i].res_type);
+				ctx_data->device_info->caps.valid_in_res_mask,
+				entry.res_type);
 
 			if (!valid_res) {
 				CAM_ERR(CAM_PP, "Unsupported in res_type: %u ctx: %s",
-					ctx_data->in_res[i].res_type, ctx_data->ctx_id_string);
+					entry.res_type, ctx_data->ctx_id_string);
 				return -EINVAL;
 			}
 
-		CAM_DBG(CAM_PP,
-			"IN res info -- res_type: %u format: %u width: %u height: %u pix_align: %u unpacker: %u max_stripe_size: %u fps: %u",
-			ctx_data->in_res[i].res_type, ctx_data->in_res[i].format,
-			ctx_data->in_res[i].width, ctx_data->in_res[i].height,
-			ctx_data->in_res[i].pix_alignment, ctx_data->in_res[i].unpacker_format,
-			ctx_data->in_res[i].max_stripe_size, ctx_data->in_res[i].fps);
+			idx = entry.res_type - ctx_data->device_info->caps.in_base;
+			ctx_data->in_res[idx] = entry;
+
+			CAM_DBG(CAM_PP,
+				"IN res info -- res_type: %u format: %u width: %u height: %u pix_align: %u unpacker: %u max_stripe_size: %u fps: %u",
+				entry.res_type, entry.format,
+				entry.width, entry.height,
+				entry.pix_alignment, entry.unpacker_format,
+				entry.max_stripe_size, entry.fps);
 		}
 	}
 
@@ -3092,32 +3163,42 @@ static int __cam_pp_hw_mgr_populate_ctx_data(
 
 		out_port = (const struct cam_pp_out_res_info __user *)
 			(acquire_info + acquire_dev_info->out_res_offset);
-		if (copy_from_user(&ctx_data->out_res[0], out_port,
-			acquire_dev_info->num_out_res * sizeof(struct cam_pp_out_res_info))) {
-			CAM_ERR(CAM_PP, "Failed in copying output port config");
-			return -EFAULT;
-		}
 
+		/*
+		 * Scatter each resource to its client-index slot so that
+		 * out_res[res_type - out_base] is always the correct entry.
+		 */
 		ctx_data->num_out_res = acquire_dev_info->num_out_res;
 		for (int i = 0; i < acquire_dev_info->num_out_res; i++) {
+			struct cam_pp_out_res_info entry;
+			int idx;
+
+			if (copy_from_user(&entry, &out_port[i], sizeof(entry))) {
+				CAM_ERR(CAM_PP, "Failed in copying output port config");
+				return -EFAULT;
+			}
+
 			valid_res = __cam_pp_hw_mgr_is_valid_port(
 				ctx_data->device_info->caps.out_base,
-				ctx_data->device_info->caps.num_out_ports,
-				ctx_data->out_res[i].res_type);
+				ctx_data->device_info->caps.valid_out_res_mask,
+				entry.res_type);
 
 			if (!valid_res) {
 				CAM_ERR(CAM_PP, "Unsupported out res_type: %u ctx: %s",
-					ctx_data->out_res[i].res_type, ctx_data->ctx_id_string);
+					entry.res_type, ctx_data->ctx_id_string);
 				return -EINVAL;
 			}
 
-		CAM_DBG(CAM_PP,
-			"OUT res info -- res_type: %u format: %u width: %u height: %u pix_align: %u unpacker: %u pattern: %u period: %u",
-			ctx_data->out_res[i].res_type, ctx_data->out_res[i].format,
-			ctx_data->out_res[i].width, ctx_data->out_res[i].height,
-			ctx_data->out_res[i].alignment, ctx_data->out_res[i].packer_format,
-			ctx_data->out_res[i].subsample_pattern,
-			ctx_data->out_res[i].subsample_period);
+			idx = entry.res_type - ctx_data->device_info->caps.out_base;
+			ctx_data->out_res[idx] = entry;
+
+			CAM_DBG(CAM_PP,
+				"OUT res info -- res_type: %u format: %u width: %u height: %u pix_align: %u unpacker: %u pattern: %u period: %u",
+				entry.res_type, entry.format,
+				entry.width, entry.height,
+				entry.alignment, entry.packer_format,
+				entry.subsample_pattern,
+				entry.subsample_period);
 		}
 	}
 
@@ -3682,11 +3763,11 @@ static int __cam_pp_hw_mgr_initialize_devices(struct device_node *np,
 				pp_dev_intf->hw_ops.process_cmd(pp_dev_intf->hw_priv,
 					CAM_PP_HW_QUERY_CAPS, &hw_mgr->device_info[dev_type].caps,
 					sizeof(struct cam_pp_hw_capability));
-				/* TO-DO update with bus query */
-				hw_mgr->device_info[dev_type].caps.num_in_ports =
-					CAM_PP_HW_MGR_CTX_MAX_RES;
-				hw_mgr->device_info[dev_type].caps.num_out_ports =
-					CAM_PP_HW_MGR_CTX_MAX_RES;
+
+				CAM_DBG(CAM_PP,
+					"HW caps queried: num_in_ports: %u num_out_ports: %u",
+					hw_mgr->device_info[dev_type].caps.num_in_ports,
+					hw_mgr->device_info[dev_type].caps.num_out_ports);
 
 				hdl = __cam_pp_hw_mgr_initialize_for_dcvs(hw_mgr->device_cfg,
 					soc_info);

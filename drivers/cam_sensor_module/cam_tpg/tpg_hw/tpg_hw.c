@@ -1380,7 +1380,7 @@ int tpg_hw_request_set_opcode(
 		req->request_type = TPG_HW_REQ_TYPE_NOP;
 		break;
 	}
-	CAM_INFO(CAM_TPG, "req[%d] type = %d",
+	CAM_DBG(CAM_TPG, "req[%d] type = %d",
 			req->request_id,
 			req->request_type);
 	return rc;

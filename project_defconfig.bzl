@@ -21,6 +21,7 @@ dependency_config = [
 	"CONFIG_SPECTRA_DOMAIN_ID_SECURE_CAMERA=y",
 	"CONFIG_SPECTRA_SECURE_CAMERA_25=y",
 	"CONFIG_MSM_MMRM=y",
+        "CONFIG_SPECTRA_QCOM_CLK_DUMP=y",
 ]
 
 project_configs = select({

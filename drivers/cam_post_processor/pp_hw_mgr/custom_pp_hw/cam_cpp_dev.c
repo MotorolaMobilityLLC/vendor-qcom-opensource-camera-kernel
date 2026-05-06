@@ -16,6 +16,7 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_req_mgr_dev.h"
 #include "cpp_hw_v1190.h"
+#include "cpp_hw_v1290.h"
 
 static struct cam_pp_hw_intf_data cam_cpp_hw_list[1];
 
@@ -254,6 +255,10 @@ static const struct of_device_id cam_cpp_dt_match[] = {
 	{
 		.compatible = "qcom,cam-custom-pp-v1190",
 		.data = &cpp_v1190_hw_info,
+	},
+	{
+		.compatible = "qcom,cam-custom-pp-v1290",
+		.data = &cpp_v1290_hw_info,
 	},
 	{}
 };

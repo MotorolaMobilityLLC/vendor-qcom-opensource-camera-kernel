@@ -6027,6 +6027,38 @@ static void cam_cpas_util_override_query_info(struct cam_cpas *cpas_core)
 	}
 }
 
+static void cam_cpas_util_update_niu_counts(struct cam_camnoc_info *camnoc_info,
+	enum cam_camnoc_hw_type camnoc_type)
+{
+	u32 niu_present_mask;
+	u32 rd_niu_mask;
+	u32 wr_niu_mask;
+	u32 rdwr_niu_mask;
+	const char *camnoc_type_str;
+
+	camnoc_type_str = (camnoc_type == CAM_CAMNOC_HW_RT) ? "RT" : "NRT";
+
+	niu_present_mask = camnoc_info->niu_present_mask;
+	rd_niu_mask = niu_present_mask &
+		((1U << CAM_CPAS_NIU_INDEX_WR0) - 1);
+	wr_niu_mask = (niu_present_mask >> CAM_CPAS_NIU_INDEX_WR0) &
+		((1U << (CAM_CPAS_NIU_INDEX_RDWR0 - CAM_CPAS_NIU_INDEX_WR0)) - 1);
+	rdwr_niu_mask = (niu_present_mask >> CAM_CPAS_NIU_INDEX_RDWR0) &
+		((1U << (CAM_CPAS_NIU_INDEX_MAX - CAM_CPAS_NIU_INDEX_RDWR0)) - 1);
+
+	camnoc_info->num_rd_niu = hweight32(rd_niu_mask);
+	camnoc_info->num_wr_niu = hweight32(wr_niu_mask);
+	camnoc_info->num_rdwr_niu = hweight32(rdwr_niu_mask);
+
+	CAM_DBG(CAM_CPAS,
+		"%s NIU counts from mask(0x%x): rd=%u wr=%u rdwr=%u",
+		camnoc_type_str,
+		camnoc_info->niu_present_mask,
+		camnoc_info->num_rd_niu,
+		camnoc_info->num_wr_niu,
+		camnoc_info->num_rdwr_niu);
+}
+
 static void cam_cpas_util_update_camnoc_query_info(struct cam_cpas *cpas_core)
 {
 	struct cam_camnoc_info  *camnoc_info = NULL;
@@ -6039,6 +6071,8 @@ static void cam_cpas_util_update_camnoc_query_info(struct cam_cpas *cpas_core)
 		camnoc_info->niu_present_mask = camnoc_query->camnoc_lut.niu_type;
 		camnoc_info->ubwc_enc_mask = camnoc_query->camnoc_lut.ubwc_encoder_present;
 		camnoc_info->ubwc_dec_mask = camnoc_query->camnoc_lut.ubwc_decoder_present;
+
+		cam_cpas_util_update_niu_counts(camnoc_info, CAM_CAMNOC_HW_RT);
 	}
 
 	if (cpas_core->hw_info->hw_query_supported.bits.camnoc_nrt) {
@@ -6048,6 +6082,8 @@ static void cam_cpas_util_update_camnoc_query_info(struct cam_cpas *cpas_core)
 		camnoc_info->niu_present_mask = camnoc_query->camnoc_lut.niu_type;
 		camnoc_info->ubwc_enc_mask = camnoc_query->camnoc_lut.ubwc_encoder_present;
 		camnoc_info->ubwc_dec_mask = camnoc_query->camnoc_lut.ubwc_decoder_present;
+
+		cam_cpas_util_update_niu_counts(camnoc_info, CAM_CAMNOC_HW_NRT);
 	}
 }
 

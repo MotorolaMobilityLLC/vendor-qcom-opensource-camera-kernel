@@ -224,7 +224,7 @@ static int cam_common_bus_wr_top_half(uint32_t *bus_hdl, void **th_payload)
 	if (list_empty(&wr_bus->payload_list)) {
 		*th_payload = NULL;
 		spin_unlock_irqrestore(&wr_bus->payload_lock, flags);
-		CAM_ERR(hw_info->log_type, "Payload list empty hw_idx %d", hw_info->hw_type);
+		CAM_ERR(hw_info->log_type, "Payload list is empty");
 		return -ENOMEM;
 	}
 
@@ -375,7 +375,7 @@ struct cam_common_wr_bus_hw_info *cam_common_wr_bus_get_caps(uint32_t *bus_hdl)
 	cam_common_wr_bus_read_hw_query(hw_info->hw_base + hw_info->wr_bus_base,
 		&lut, query);
 
-	hw_info->core_caps.valid_wm_mask = query->client_present_0 |
+	hw_info->core_caps.valid_wm_client_mask = query->client_present_0 |
 		((uint64_t)query->client_present_1 << 32);
 
 	valid_src_group_mask = query->src_present;
@@ -408,7 +408,7 @@ struct cam_common_wr_bus_hw_info *cam_common_wr_bus_get_caps(uint32_t *bus_hdl)
 		valid_sub_group_mask &= ~BIT_ULL(sub_group_id);
 	}
 
-	valid_client_mask = hw_info->core_caps.valid_wm_mask;
+	valid_client_mask = hw_info->core_caps.valid_wm_client_mask;
 	while (ffs(valid_client_mask)) {
 		client_idx = ffs(valid_client_mask) - 1;
 
@@ -525,12 +525,12 @@ uint32_t cam_common_wr_bus_acquire(uint32_t *bus_ctx_hdl,
 	}
 
 	for (i = 0; i < wr_hw_info->max_num_planes; i++) {
-		if (!(BIT(wr_hw_info->wm_idx[i]) & hw_info->core_caps.valid_wm_mask)) {
+		if (!(BIT(wr_hw_info->wm_idx[i]) & hw_info->core_caps.valid_wm_client_mask)) {
 			CAM_ERR(hw_info->log_type,
 				"WM %d not valid for port %d (valid mask 0x%X)",
 				wr_hw_info->wm_idx[i],
 				csl_res,
-				hw_info->core_caps.valid_wm_mask);
+				hw_info->core_caps.valid_wm_client_mask);
 			rc = -EINVAL;
 			goto end;
 		}
@@ -1279,7 +1279,7 @@ int cam_common_wr_bus_disable_all_wm(uint32_t *bus_ctx_hdl,
 	ctx = (struct cam_common_wr_bus_context *) bus_ctx_hdl;
 	wr_bus = ctx->bus_hdl;
 	cdm_util_ops = (struct cam_cdm_utils_ops *)disable_cmd->cdm_ops;
-	valid_mask = wr_bus->hw_info->core_caps.valid_wm_mask;
+	valid_mask = wr_bus->hw_info->core_caps.valid_wm_client_mask;
 	while (valid_mask) {
 		client_idx = ffs(valid_mask) - 1;
 		client_base = ctx->bus_hdl->client_base[client_idx];

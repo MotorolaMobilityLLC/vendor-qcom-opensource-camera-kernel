@@ -15,6 +15,7 @@ static struct cam_kthread_info  g_cam_kthread_info;
 /* Global worker for kthread prop set */
 static struct cam_core_kthread *g_prop_update_worker;
 
+/* Debugfs file entry for thread property tuning */
 static struct dentry           *dbgfileptr;
 
 #define KTHREAD_ACQUIRE_LOCK(worker_kthread, flags) {                   \
@@ -366,7 +367,8 @@ static inline int cam_set_kthread_prop_internal(void *priv, void *data)
 			rc = cam_kthread_property_update(kthread_data);
 			if (rc) {
 				mutex_unlock(&g_cam_kthread_info.kthread_list_mutex);
-				CAM_ERR(CAM_WORKER, "Failed to set properties");
+				CAM_ERR(CAM_WORKER, "Failed to set properties, worker name: %s",
+					g_prop_update_worker->worker_name);
 				g_cam_kthread_info.result = rc;
 				complete(&g_prop_update_worker->worker_completion);
 				return rc;
@@ -646,6 +648,26 @@ static int cam_kthread_update_thread_property_dbg(struct inode *inode, struct fi
 			g_cam_kthread_info.result);
 
 	return g_cam_kthread_info.result;
+}
+
+int cam_kthread_set_thread_prop(struct cam_kthread_set_prop_args *thread_prop_args)
+{
+	int rc;
+
+	g_cam_kthread_info.affinity = thread_prop_args->affinity;
+	g_cam_kthread_info.policy   = thread_prop_args->policy;
+	g_cam_kthread_info.priority = thread_prop_args->priority;
+	g_cam_kthread_info.nice     = thread_prop_args->nice;
+	g_cam_kthread_info.is_prop_valid = true;
+	g_cam_kthread_info.result = -1;
+
+	rc = cam_kthread_update_thread_property_dbg(NULL, NULL);
+	if (rc)
+		CAM_ERR(CAM_WORKER,
+			"Failed at updating thread property, worker name: %s, rc: %d",
+			g_prop_update_worker->worker_name, rc);
+
+	return rc;
 }
 
 static ssize_t cam_kthread_set_thread_property_dbg(struct file *file, const char __user *ubuf,

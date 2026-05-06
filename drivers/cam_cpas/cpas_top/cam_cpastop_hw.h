@@ -252,6 +252,24 @@ enum cam_camnoc_port_type {
 	CAM_CAMNOC_IFE2_NRDI_WRITE,
 };
 
+/*
+ * UBWC NIU decode. Register fields
+ * Currently contains v1 fields,
+ * can expanded to addfuture versions.
+ */
+enum cam_cpastop_ubwc_niu {
+	CAM_CPAS_UBWC_NIU_V1_ID_MAJ         = 0,
+	CAM_CPAS_UBWC_NIU_V1_ID_MIN         = 1,
+	CAM_CPAS_UBWC_NIU_V1_ID_STEP        = 2,
+	CAM_CPAS_UBWC_NIU_V1_CTL_EN         = 3,
+	CAM_CPAS_UBWC_NIU_V1_CTL_MALSIZE    = 4,
+	CAM_CPAS_UBWC_NIU_V1_CTL_INPUT_TYPE = 5,
+	CAM_CPAS_UBWC_NIU_V1_CTL_KEEPA7     = 6,
+	CAM_CPAS_UBWC_NIU_V1_IDLE           = 7,
+	CAM_CPAS_UBWC_NIU_V1_ERRID_SID      = 8,
+	CAM_CPAS_UBWC_NIU_V1_ERRID_AID      = 9,
+};
+
 /**
  * Core override mask bit layout:
  * Each core uses 4 bits (one per override group)
@@ -316,25 +334,35 @@ struct camnoc_xrt_sbm {
  * @urgency_low: urgency_low register offset
  * @danger_lut_low: danger_lut_low register offset
  * @safe_lut_low: safe_lut_low register offset
+ * @dec_id_low: dec_id_low register offset
+ * @dec_idle_low: dec_idle_low register offset
+ * @dec_err_id_low: dec_err_id_low register offset
+ * @enc_id_low: enc_id_low register offset
+ * @enc_idle_low: enc_idle_low register offset
  *
  */
 struct camnoc_xrt_niu {
-	uint32_t  enc_ctl_low;
-	uint32_t  enc_err_status_low;
-	uint32_t  enc_err_en_low;
-	uint32_t  enc_err_clr_low;
-	uint32_t  dec_ctl_low;
-	uint32_t  dec_err_en_low;
-	uint32_t  dec_err_status_low;
-	uint32_t  dec_err_clr_low;
-	uint32_t  maxrd_low;
-	uint32_t  maxwr_low;
-	uint32_t  maxwrclr_low;
-	uint32_t  priority_lut_low;
-	uint32_t  priority_lut_high;
-	uint32_t  urgency_low;
-	uint32_t  danger_lut_low;
-	uint32_t  safe_lut_low;
+	u32  enc_ctl_low;
+	u32  enc_err_status_low;
+	u32  enc_err_en_low;
+	u32  enc_err_clr_low;
+	u32  dec_ctl_low;
+	u32  dec_err_en_low;
+	u32  dec_err_status_low;
+	u32  dec_err_clr_low;
+	u32  maxrd_low;
+	u32  maxwr_low;
+	u32  maxwrclr_low;
+	u32  priority_lut_low;
+	u32  priority_lut_high;
+	u32  urgency_low;
+	u32  danger_lut_low;
+	u32  safe_lut_low;
+	u32  dec_id_low;
+	u32  dec_idle_low;
+	u32  dec_err_id_low;
+	u32  enc_id_low;
+	u32  enc_idle_low;
 };
 
 /**
@@ -693,42 +721,50 @@ struct cam_camnoc_addr_trans_info {
 /**
  * struct cam_camnoc_info : Overall CAMNOC settings info
  *
- * @camnoc_type: type of camnoc (RT/NRT/COMBINED)
- * @reg_base: register base for camnoc RT/NRT/COMBINED register space
  * @niu: Pointer to camnoc NIU settings
- * @num_nius: Number of NIUs
  * @reg_offset: cpas register offset for given cpas common version
  * @irq_sbm: Pointer to CAMNOC IRQ SBM settings
  * @irq_err: Pointer to CAMNOC IRQ Error settings
- * @irq_err_size: Array size of IRQ Error settings
  * @err_logger: Pointer to CAMNOC IRQ Error logger read registers
  * @errata_wa_list: HW Errata workaround info
- * @test_irq_info: CAMNOC Test IRQ info
  * @addr_trans_info: CAMNOC address translator info
+ * @ubwc_niu_get_field: UBWC NIU field decoder callback
+ * @test_irq_info: CAMNOC Test IRQ info
+ * @camnoc_type: type of camnoc (RT/NRT/COMBINED)
+ * @reg_base: register base for camnoc RT/NRT/COMBINED register space
+ * @num_nius: Number of NIUs
+ * @irq_err_size: Array size of IRQ Error settings
  * @dcd_div_offset: Clk DCD div register offset
  * @ubwc_enc_mask: ubwc encoder mask per NIU index
  * @ubwc_dec_mask: ubwc Decode mask per NIU Index
  * @niu_present_mask: NIU present per NIU Index
+ * @num_rd_niu: Cached number of RD NIUs from niu_present_mask
+ * @num_wr_niu: Cached number of WR NIUs from niu_present_mask
+ * @num_rdwr_niu: Cached number of RDWR NIUs from niu_present_mask
  *
  */
 struct cam_camnoc_info {
-	enum cam_camnoc_hw_type camnoc_type;
-	enum cam_cpas_reg_base reg_base;
 	struct cam_camnoc_niu *niu;
-	int num_nius;
 	struct cam_camnoc_xrt_reg_offset *reg_offset;
 	struct cam_camnoc_irq_sbm *irq_sbm;
 	struct cam_camnoc_irq_err *irq_err;
-	int irq_err_size;
 	struct cam_camnoc_err_logger_info *err_logger;
 	struct cam_cpas_hw_errata_wa_list *errata_wa_list;
-	struct cam_cpas_test_irq_info test_irq_info;
 	struct cam_camnoc_addr_trans_info *addr_trans_info;
-	uint32_t dcd_div_offset;
-	uint32_t ubwc_enc_mask;
-	uint32_t ubwc_dec_mask;
-	uint32_t niu_present_mask;
+	uint32_t (*ubwc_niu_get_field)(uint32_t field_id, uint32_t reg_val);
 	int (*enable_sbm_irq_flag)(struct cam_camnoc_info *camnoc_info);
+	struct cam_cpas_test_irq_info test_irq_info;
+	enum cam_camnoc_hw_type camnoc_type;
+	enum cam_cpas_reg_base reg_base;
+	int num_nius;
+	int irq_err_size;
+	u32 dcd_div_offset;
+	u32 ubwc_enc_mask;
+	u32 ubwc_dec_mask;
+	u32 niu_present_mask;
+	u32 num_rd_niu;
+	u32 num_wr_niu;
+	u32 num_rdwr_niu;
 };
 
 /**

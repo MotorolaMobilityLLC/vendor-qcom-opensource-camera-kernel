@@ -901,14 +901,15 @@ static void cam_smmu_print_table(void)
 
 static uint32_t cam_smmu_find_closest_mapping(int idx, void *vaddr, bool *in_map_region)
 {
-	struct cam_dma_buff_info *mapping, *closest_mapping =  NULL;
+	struct cam_dma_buff_info *mapping = NULL, *closest_mapping =  NULL;
 	unsigned long start_addr, end_addr, current_addr;
 	uint32_t buf_info = 0;
 
-	long delta = 0, lowest_delta = 0;
+	unsigned long delta = 0, lowest_delta = U32_MAX;
 
 	current_addr = (unsigned long)vaddr;
 	*in_map_region = false;
+	mutex_lock(&iommu_cb_set.cb_info[idx].lock);
 	list_for_each_entry(mapping,
 			&iommu_cb_set.cb_info[idx].smmu_buf_list, list) {
 		start_addr = (unsigned long)mapping->paddr;
@@ -923,12 +924,12 @@ static uint32_t cam_smmu_find_closest_mapping(int idx, void *vaddr, bool *in_map
 				iommu_cb_set.cb_info[idx].name[0]);
 			goto end;
 		} else {
-			if (start_addr > current_addr)
+			if (current_addr < start_addr)
 				delta =  start_addr - current_addr;
 			else
-				delta = current_addr - end_addr - 1;
+				delta = current_addr - end_addr;
 
-			if (delta < lowest_delta || lowest_delta == 0) {
+			if (delta < lowest_delta) {
 				lowest_delta = delta;
 				closest_mapping = mapping;
 			}
@@ -957,6 +958,8 @@ end:
 		CAM_ERR(CAM_SMMU,
 			"Cannot find vaddr:%lx in SMMU %s virt address",
 			current_addr, iommu_cb_set.cb_info[idx].name[0]);
+
+	mutex_unlock(&iommu_cb_set.cb_info[idx].lock);
 
 	return buf_info;
 }

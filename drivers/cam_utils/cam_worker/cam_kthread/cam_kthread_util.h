@@ -144,6 +144,21 @@ struct cam_kthread_info {
 };
 
 /**
+ * struct cam_kthread_set_prop_args - Kthread property update
+ *
+ * @policy               : Scheduling policy
+ * @priority             : Scheduling priority
+ * @nice                 : Nice value
+ * @affinity             : Core affinity
+ */
+struct cam_kthread_set_prop_args {
+	uint32_t            policy;
+	int32_t             priority;
+	int32_t             nice;
+	uint32_t            affinity;
+};
+
+/**
  * cam_kthread_flush()
  *
  * @brief   : Flush the kthread queue. Function will sleep until any active task is complete
@@ -207,6 +222,14 @@ int cam_kthread_create(char *name, int32_t num_tasks,
  * @cam_kthread : Pointer to kthread data structure
  */
 void cam_kthread_destroy(struct cam_core_kthread **cam_kthread);
+
+/**
+ * cam_kthread_set_thread_prop()
+ *
+ * @brief            : Update thread property from userspace
+ * @thread_prop_args : Thread property args
+ */
+int cam_kthread_set_thread_prop(struct cam_kthread_set_prop_args *thread_prop_args);
 
 /**
  * cam_kthread_property_update_init()

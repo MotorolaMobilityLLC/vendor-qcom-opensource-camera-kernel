@@ -28,12 +28,16 @@
  * @mod_hw_info:     CPP mod HW info
  * @rd_bus_hw_info:  Common bus rd hw info
  * @wr_bus_hw_info:  Common bus wr hw info
+ * @override_cb:     Callback used to override and update HW information
+ * @base:            Pointer to the base HW information to be overriddden
  */
 struct cam_cpp_hw_info {
 	struct cam_cpp_top_hw_info *top_hw_info;
 	struct cam_cpp_mod_hw_info *mod_hw_info;
 	struct cam_common_rd_bus_hw_info *rd_bus_hw_info;
 	struct cam_common_wr_bus_hw_info *wr_bus_hw_info;
+	int (*override_cb)(void *cpp_hw_core_info);
+	void *base;
 };
 
 /*

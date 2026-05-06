@@ -123,6 +123,8 @@ struct cam_sensor_dev_res_info {
  * @last_applied_done_timestamp : Last applied done timestamp value
  * @hw_no_ops                   : To determine whether HW operations need to be disabled
  * @read_buf_list               : Sensor register read cmd buffer handle list
+ * @hw_standby_enabled          : Flag to indicate if hw standby enabled
+ * @en_req_dump          : Flag to enable per frame i2c packet dump
  */
 struct cam_sensor_ctrl_t {
 	char                           device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
@@ -167,6 +169,7 @@ struct cam_sensor_ctrl_t {
 	uint64_t                       req_table[MAX_PER_FRAME_ARRAY];
 	struct list_head               read_buf_list;
 	bool                           hw_standby_enabled;
+	bool                           en_req_dump;
 };
 
 /**

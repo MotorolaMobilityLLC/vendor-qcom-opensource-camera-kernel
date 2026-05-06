@@ -827,6 +827,84 @@ static long cam_private_ioctl(struct file *file, void *fh,
 			rc = -EFAULT;
 		}
 		break;
+	case CAM_REQ_MGR_THREAD_PROP_CONTROL: {
+		struct cam_req_mgr_thread_prop_control *cmd = NULL;
+		struct cam_req_mgr_thread_prop_control  cmd_hdr;
+		size_t                                  expected_size;
+		size_t                                  attributes_size;
+		void __user                            *user_cmd_ptr;
+
+		if (k_ioctl->size < sizeof(cmd_hdr)) {
+			CAM_ERR(CAM_CRM,
+				"Invalid ioctl size: %u, expected at least: %zu",
+				k_ioctl->size, sizeof(cmd_hdr));
+			return -EINVAL;
+		}
+
+		user_cmd_ptr = u64_to_user_ptr(k_ioctl->handle);
+
+		if (copy_from_user(&cmd_hdr, user_cmd_ptr, sizeof(cmd_hdr))) {
+			CAM_ERR(CAM_CRM, "Failed to copy thread prop header from user");
+			return -EFAULT;
+		}
+
+		/* Check whether num_attributes are beyond of what we support */
+		if (cmd_hdr.num_attributes > CAM_REQ_MGR_SCHED_ATTRIBUTE_DYN_TUNE_PRIO_MAX) {
+			CAM_ERR(CAM_CRM, "Invalid attribute count: %u", cmd_hdr.num_attributes);
+			return -EINVAL;
+		}
+
+		attributes_size = sizeof(struct cam_req_mgr_thread_attributes) *
+			cmd_hdr.num_attributes;
+		expected_size = sizeof(struct cam_req_mgr_thread_prop_control) +
+			attributes_size;
+
+		if ((cmd_hdr.size != expected_size) || (k_ioctl->size != expected_size)) {
+			CAM_ERR(CAM_CRM,
+				"Invalid cmd size, cmd size: %u, ioctl size: %u, expected size: %zu",
+				cmd_hdr.size, k_ioctl->size, expected_size);
+			return -EINVAL;
+		}
+
+		cmd = CAM_MEM_ZALLOC(expected_size, GFP_KERNEL);
+		if (!cmd) {
+			CAM_ERR(CAM_CRM,
+				"Failed to allocate thread prop cmd, size: %zu",
+				expected_size);
+			return -ENOMEM;
+		}
+
+		if (copy_from_user(cmd, user_cmd_ptr, expected_size)) {
+			CAM_ERR(CAM_CRM,
+				"Failed to copy full thread prop cmd from user, size: %zu",
+				expected_size);
+			rc = -EFAULT;
+			CAM_MEM_FREE(cmd);
+			break;
+		}
+
+		if ((cmd->version != VERSION_1) ||
+			(cmd->size != expected_size) ||
+			(cmd->num_attributes != cmd_hdr.num_attributes)) {
+			CAM_ERR(CAM_CRM,
+				"Invalid command content version:%u size:%u attrs:%u",
+				cmd->version, cmd->size, cmd->num_attributes);
+			rc = -EINVAL;
+			CAM_MEM_FREE(cmd);
+			break;
+		}
+
+		if (cmd->session_hdl || cmd->link_hdl || cmd->dev_hdl) {
+			CAM_ERR(CAM_CRM, "Property of all threads supported only");
+			rc = -EOPNOTSUPP;
+			CAM_MEM_FREE(cmd);
+			break;
+		}
+
+		rc = cam_worker_wrapper_set_thread_prop(cmd);
+		CAM_MEM_FREE(cmd);
+	}
+		break;
 	default:
 		CAM_ERR(CAM_CRM, "Invalid Opcode %d", k_ioctl->op_code);
 		rc = -ENOIOCTLCMD;

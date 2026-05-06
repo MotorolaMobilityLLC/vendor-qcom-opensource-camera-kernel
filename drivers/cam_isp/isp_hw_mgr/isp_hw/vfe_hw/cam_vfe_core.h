@@ -52,8 +52,7 @@ struct cam_vfe_hw_info {
 
 	uint32_t                          camif_lite_version;
 	void                             *camif_lite_reg;
-	int                             (*override_cb)(void *hw_info,
-					struct cam_hw_soc_info *soc_info);
+	int                             (*override_cb)(void *hw_info);
 	void                             *base;
 	bool                              hw_query_supported;
 	bool                              hw_query_done;

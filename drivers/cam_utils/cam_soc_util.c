@@ -26,7 +26,7 @@
 #include <linux/clk/qcom.h>
 #endif
 
-#if IS_ENABLED(CONFIG_COMMON_CLK_QCOM)
+#if IS_ENABLED(CONFIG_SPECTRA_QCOM_CLK_DUMP)
 #include <linux/clk/qcom.h>
 #endif
 
@@ -3266,7 +3266,7 @@ int cam_soc_util_dump_clk(struct cam_hw_soc_info *soc_info)
 		if (!soc_info->clk[i])
 			continue;
 
-#if IS_ENABLED(CONFIG_COMMON_CLK_QCOM)
+#if IS_ENABLED(CONFIG_SPECTRA_QCOM_CLK_DUMP)
 		qcom_clk_dump(soc_info->clk[i], NULL, false);
 #else
 		CAM_INFO(CAM_UTIL, "[%s] idx = %d clk name = %s clk_rate=%lld",

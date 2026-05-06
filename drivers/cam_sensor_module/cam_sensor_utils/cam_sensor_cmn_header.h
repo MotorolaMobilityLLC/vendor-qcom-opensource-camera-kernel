@@ -390,9 +390,10 @@ void cam_sensor_module_add_i2c_device(void *ctrl_struct, int device_type);
 
 /**
  * cam_sensor_module_debug_register()
- * @brief Creates debugfs entry
+ * @brief Creates debugfs entry for i2c write/ pkt dump
+ * @ctrl_struct: Passed sensor ctrl pointer for updating the flag
  */
-int cam_sensor_module_debug_register(void);
+int cam_sensor_module_debug_register(void *ctrl_struct);
 
 /**
  * cam_sensor_module_debug_deregister(void)

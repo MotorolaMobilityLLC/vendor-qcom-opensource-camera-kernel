@@ -3247,7 +3247,7 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			csiphy_dev->start_dev_count++;
 
 			CAM_INFO(CAM_CSIPHY,
-				"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps",
+				"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps Ver: 0X%x (rev_v%up%u)",
 				soc_info->index,
 				csiphy_dev->csiphy_info[offset].conn_csid_idx,
 				csiphy_dev->csiphy_info[offset].csid_clk_rate,
@@ -3262,7 +3262,10 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 				csiphy_dev->csiphy_info[offset].secure_mode,
 				csiphy_dev->csiphy_info[offset].data_rate,
 				settle_cnt,
-				csiphy_dev->current_data_rate);
+				csiphy_dev->current_data_rate,
+				csiphy_dev->hw_version,
+				csiphy_dev->ctrl_reg->csiphy_settings_revision_major,
+				csiphy_dev->ctrl_reg->csiphy_settings_revision_minor);
 
 			goto release_mutex;
 		}
@@ -3372,7 +3375,7 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 		csiphy_dev->csiphy_state = CAM_CSIPHY_START;
 
 		CAM_INFO(CAM_CSIPHY,
-			"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps",
+			"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps  Ver: 0X%x (rev_v%up%u)",
 			soc_info->index,
 			csiphy_dev->csiphy_info[offset].conn_csid_idx,
 			csiphy_dev->csiphy_info[offset].csid_clk_rate,
@@ -3386,7 +3389,10 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			csiphy_dev->csiphy_info[offset].secure_mode,
 			csiphy_dev->csiphy_info[offset].data_rate,
 			settle_cnt,
-			csiphy_dev->current_data_rate);
+			csiphy_dev->current_data_rate,
+			csiphy_dev->hw_version,
+			csiphy_dev->ctrl_reg->csiphy_settings_revision_major,
+			csiphy_dev->ctrl_reg->csiphy_settings_revision_minor);
 	}
 		break;
 	case CAM_CONFIG_DEV_EXTERNAL: {

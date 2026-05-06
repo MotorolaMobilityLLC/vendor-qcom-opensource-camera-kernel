@@ -22,6 +22,7 @@
 #include "cam_tfe970.h"
 #include "cam_tfe1080.h"
 #include "cam_tfe_common_reg_v1.h"
+#include "cam_tfe1290.h"
 #include "cam_vfe_lite17x.h"
 #include "cam_vfe_lite48x.h"
 #include "cam_vfe_lite68x.h"
@@ -31,6 +32,7 @@
 #include "cam_vfe_lite97x.h"
 #include "cam_vfe_lite108x.h"
 #include "cam_vfe_lite_common_reg_v1.h"
+#include "cam_vfe_lite1290.h"
 #include "cam_vfe_hw_intf.h"
 #include "cam_vfe_core.h"
 #include "cam_vfe_dev.h"
@@ -107,6 +109,10 @@ static const struct of_device_id cam_vfe_dt_match[] = {
 		.data  = &cam_tfe_common_reg_v1_hw_info,
 	},
 	{
+		.compatible = "qcom,mc_tfe1290",
+		.data  = &cam_tfe1290_hw_info,
+	},
+	{
 		.compatible = "qcom,vfe-lite170",
 		.data = &cam_vfe_lite17x_hw_info,
 	},
@@ -161,6 +167,10 @@ static const struct of_device_id cam_vfe_dt_match[] = {
 	{
 		.compatible = "qcom,vfe-lite1190",
 		.data = &cam_vfe_lite_common_reg_v1_hw_info,
+	},
+	{
+		.compatible = "qcom,vfe-lite1290",
+		.data = &cam_vfe_lite_129x_hw_info,
 	},
 	{}
 };

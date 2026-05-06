@@ -149,9 +149,9 @@ enum cam_vfe_bus_ver3_packer_format {
  * @Brief:        Bus error irq description
  */
 struct cam_vfe_bus_ver3_err_irq_desc {
-	uint32_t  bitmask;
 	char     *err_name;
 	char     *desc;
+	uint32_t  bitmask;
 };
 
 /*
@@ -160,8 +160,8 @@ struct cam_vfe_bus_ver3_err_irq_desc {
  * @Brief:        Constraint error info
  */
 struct cam_vfe_constraint_error_info {
-	uint32_t  bitmask;
 	char     *error_description;
+	uint32_t  bitmask;
 };
 
 struct cam_vfe_bus_perf_cnt_hw_info {
@@ -234,6 +234,11 @@ struct cam_vfe_bus_ver3_reg_offset_ubwc_client {
  * @Brief:        Register offsets for BUS Clients
  */
 struct cam_vfe_bus_ver3_reg_offset_bus_client {
+	void     *ubwc_regs;
+	uint8_t  *name;
+	uint64_t  supported_pack_formats;
+	uint64_t  supported_formats;
+	uint64_t  pid_mask;
 	uint32_t  cfg;
 	uint32_t  image_addr;
 	uint32_t  frame_incr;
@@ -255,7 +260,6 @@ struct cam_vfe_bus_ver3_reg_offset_bus_client {
 	uint32_t  ctxt_cfg;
 	uint32_t  burst_limit;
 	uint32_t  system_cache_cfg;
-	void     *ubwc_regs;
 	uint32_t  addr_status_0;
 	uint32_t  addr_status_1;
 	uint32_t  addr_status_2;
@@ -267,18 +271,14 @@ struct cam_vfe_bus_ver3_reg_offset_bus_client {
 	uint32_t  hw_ctxt_cfg;
 	uint32_t  bw_limiter_addr;
 	uint32_t  comp_group;
-	uint64_t  supported_pack_formats;
-	uint64_t  supported_formats;
 	uint32_t  rcs_en_mask;
 	uint32_t  out_type;
 	uint32_t  wm_idx;
 	uint32_t  line_based;
 	uint32_t  num_mid;
-	uint64_t  pid_mask;
 	uint32_t  early_done_mask;
 	uint32_t  mid[CAM_VFE_BUS_VER3_NUM_MID_MAX];
 	uint32_t  source_group;
-	uint8_t  *name;
 	bool      mc_based;
 	bool      cntxt_cfg_except;
 };
@@ -311,80 +311,85 @@ struct cam_vfe_bus_ver3_vfe_out_hw_info {
  *
  * @Brief:            HW register info for entire Bus
  *
- * @common_reg:                      Common register details
  * @client_offsets:                  Offsets for client registers
- * @num_client:                      Total number of write clients
  * @bus_client_reg:                  Bus client register info
- * @vfe_out_hw_info:                 VFE output capability
- * @num_cons_err:                    Number of constraint errors in list
  * @constraint_error_list:           Static list of all constraint errors
- * @num_bus_errors:                  number of bus errors
+ * @vfe_out_hw_info:                 VFE output capability
  * @bus_err_desc:                    Bus error IRQ descriptor
+ * @query_reg:                       Register offsets for Query.
+ * @query_info:                      Query Info.
+ * @msf_info_array:                  MSF info array.
+ * @valid_out_ports:                 Valid output ports bitmask
+ * @valid_wm_mask:                   Valid WM bitmask
+ * @ubwc_clients_mask:               Mask for clients supporting UBWC.
+ * @bus_wr_base:                     Base address for Bus Wr.
+ * @common_reg:                      Common register details
+ * @num_client:                      Total number of write clients
+ * @num_out:                         Total number of output resources
+ * @num_cons_err:                    Number of constraint errors in list
+ * @num_bus_errors:                  number of bus errors
+ * @bus_err_irq_mask:                Bus error IRQ mask registers
  * @num_comp_grp:                    Number of composite groups
  * @comp_done_mask:                  Mask shift for comp done mask
  * @mc_comp_done_mask:               Mask shift for hw multi-context comp done irq
  * @top_irq_shift:                   Mask shift for top level BUS WR irq
- * @support_consumed_addr:           Indicate if bus support consumed address
- * @support_buf_done_with_framehdr:  Indicate if bus supports frameheader to
- *                                   verify buf done
  * @max_out_res:                     Max vfe out resource value supported for hw
  * @supported_irq:                   Mask to indicate the IRQ supported
- * @comp_cfg_needed:                 Composite group config is needed for hw
  * @pack_align_shift:                Shift value for alignment of packer format
  * @max_bw_counter_limit:            Max BW counter limit
- * @support_burst_limit:             flag for supporting bust limit
- * @skip_regdump:                    Skip regdump
  * @skip_regdump_start_offset:       Start offset for skipping reg dump
  * @skip_regdump_stop_offset:        End offset for skipping reg dump
  * @client_base:                     Base address for clients
  * @client_reg_size:                 Reg size for clients
- * @ubwc_client_mask:                Mask for clients supporting UBWC.
- * @bus_wr_base:                     Base address for Bus Wr.
- * @query_reg:                       Register offsets for Query.
- * @query_info:                      Query Info.
+ * @support_consumed_addr:           Indicate if bus support consumed address
+ * @support_buf_done_with_framehdr:  Indicate if bus supports frameheader to
+ *                                   verify buf done
+ * @comp_cfg_needed:                 Composite group config is needed for hw
+ * @support_burst_limit:             flag for supporting bust limit
+ * @skip_regdump:                    Skip regdump
  * @support_dyn_offset:              Flag for supporting dynamic offset
  * @support_lossy_thresh2:           Flag for supporting lossy_thresh2 register
  */
 struct cam_vfe_bus_ver3_hw_info {
-	struct cam_vfe_bus_ver3_reg_offset_common common_reg;
 	struct cam_vfe_bus_ver3_reg_offset_bus_client client_offsets;
-	uint64_t     valid_out_ports;
-	uint64_t     valid_wm_mask;
-	uint32_t num_client;
 	struct cam_vfe_bus_ver3_reg_offset_bus_client
 		bus_client_reg[CAM_VFE_BUS_VER3_MAX_CLIENTS];
-	uint32_t num_out;
-	struct cam_vfe_bus_ver3_vfe_out_hw_info *vfe_out_hw_info;
-	uint32_t num_cons_err;
 	struct cam_vfe_constraint_error_info
 		constraint_error_list[CAM_VFE_BUS_VER3_CONS_ERR_MAX];
-	uint32_t num_bus_errors;
-	uint32_t bus_err_irq_mask[CAM_VFE_BUS_VER3_IRQ_MAX];
-	struct cam_vfe_bus_ver3_err_irq_desc (*bus_err_desc)[][32];
-	uint32_t num_comp_grp;
-	uint32_t comp_done_mask[CAM_VFE_BUS_VER3_COMP_GRP_MAX];
-	uint32_t mc_comp_done_mask[CAM_VFE_BUS_VER3_COMP_GRP_MAX];
-	uint32_t top_irq_shift;
-	bool support_consumed_addr;
-	bool support_buf_done_with_framehdr;
-	uint32_t max_out_res;
-	uint32_t supported_irq;
-	bool comp_cfg_needed;
-	uint32_t pack_align_shift;
-	uint32_t max_bw_counter_limit;
-	bool support_burst_limit;
-	bool skip_regdump;
-	uint32_t skip_regdump_start_offset;
-	uint32_t skip_regdump_stop_offset;
-	uint32_t client_base;
-	uint32_t client_reg_size;
-	uint64_t ubwc_clients_mask;
-	uint64_t bus_wr_base;
-	struct   cam_vfe_bus_ver3_query_dmi_reg_info *query_reg;
-	void     *query_info;
-	void     *msf_info_array;
-	bool     support_dyn_offset;
-	bool     support_lossy_thresh2;
+	struct cam_vfe_bus_ver3_vfe_out_hw_info    *vfe_out_hw_info;
+	struct cam_vfe_bus_ver3_err_irq_desc        (*bus_err_desc)[][32];
+	struct cam_vfe_bus_ver3_query_dmi_reg_info *query_reg;
+	void                                       *query_info;
+	void                                       *msf_info_array;
+	uint64_t                                    valid_out_ports;
+	uint64_t                                    valid_wm_mask;
+	uint64_t                                    ubwc_clients_mask;
+	uint64_t                                    bus_wr_base;
+	struct cam_vfe_bus_ver3_reg_offset_common   common_reg;
+	uint32_t                                    num_client;
+	uint32_t                                    num_out;
+	uint32_t                                    num_cons_err;
+	uint32_t                                    num_bus_errors;
+	uint32_t                                    bus_err_irq_mask[CAM_VFE_BUS_VER3_IRQ_MAX];
+	uint32_t                                    num_comp_grp;
+	uint32_t                                    comp_done_mask[CAM_VFE_BUS_VER3_COMP_GRP_MAX];
+	uint32_t                                   mc_comp_done_mask[CAM_VFE_BUS_VER3_COMP_GRP_MAX];
+	uint32_t                                    top_irq_shift;
+	uint32_t                                    max_out_res;
+	uint32_t                                    supported_irq;
+	uint32_t                                    pack_align_shift;
+	uint32_t                                    max_bw_counter_limit;
+	uint32_t                                    skip_regdump_start_offset;
+	uint32_t                                    skip_regdump_stop_offset;
+	uint32_t                                    client_base;
+	uint32_t                                    client_reg_size;
+	bool                                        support_consumed_addr;
+	bool                                        support_buf_done_with_framehdr;
+	bool                                        comp_cfg_needed;
+	bool                                        support_burst_limit;
+	bool                                        skip_regdump;
+	bool                                        support_dyn_offset;
+	bool                                        support_lossy_thresh2;
 };
 
 /**
