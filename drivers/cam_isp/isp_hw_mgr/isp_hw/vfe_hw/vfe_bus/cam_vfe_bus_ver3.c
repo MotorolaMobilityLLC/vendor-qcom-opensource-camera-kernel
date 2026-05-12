@@ -29,6 +29,7 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_wr_bus_common_query_v1.h"
 #include "cam_vfe_top_ver4.h"
+#include "cam_common_wr_bus.h"
 
 static const char drv_name[] = "vfe_bus";
 
@@ -5305,15 +5306,16 @@ static int cam_vfe_bus_ver3_common_update_wm_cfg(
 
 	wm_data = vfe_out_data->wm_res[plane_id]->res_priv;
 	wm_cfg->width = stream_cfg->image_width;
-
-	if (plane_id == PLANE_C)
-		wm_cfg->height = stream_cfg->image_height / 2;
-	else
-		wm_cfg->height = stream_cfg->image_height;
+	/*
+	 * The stream config blob provides per-plane data; UMD should
+	 * propagate the correct height for each plane (e.g. height / 2
+	 * for the chroma plane) for Common Blob.
+	 */
+	wm_cfg->height = stream_cfg->image_height;
 
 	wm_cfg->stride = stream_cfg->image_stride;
 	wm_cfg->format = stream_cfg->format;
-	wm_data->wm_mode = stream_cfg->mode;
+	wm_data->wm_mode = cam_common_bus_wr_get_mode(stream_cfg->mode, CAM_ISP);
 	wm_cfg->h_init = stream_cfg->h_init;
 	wm_cfg->bw_counter_limit = stream_cfg->bw_counter_limit;
 	virtual_frame_en = stream_cfg->feature_en_mask & CAM_COMMON_WR_VIRTUAL_FRAME_EN;
@@ -5493,15 +5495,44 @@ static int cam_vfe_bus_ver3_common_update_ubwc_cfg(
 						(stream_cfg->lossy_init << 8) |
 						(stream_cfg->thresh_pix_sum_depth << 16);
 
-	wm_cfg->ubwc_ctrl_2 = (stream_cfg->lossy_mode << 4) | stream_cfg->ubwc_ver;
+	wm_cfg->ubwc_ctrl_2 =
+		(cam_common_bus_wr_get_ubwc_lossy_mode_val(
+			stream_cfg->lossy_mode,
+			bus_priv->bus_hw_info->lossy_mode_val,
+			ARRAY_SIZE(bus_priv->bus_hw_info->lossy_mode_val),
+			CAM_ISP) << 4) |
+		cam_common_bus_wr_get_ubwc_ver_val(
+			stream_cfg->ubwc_ver,
+			cam_common_bus_wr_ubwc_ver,
+			ARRAY_SIZE(cam_common_bus_wr_ubwc_ver),
+			bus_priv->bus_hw_info->ubwc_ver_supported,
+			CAM_ISP);
 
 	wm_cfg->ubwc_offset_lossy_variance = stream_cfg->offset_table_var_option_id |
 		(stream_cfg->offset_table_var_th_luma << 8) |
 		(stream_cfg->offset_table_var_th_chroma << 16);
 
-	wm_cfg->ubwc_mode_cfg = (stream_cfg->format_desc << 16) |
-		(stream_cfg->bpp_indicator << 12) | (stream_cfg->ubwc_format << 4) |
-		(stream_cfg->compress_en << 1) | (stream_cfg->ubwc_en);
+	wm_cfg->ubwc_mode_cfg =
+		(cam_common_bus_wr_get_ubwc_cfa_format_val(
+			stream_cfg->format_desc,
+			bus_priv->bus_hw_info->ubwc_cfa_format_val,
+			ARRAY_SIZE(bus_priv->bus_hw_info->ubwc_cfa_format_val),
+			CAM_ISP) << 16) |
+		(cam_common_bus_wr_get_ubwc_bpp_indicator_val(
+			stream_cfg->bpp_indicator,
+			bus_priv->bus_hw_info->bpp_indicator_val,
+			ARRAY_SIZE(bus_priv->bus_hw_info->bpp_indicator_val),
+			CAM_ISP) << 12) |
+		(cam_common_bus_wr_get_ubwc_format_val(
+			stream_cfg->ubwc_format,
+			cam_common_bus_wr_ubwc_format,
+			ARRAY_SIZE(cam_common_bus_wr_ubwc_format),
+			bus_priv->bus_hw_info->ubwc_format_supported,
+			CAM_ISP) << 4) |
+		(stream_cfg->compress_en == CAM_IFACE_CTRL_ENABLE ?
+			ubwc_regs->ubwc_comp_en_bit : 0) |
+		(stream_cfg->ubwc_en == CAM_IFACE_CTRL_ENABLE ?
+			ubwc_regs->ubwc_en_bit : 0);
 
 	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
 		MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,

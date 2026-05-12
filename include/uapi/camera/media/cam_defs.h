@@ -96,6 +96,56 @@
 #define CAM_COMMON_BUS_WR_MODE_LINE_BASED      1
 #define CAM_COMMON_BUS_WR_MODE_INDEX_BASED     2
 
+/* cam_iface_ctrl - Generic interface control to enable or disable */
+#define CAM_IFACE_CTRL_DISABLE  0
+#define CAM_IFACE_CTRL_ENABLE   1
+
+/* cam_ubwc_cfa_format - UBWC CFA format descriptor for TBAYER10 formats */
+#define CAM_UBWC_CFA_FORMAT_1x1  0
+#define CAM_UBWC_CFA_FORMAT_2x2  1
+#define CAM_UBWC_CFA_FORMAT_3x3  2
+#define CAM_UBWC_CFA_FORMAT_4x4  3
+
+/* cam_ubwc_bpp - UBWC bits-per-pixel indicator */
+#define CAM_UBWC_BPP_10   0
+#define CAM_UBWC_BPP_12   1
+#define CAM_UBWC_BPP_14   2
+#define CAM_UBWC_BPP_16   3
+
+/* cam_ubwc_format - UBWC supported format */
+#define CAM_UBWC_FORMAT_NV12_Y      0
+#define CAM_UBWC_FORMAT_NV12_UV     1
+#define CAM_UBWC_FORMAT_TP10_Y      2
+#define CAM_UBWC_FORMAT_TP10_UV     3
+#define CAM_UBWC_FORMAT_NV12_4R_Y   4
+#define CAM_UBWC_FORMAT_NV12_4R_UV  5
+#define CAM_UBWC_FORMAT_P010_Y      6
+#define CAM_UBWC_FORMAT_P010_UV     7
+#define CAM_UBWC_FORMAT_P016_Y      8
+#define CAM_UBWC_FORMAT_P016_UV     9
+#define CAM_UBWC_FORMAT_BAYER_TP10  10
+#define CAM_UBWC_FORMAT_P012_Y      11
+#define CAM_UBWC_FORMAT_P012_UV     12
+#define CAM_UBWC_FORMAT_G016_Y      13
+#define CAM_UBWC_FORMAT_G016_UV     14
+#define CAM_UBWC_FORMAT_BAYER16     15
+
+/* cam_ubwc_ver - UBWC Versions */
+#define CAM_UBWC_VER_3_0  1
+#define CAM_UBWC_VER_4_0  2
+#define CAM_UBWC_VER_4_4  3
+#define CAM_UBWC_VER_5_0  4
+#define CAM_UBWC_VER_6_0  5
+#define CAM_UBWC_VER_7_0  6
+#define CAM_UBWC_VER_7_1  7
+
+/* cam_ubwc_lossy_mode - UBWC lossy mode.
+ * Selects between lossless and lossy compression. Lossy mode
+ * is only supported from UBWC 3.0 onwards.
+ */
+#define CAM_UBWC_LOSSY_MODE_LOSSLESS  0
+#define CAM_UBWC_LOSSY_MODE_LOSSY     1
+
 /* Definitions for CFG TYPE  START*/
 #define CAM_COMMON_INVALID_CFG_TYPE            0
 
@@ -1420,20 +1470,17 @@ struct cam_common_wr_hfr_cfg {
  * Place holder for UBWC configuration
  *
  * @version:                     Struct version
- * @ubwc_ver:                    UBWC version
- * @ubwc_en:                     UBWC enable flag
- * @compress_en:                 Compression Enable Flag
- * @format_desc:                 Format Descriptor
- * @bpp_indicator:               BPP Indicator
- * @ubwc_format:                 UBWC Format of the data. It
- *                               is different from the packer_format
- *                               which is programmed to the HW.
- *                               Should have its value derived based
- *                               on the macro CAM_FORMAT_BASE.
+ * @ubwc_ver:                    UBWC version, see CAM_UBWC_VER_* macros
+ * @ubwc_en:                     UBWC enable/disable control, see CAM_IFACE_CTRL_* macros
+ * @compress_en:                 Compression enable/disable control, see CAM_IFACE_CTRL_* macros
+ * @format_desc:                 UBWC CFA format descriptor for TBAYER10 formats,
+ *                               see CAM_UBWC_CFA_FORMAT_* macros
+ * @bpp_indicator:               Bits-per-pixel indicator, see CAM_UBWC_BPP_* macros
+ * @ubwc_format:                 UBWC format, see CAM_UBWC_FORMAT_* macros
  * @meta_stride:                 Stride
  * @gen_stats_en:                General Stats Enable flag
  * @stats_reset:                 Stats reset
- * @lossy_mode:                  Lossy threshold
+ * @lossy_mode:                  Lossy mode select, see CAM_UBWC_LOSSY_MODE_* macros
  * @min_delta_dark:              Minimum dark delta
  * @bright_delta_dark:           Bright and dark delta
  * @count_thresh_min:            Counter for minimum threshold
@@ -1521,7 +1568,7 @@ struct cam_common_sys_cache_cfg {
  * Place holder for write ports for each plane
  *
  * @version:               Struct version
- * @wm_enable:             Enable/Disable WM
+ * @wm_enable:             Write master enable/disable control, see CAM_IFACE_CTRL_* macros
  * @mode:                  Mode in which the port works:
  *                              Frame Based: CAM_COMMON_BUS_WR_MODE_FRAME_BASED
  *                              Line Based:  CAM_COMMON_BUS_WR_MODE_LINE_BASED
@@ -1664,7 +1711,7 @@ struct cam_common_bus_wr_blob_config {
  * Place holder for Read ports UBWC configuration
  *
  * @version:                     Struct version
- * @ubwc_ver:                    UBWC version
+ * @ubwc_ver:                    UBWC version, see CAM_UBWC_VER_* macros
  * @ubwc_en:                     UBWC enable flag
  * @compress_en:                 Compression Enable Flag
  * @ubwc_format:                 UBWC Format of the data. It

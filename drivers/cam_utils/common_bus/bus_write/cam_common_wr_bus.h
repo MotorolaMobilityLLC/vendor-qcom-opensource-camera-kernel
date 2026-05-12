@@ -7,6 +7,7 @@
 #define _CAM_COMMON_WR_BUS_H_
 
 #include "cam_defs.h"
+#include "cam_wr_bus_common_query_v1.h"
 
 /* WR bus limits */
 #define CAM_COMMON_BUS_OUT_MAX                32
@@ -975,4 +976,146 @@ int cam_common_bus_wr_init_hw(uint32_t *bus_hdl);
  * @bus_hdl: Handle for bus
  */
 int cam_common_bus_wr_deinit_hw(uint32_t *bus_hdl);
+
+/**
+ * cam_common_bus_wr_get_mode()
+ * @brief: Translates a common bus write mode to the VFE WM mode enum value
+ * @mode: Common bus write mode (CAM_COMMON_BUS_WR_MODE_*)
+ * @log_type: Log type to use for warnings
+ */
+int cam_common_bus_wr_get_mode(uint32_t mode, uint64_t log_type);
+
+/**
+ * cam_common_bus_wr_get_ubwc_cfa_format_val()
+ * @brief:                Translates a cam_ubwc_cfa_format value to the platform-specific
+ *                        HW register value. Callers pass the per-platform values directly;
+ *                        unsupported formats and NULL array default to
+ *                        CAM_UBWC_CFA_FORMAT_1x1 with a warning or error.
+ * @fmt:                  CFA format from userspace, see CAM_UBWC_CFA_FORMAT_* macros
+ * @ubwc_cfa_format_val:  HW register values array, one entry per CAM_UBWC_CFA_FORMAT_*
+ * @num_entries:          Number of entries in @ubwc_cfa_format_val (use ARRAY_SIZE)
+ * @log_type:             Log type to use for warnings/errors
+ */
+uint32_t cam_common_bus_wr_get_ubwc_cfa_format_val(
+	uint32_t fmt,
+	uint32_t *ubwc_cfa_format_val,
+	uint32_t num_entries,
+	uint64_t log_type);
+
+/**
+ * cam_common_bus_wr_get_ubwc_bpp_indicator_val()
+ * @brief:               Translates a cam_ubwc_bpp value to the platform-specific
+ *                       HW register value. Unsupported values and NULL array
+ *                       default to CAM_UBWC_BPP_10 with a warning or error.
+ * @bpp:                 BPP indicator from userspace, see CAM_UBWC_BPP_* macros
+ * @bpp_indicator_val:   Per-platform HW register values indexed by CAM_UBWC_BPP_* macros
+ * @num_entries:         Number of entries in @bpp_indicator_val (use ARRAY_SIZE)
+ * @log_type:            Log type to use for warnings/errors
+ */
+uint32_t cam_common_bus_wr_get_ubwc_bpp_indicator_val(
+	uint32_t bpp,
+	uint32_t *bpp_indicator_val,
+	uint32_t num_entries,
+	uint64_t log_type);
+
+/**
+ * cam_common_bus_wr_get_ubwc_lossy_mode_val()
+ * @brief:           Translates a cam_ubwc_lossy_mode value to the platform-specific
+ *                   HW register value. Unsupported values default to
+ *                   CAM_UBWC_LOSSY_MODE_LOSSLESS with a warning.
+ * @lossy_mode:      Lossy mode from userspace, see CAM_UBWC_LOSSY_MODE_* macros
+ * @lossy_mode_val:  Per-platform HW register values indexed by CAM_UBWC_LOSSY_MODE_* macros
+ * @num_entries:     Number of entries in @lossy_mode_val (use ARRAY_SIZE)
+ * @log_type:        Log type to use for warnings
+ */
+uint32_t cam_common_bus_wr_get_ubwc_lossy_mode_val(
+	uint32_t lossy_mode,
+	uint32_t *lossy_mode_val,
+	uint32_t num_entries,
+	uint64_t log_type);
+
+/*
+ * cam_common_bus_wr_ubwc_ver - UAPI CAM_UBWC_VER_* to UBWC_CTRL_2[3:0] HW
+ * register value mapping. Common across all platforms per HW spec.
+ * Index = CAM_UBWC_VER_* value; entry = HW register encoding.
+ */
+static const uint32_t cam_common_bus_wr_ubwc_ver[] = {
+	[CAM_UBWC_VER_3_0] = 1,
+	[CAM_UBWC_VER_4_0] = 2,
+	[CAM_UBWC_VER_4_4] = 3,
+	[CAM_UBWC_VER_5_0] = 4,
+	[CAM_UBWC_VER_6_0] = 5,
+	[CAM_UBWC_VER_7_0] = 6,
+	[CAM_UBWC_VER_7_1] = 7,
+};
+
+/*
+ * cam_common_bus_wr_ubwc_format - UAPI CAM_UBWC_FORMAT_* to
+ * UBWC_MODE_CFG[7:4] HW register value mapping. Common across all
+ * platforms per HW spec.
+ * Index = CAM_UBWC_FORMAT_* value; entry = HW register encoding.
+ */
+static const uint32_t cam_common_bus_wr_ubwc_format[] = {
+	[CAM_UBWC_FORMAT_NV12_Y]     = 0,
+	[CAM_UBWC_FORMAT_NV12_UV]    = 1,
+	[CAM_UBWC_FORMAT_TP10_Y]     = 2,
+	[CAM_UBWC_FORMAT_TP10_UV]    = 3,
+	[CAM_UBWC_FORMAT_NV12_4R_Y]  = 4,
+	[CAM_UBWC_FORMAT_NV12_4R_UV] = 5,
+	[CAM_UBWC_FORMAT_P010_Y]     = 6,
+	[CAM_UBWC_FORMAT_P010_UV]    = 7,
+	[CAM_UBWC_FORMAT_P016_Y]     = 8,
+	[CAM_UBWC_FORMAT_P016_UV]    = 9,
+	[CAM_UBWC_FORMAT_BAYER_TP10] = 10,
+	[CAM_UBWC_FORMAT_P012_Y]     = 11,
+	[CAM_UBWC_FORMAT_P012_UV]    = 12,
+	[CAM_UBWC_FORMAT_G016_Y]     = 13,
+	[CAM_UBWC_FORMAT_G016_UV]    = 14,
+	[CAM_UBWC_FORMAT_BAYER16]    = 15,
+};
+
+/**
+ * cam_common_bus_wr_get_ubwc_ver_val()
+ * @brief:          Translates a cam_ubwc_ver value to the platform-specific
+ *                  UBWC_CTRL_2[3:0] hardware register value. Validates against
+ *                  both the array bounds and the platform-supported bitmask;
+ *                  unsupported or NULL array defaults to CAM_UBWC_VER_3_0
+ *                  with a warning or error.
+ * @ver:            UBWC version from userspace, see CAM_UBWC_VER_* macros
+ * @ubwc_ver_val:   Per-platform HW register values indexed by CAM_UBWC_VER_*
+ * @num_entries:    Number of entries in @ubwc_ver_val (use ARRAY_SIZE)
+ * @ver_supported:  Platform supported versions bitmask,
+ *                  see union cam_bus_wr_ubwc_ver
+ * @log_type:       Log type to use for warnings/errors
+ */
+uint32_t cam_common_bus_wr_get_ubwc_ver_val(
+	uint32_t ver,
+	const uint32_t *ubwc_ver_val,
+	uint32_t num_entries,
+	union cam_bus_wr_ubwc_ver ver_supported,
+	uint64_t log_type);
+
+/**
+ * cam_common_bus_wr_get_ubwc_format_val()
+ * @brief:                    Translates a cam_ubwc_format value to the
+ *                            platform-specific HW register value using
+ *                            cam_common_bus_wr_ubwc_format[]. Validates
+ *                            against both array bounds and the platform
+ *                            supported bitmask; unsupported or NULL array
+ *                            defaults to CAM_UBWC_FORMAT_NV12_Y with a
+ *                            warning or error.
+ * @fmt:                      UBWC format from userspace, see CAM_UBWC_FORMAT_* macros
+ * @ubwc_format_val:          HW register values array, indexed by CAM_UBWC_FORMAT_*
+ * @num_entries:              Number of entries in @ubwc_format_val (use ARRAY_SIZE)
+ * @ubwc_format_supported:    Platform supported formats mask,
+ *                            see union cam_bus_wr_ubwc_format
+ * @log_type:                 Log type to use for warnings/errors
+ */
+uint32_t cam_common_bus_wr_get_ubwc_format_val(
+	uint32_t fmt,
+	const uint32_t *ubwc_format_val,
+	uint32_t num_entries,
+	union cam_bus_wr_ubwc_format ubwc_format_supported,
+	uint64_t log_type);
+
 #endif /* _CAM_COMMON_WR_BUS_H_ */

@@ -9,6 +9,7 @@
 #define _CAM_VFE_BUS_VER3_H_
 
 #include "cam_irq_controller.h"
+#include "cam_defs.h"
 #include "cam_vfe_bus.h"
 #include "cam_vfe_hw_intf.h"
 
@@ -27,6 +28,14 @@
  * meta buffers and Multi Context.
  */
 #define CAM_VFE_BUS_VER3_NUM_MID_MAX         6
+
+/* KMD-private array sizes for per-platform UBWC lookup tables.
+ * These are not part of the UAPI; sized to match the number of
+ * CAM_UBWC_CFA_FORMAT_* and CAM_UBWC_BPP_* values respectively.
+ */
+#define CAM_UBWC_CFA_FORMAT_NUM   4
+#define CAM_UBWC_BPP_NUM          4
+#define CAM_UBWC_LOSSY_MODE_NUM   2
 
 enum cam_vfe_bus_wr_wm_mode {
 	CAM_VFE_WM_LINE_BASED_MODE,
@@ -225,6 +234,7 @@ struct cam_vfe_bus_ver3_reg_offset_ubwc_client {
 	uint32_t lossy_thresh2;
 	uint32_t off_lossy_var;
 	uint32_t bw_limit;
+	uint32_t ubwc_en_bit;
 	uint32_t ubwc_comp_en_bit;
 };
 
@@ -324,6 +334,11 @@ struct cam_vfe_bus_ver3_vfe_out_hw_info {
  * @valid_wm_mask:                   Valid WM bitmask
  * @ubwc_clients_mask:               Mask for clients supporting UBWC.
  * @bus_wr_base:                     Base address for Bus Wr.
+ * @ubwc_format_supported:           Bitmask of UBWC formats supported by this platform
+ * @ubwc_ver_supported:              Bitmask of UBWC versions supported by this platform
+ * @bpp_indicator_val:               Per-platform HW register values for UBWC BPP indicator
+ * @lossy_mode_val:                  Per-platform HW register values for UBWC lossy mode
+ * @ubwc_cfa_format_val:             Per-platform HW register values for UBWC CFA format
  * @common_reg:                      Common register details
  * @num_client:                      Total number of write clients
  * @num_out:                         Total number of output resources
@@ -366,6 +381,11 @@ struct cam_vfe_bus_ver3_hw_info {
 	uint64_t                                    valid_wm_mask;
 	uint64_t                                    ubwc_clients_mask;
 	uint64_t                                    bus_wr_base;
+	union cam_bus_wr_ubwc_format                ubwc_format_supported;
+	union cam_bus_wr_ubwc_ver                   ubwc_ver_supported;
+	uint32_t                                    bpp_indicator_val[CAM_UBWC_BPP_NUM];
+	uint32_t                                    lossy_mode_val[CAM_UBWC_LOSSY_MODE_NUM];
+	uint32_t                                    ubwc_cfa_format_val[CAM_UBWC_CFA_FORMAT_NUM];
 	struct cam_vfe_bus_ver3_reg_offset_common   common_reg;
 	uint32_t                                    num_client;
 	uint32_t                                    num_out;

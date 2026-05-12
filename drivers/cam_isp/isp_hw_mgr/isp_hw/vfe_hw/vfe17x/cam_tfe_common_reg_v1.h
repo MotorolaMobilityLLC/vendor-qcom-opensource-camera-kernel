@@ -1348,6 +1348,7 @@ static struct cam_vfe_bus_ver3_reg_offset_ubwc_client
 	.lossy_thresh2    = 0x5C,
 	.off_lossy_var    = 0x60,
 	.bw_limit         = 0x1C,
+	.ubwc_en_bit      = BIT(0),
 	.ubwc_comp_en_bit = BIT(1),
 };
 
@@ -1464,6 +1465,25 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 	 */
 	.client_base                              = 0x1000,
 	.client_reg_size                          = 0x200,
+	.ubwc_cfa_format_val                      = { 0x0, 0x1, 0x2, 0x3 },
+	.bpp_indicator_val                        = { 0x0, 0x1, 0x2, 0x3 },
+	.lossy_mode_val                           = { 0x0, 0x1 },
+	.ubwc_ver_supported.bits                  = {
+		.ver_3_0 = 1, .ver_4_0 = 1,
+		.ver_4_4 = 1, .ver_5_0 = 1,
+		.ver_6_0 = 1, .ver_7_0 = 1,
+		.ver_7_1 = 0,
+	},
+	.ubwc_format_supported.bits               = {
+		.nv12_y     = 1, .nv12_uv    = 1,
+		.tp10_y     = 1, .tp10_uv    = 1,
+		.nv12_4r_Y  = 1, .nv12_4r_UV = 1,
+		.p010_y     = 1, .p010_uv    = 1,
+		.p016_y     = 1, .p016_uv    = 1,
+		.bayer_tP10 = 1, .p012_y     = 1,
+		.p012_uv    = 1, .g016_y     = 1,
+		.g016_uv    = 1, .bayer16    = 1,
+	},
 	.ubwc_clients_mask                        = 0x3F,
 	.client_offsets = {
 			.cfg                      = 0x0,
