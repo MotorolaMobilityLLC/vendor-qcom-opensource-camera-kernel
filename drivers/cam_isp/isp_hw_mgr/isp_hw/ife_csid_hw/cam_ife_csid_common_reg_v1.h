@@ -1630,6 +1630,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.shdr_master_slave_en_shift              = 0,
 	.drv_en_shift                            = 0,
 	.drv_rup_en_shift                        = 0,
+	.drv_ipp_ungroup_shift                   = 1,
 	.early_eof_supported                     = 1,
 	.vfr_supported                           = 1,
 	.multi_vcdt_supported                    = 1,

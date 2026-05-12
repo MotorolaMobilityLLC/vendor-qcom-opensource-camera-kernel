@@ -9302,21 +9302,35 @@ static int cam_ife_csid_ver2_drv_config(
 
 	/* Configure DRV RUP EN for init request, one time */
 	if (drv_config->is_init_config) {
-		if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_RDI_0].res_state >=
-			CAM_ISP_RESOURCE_STATE_RESERVED) {
-			cfg1_val =
-				csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_RDI_0];
-		} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP].res_state >=
-			CAM_ISP_RESOURCE_STATE_RESERVED) {
+		/*
+		 * Starting from CSID1290, the IPP group is supported, we always can use IPP
+		 * as RUP_SEL.
+		 */
+		if ((csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_IPP_GROUP) &&
+			(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP].res_state >=
+				CAM_ISP_RESOURCE_STATE_RESERVED)) {
 			cfg1_val =
 				csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_IPP];
-		} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_state >=
-			CAM_ISP_RESOURCE_STATE_RESERVED) {
-			cfg1_val = csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_PPP];
 		} else {
-			CAM_ERR(CAM_ISP, "CSID:%u Failed to configure rup_en for drv",
-				csid_hw->hw_intf->hw_idx);
-			return -EINVAL;
+			if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_RDI_0].res_state >=
+				CAM_ISP_RESOURCE_STATE_RESERVED) {
+				cfg1_val =
+					csid_reg->cmn_reg->drv_rup_en_val_map[
+						CAM_IFE_PIX_PATH_RES_RDI_0];
+			} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP].res_state >=
+				CAM_ISP_RESOURCE_STATE_RESERVED) {
+				cfg1_val =
+					csid_reg->cmn_reg->drv_rup_en_val_map[
+						CAM_IFE_PIX_PATH_RES_IPP];
+			} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_state >=
+				CAM_ISP_RESOURCE_STATE_RESERVED) {
+				cfg1_val = csid_reg->cmn_reg->drv_rup_en_val_map[
+					CAM_IFE_PIX_PATH_RES_PPP];
+			} else {
+				CAM_ERR(CAM_ISP, "CSID:%u Failed to configure rup_en for drv",
+					csid_hw->hw_intf->hw_idx);
+				return -EINVAL;
+			}
 		}
 
 		cam_io_w_mb(cfg1_val, mem_base + csid_reg->cmn_reg->drv_cfg1_addr);
@@ -9332,6 +9346,9 @@ static int cam_ife_csid_ver2_drv_config(
 	for (i = 0; i < CAM_ISP_MAX_PATHS; i++)
 		cfg0_val |= ((drv_config->path_idle_en & BIT(i)) ?
 			csid_reg->cmn_reg->drv_path_idle_en_val_map[i] : 0);
+
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_IPP_GROUP)
+		cfg0_val |= (0 << csid_reg->cmn_reg->drv_ipp_ungroup_shift);
 
 	cam_io_w_mb(cfg0_val, mem_base + csid_reg->cmn_reg->drv_cfg0_addr);
 

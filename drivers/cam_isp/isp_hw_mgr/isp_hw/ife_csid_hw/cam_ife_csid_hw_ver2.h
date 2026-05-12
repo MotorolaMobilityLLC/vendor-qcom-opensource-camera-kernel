@@ -653,6 +653,7 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t shdr_master_slave_en_shift;
 	uint32_t drv_en_shift;
 	uint32_t drv_rup_en_shift;
+	uint32_t drv_ipp_ungroup_shift;
 	uint32_t rd_ctxt_sel_shift;
 	uint32_t wr_ctxt_sel_shift;
 

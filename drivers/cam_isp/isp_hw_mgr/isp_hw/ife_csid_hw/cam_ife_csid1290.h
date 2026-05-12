@@ -46,6 +46,8 @@ static int cam_ife_csid_1290_override_cb(void *hw_info)
 	 */
 	csid_reg->cmn_reg->top_err_irq_mask[1] |= BIT(8);
 
+	csid_reg->cmn_reg->capabilities |= CAM_IFE_CSID_CAP_DRV_IPP_GROUP;
+
 	return 0;
 }
 
