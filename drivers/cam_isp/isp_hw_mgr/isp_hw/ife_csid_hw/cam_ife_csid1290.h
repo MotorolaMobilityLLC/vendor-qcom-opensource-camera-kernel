@@ -51,6 +51,7 @@ static int cam_ife_csid_1290_override_cb(void *hw_info)
 
 	csid_reg->cmn_reg->capabilities |= CAM_IFE_CSID_CAP_DRV_IPP_GROUP;
 	csid_reg->cmn_reg->capabilities |= CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP;
+	csid_reg->cmn_reg->capabilities |= CAM_IFE_CSID_CAP_SENSOR_ANALYZER;
 
 	/*
 	 * Enable illegal dt switch irq debug and also enable the illegal dt switch irq by default

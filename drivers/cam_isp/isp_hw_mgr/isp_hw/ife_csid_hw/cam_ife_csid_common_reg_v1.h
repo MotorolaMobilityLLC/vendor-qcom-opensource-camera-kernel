@@ -381,6 +381,14 @@ static struct cam_ife_csid_top_irq_desc cam_ife_csid_common_reg_v1_top_irq_desc[
 			.debug = "Check sensor configuration",
 		},
 		{
+			.bitmask  = BIT(7),
+			.err_type = CAM_ISP_HW_ERROR_MASTER_SLAVE_SOF_CHECKER,
+			.err_name = "ERROR_MASTER_SLAVE_SOF_CHECKER",
+			.desc = "SOF checker: Master SOF is generated after slave SOF",
+			.debug = "Check the master slave vc SOF timing",
+			.err_handler = cam_ife_csid_hw_ver2_master_slave_sof_checker_handler,
+		},
+		{
 			.bitmask = BIT(8),
 			.err_type = CAM_ISP_HW_ERROR_CSID_OUTPUT_FIFO_OVERFLOW,
 			.err_name = "ERROR_PPP_LINE_BUFFER_CONFLICT",
@@ -1443,15 +1451,16 @@ static struct cam_ife_csid_top_debug_mask cam_ife_csid_common_reg_v1_top_debug_m
 
 	.evt_bitmap = {
 		0ULL,
-
 		BIT_ULL(CAM_IFE_CSID_TOP_INFO_VOTE_UP) |
 			BIT_ULL(CAM_IFE_CSID_TOP_INFO_VOTE_DN) |
-			BIT_ULL(CAM_IFE_CSID_TOP_ERR_NO_VOTE_DN),
+			BIT_ULL(CAM_IFE_CSID_TOP_ERR_NO_VOTE_DN) |
+			BIT_ULL(CAM_IFE_CSID_TOP_INFO_SA_WRITE_DONE),
 	},
 
 	.bit_pos[CAM_IFE_CSID_TOP_INFO_VOTE_UP] = 0,
 	.bit_pos[CAM_IFE_CSID_TOP_INFO_VOTE_DN] = 1,
 	.bit_pos[CAM_IFE_CSID_TOP_ERR_NO_VOTE_DN] = 2,
+	.bit_pos[CAM_IFE_CSID_TOP_INFO_SA_WRITE_DONE] = 6,
 };
 
 
@@ -1602,6 +1611,19 @@ static struct cam_ife_csid_ver2_common_reg_info
 			.perf_cnt_status         = 0x02CC,
 		},
 	},
+	.sensor_analyzer_cfg0_addr               = 0x02EC,
+	.sensor_analyzer_error_mask              = 0x02F0,
+	.sensor_analyzer_cfg1_addr               = 0x02F4,
+	.master_slave_sof_checker_cfg0_addr      = 0x02F8,
+	.master_slave_sof_checker_cfg1_addr      = 0x02FC,
+	.sensor_analyzer_status0_addr            = 0x0300,
+	.sensor_analyzer_status1_addr            = 0x0304,
+	.sensor_analyzer_status2_addr            = 0x0308,
+	.master_slave_sof_status0_addr           = 0x030C,
+	.master_slave_sof_status1_addr           = 0x0310,
+	.dmi_cfg_addr                            = 0x012C,
+	.dmi_lut_cfg_addr                        = 0x0130,
+	.dmi_lut_data_addr                       = 0x0134,
 
 	/*configurations */
 	.major_version                           = 10,
@@ -1665,7 +1687,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.ipp_irq_mask_all                        = 0x7FFF,
 	.rdi_irq_mask_all                        = 0x7FFF,
 	.ppp_irq_mask_all                        = 0xFFFF,
-	.top_err_irq_mask                        = {0x00000002, 0x18},
+	.top_err_irq_mask                        = {0x00000002, 0x88},
 	.rst_loc_path_only_val                   = 0x0,
 	.rst_loc_complete_csid_val               = 0x1,
 	.rst_mode_frame_boundary_val             = 0x0,
@@ -1752,6 +1774,26 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.rd_ctxt_sel_shift                       = 5,
 	.dt_latch_curr_shift                     = 8,
 	.dt_latch_prev_shift                     = 0,
+	.master_vc1_cfg_shift                    = 16,
+	.master_vc_cfg_shift                     = 8,
+	.multi_vc_en_shift                       = 2,
+	.capture_mode_shift                      = 1,
+	.wr_data_type_shift                      = 30,
+	.wr_data_vc_shift                        = 25,
+	.wr_data_dt_shift                        = 19,
+	.slave_vc_cfg_shift                      = 5,
+	.skew_cycle_value_shift                  = 6,
+	.sa_data_freeze_error_mask               = 0xFFFFFFFF,
+	.last_wptr_mask                          = 0xFF,
+	.capture_mode_mask                       = 0x2,
+	.wr_data_type_mask                       = 0x3,
+	.wr_data_vc_mask                         = 0x1F,
+	.wr_data_dt_mask                         = 0x3F,
+	.wr_data_value_mask                      = 0x7FFFF,
+	.skew_cycle_value_mask                   = 0x3F,
+	.num_slave_vc_cnt_supported              = 4,
+	.sensor_analyzer_lut_sel                 = 2,
+	.error_master_slave_sof_mask             = 0x80,
 };
 
 struct cam_ife_csid_ver2_mc_reg_info

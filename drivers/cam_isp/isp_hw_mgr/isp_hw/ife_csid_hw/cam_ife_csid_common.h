@@ -62,6 +62,7 @@
 #define CAM_IFE_CSID_CAP_DRV_IPP_GROUP                    BIT(12)
 #define CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP                 BIT(13)
 #define CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH  BIT(14)
+#define CAM_IFE_CSID_CAP_SENSOR_ANALYZER                  BIT(15)
 
 /*
  * CSID RUP AUP reg-val pair array
@@ -107,9 +108,11 @@
 #define CAM_IFE_CSID_BIN_QCFA                             BIT(1)
 #define CAM_IFE_CSID_BIN_VERTICAL                         BIT(2)
 
-#define CAM_IFE_CSID_WIDTH_FUSE_VAL_MAX			  4
+#define CAM_IFE_CSID_WIDTH_FUSE_VAL_MAX                   4
 
 #define CAM_IFE_CSID_RUP_AUP_SET_VAL                      BIT(0)
+
+#define CAM_IFE_CSID_SA_LUT_ENTRY_MAX                     144
 
 /* convert qtime to boottime */
 struct csid_ref_time {
@@ -169,6 +172,8 @@ enum cam_ife_csid_hw_top_events {
 	CAM_IFE_CSID_TOP_ERR_VOTE_UP_LATE,
 	CAM_IFE_CSID_TOP_ERR_RDI_LINE_BUFFER_CONFLICT,
 	CAM_IFE_CSID_TOP_ERR_SENSOR_HBI,
+	CAM_IFE_CSID_TOP_INFO_SA_WRITE_DONE,
+	CAM_IFE_CSID_TOP_ERR_MASTER_SLAVE_SOF,
 	CAM_IFE_CSID_TOP_REG_IRQ_EVENTS_MAX,
 };
 
@@ -213,6 +218,12 @@ enum cam_ife_csid_hw_rx_events {
 	CAM_IFE_CSID_RX_DL2_SOT_LOST,
 	CAM_IFE_CSID_RX_DL3_SOT_LOST,
 	CAM_IFE_CSID_RX_REG_IRQ_EVENTS_MAX,
+};
+
+/* enum cam_ife_csid_sa_mode: for sensor analyzer mode */
+enum cam_ife_csid_sa_mode {
+	CAM_IFE_CSID_SA_MODE_CONTINUOUS = 0,
+	CAM_IFE_CSID_SA_MODE_PROFILE,
 };
 
 struct cam_ife_csid_top_debug_mask {

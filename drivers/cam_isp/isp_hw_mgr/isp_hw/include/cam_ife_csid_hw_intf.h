@@ -622,17 +622,19 @@ struct cam_ife_csid_discard_init_frame_args {
 /*
  * struct cam_ife_csid_debug_cfg_args:
  *
- * @csid_debug:                CSID debug val
- * @csid_rx_capture_debug:     CSID rx capture debug val
- * @csid_testbus_debug:        CSID test bus val
- * @domain_id_value:           Value of domain id
- * @rx_capture_debug_set:      CSID rx capture debug set;
- * @set_domain_id_enabled:     Set domain id enabled
- * @enable_cdr_sweep_debug:    If CDR sweep for CSIPHY is enabled
- * @is_csid_perf_cnt_enabled: Flag to indicate if csid perf counter debug is enabled
- * @csid_perf_cnt_res_id:      res_id of csid res for which perf cnt is enabled
- * @csid_perf_counter_val0:    CSID perf counter values for cfg0
- * @csid_perf_counter_val1:    CSID perf counter values for cfg1
+ * @csid_debug:                  CSID debug val
+ * @csid_rx_capture_debug:       CSID rx capture debug val
+ * @csid_testbus_debug:          CSID test bus val
+ * @domain_id_value:             Value of domain id
+ * @rx_capture_debug_set:        CSID rx capture debug set;
+ * @set_domain_id_enabled:       Set domain id enabled
+ * @enable_cdr_sweep_debug:      If CDR sweep for CSIPHY is enabled
+ * @is_csid_perf_cnt_enabled:    Flag to indicate if csid perf counter debug is enabled
+ * @csid_perf_cnt_res_id:        res_id of csid res for which perf cnt is enabled
+ * @csid_perf_counter_val0:      CSID perf counter values for cfg0
+ * @csid_perf_counter_val1:      CSID perf counter values for cfg1
+ * @enable_csid_sa_profile_mode: Enable CSID sensor analyzer profile mode
+ * @csid_sa_line_offset_cnt:     Line offset count value for analyzer profile mode
  */
 struct cam_ife_csid_debug_cfg_args {
 	uint64_t                          csid_debug;
@@ -646,6 +648,8 @@ struct cam_ife_csid_debug_cfg_args {
 	uint32_t                          csid_perf_cnt_res_id;
 	uint32_t                          csid_perf_counter_val0[CAM_CSID_PERF_CNT_MAX];
 	uint32_t                          csid_perf_counter_val1[CAM_CSID_PERF_CNT_MAX];
+	bool                              enable_csid_sa_profile_mode;
+	uint32_t                          csid_sa_line_offset_cnt;
 };
 
 /*

@@ -98,6 +98,8 @@ struct cam_ife_csid_ver2_debug_info {
 	uint32_t                              perf_cnt_res_id;
 	uint32_t                              perf_counter_val0[CAM_CSID_PERF_CNT_MAX];
 	uint32_t                              perf_counter_val1[CAM_CSID_PERF_CNT_MAX];
+	bool                                  enable_csid_sa_profile_mode;
+	uint32_t                              csid_sa_line_offset_cnt;
 };
 
 struct cam_ife_csid_ver2_top_cfg {
@@ -601,6 +603,19 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t ctxt_sel;
 	uint32_t split_rd_ctxt_sel;
 	struct cam_ife_csid_ver2_perf_cnt_hw_info perf_cnt_reg[CAM_CSID_PERF_CNT_MAX];
+	uint32_t sensor_analyzer_cfg0_addr;
+	uint32_t sensor_analyzer_error_mask;
+	uint32_t sensor_analyzer_cfg1_addr;
+	uint32_t master_slave_sof_checker_cfg0_addr;
+	uint32_t master_slave_sof_checker_cfg1_addr;
+	uint32_t sensor_analyzer_status0_addr;
+	uint32_t sensor_analyzer_status1_addr;
+	uint32_t sensor_analyzer_status2_addr;
+	uint32_t master_slave_sof_status0_addr;
+	uint32_t master_slave_sof_status1_addr;
+	uint32_t dmi_cfg_addr;
+	uint32_t dmi_lut_cfg_addr;
+	uint32_t dmi_lut_data_addr;
 
 	/*Shift Bit Configurations*/
 	uint32_t rst_done_shift_val;
@@ -675,6 +690,15 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t drv_fll_cfg_y_shift;
 	uint32_t rd_ctxt_sel_shift;
 	uint32_t wr_ctxt_sel_shift;
+	uint32_t master_vc1_cfg_shift;
+	uint32_t master_vc_cfg_shift;
+	uint32_t multi_vc_en_shift;
+	uint32_t capture_mode_shift;
+	uint32_t wr_data_type_shift;
+	uint32_t wr_data_vc_shift;
+	uint32_t wr_data_dt_shift;
+	uint32_t slave_vc_cfg_shift;
+	uint32_t skew_cycle_value_shift;
 
 	/* config Values */
 	uint32_t major_version;
@@ -720,6 +744,9 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t path_domain_id_cfg1;
 	uint32_t path_domain_id_cfg2;
 	uint32_t num_perf_cntrs;
+	uint32_t num_slave_vc_cnt_supported;
+	uint32_t sensor_analyzer_lut_sel;
+	uint32_t error_master_slave_sof_mask;
 
 	/* Masks */
 	uint32_t ts_comb_vcdt_mask;
@@ -756,6 +783,14 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t decode_format_payload_only;
 	uint32_t capabilities;
 	uint32_t sync_reset_ctrl_testbus_val;
+	uint32_t sa_data_freeze_error_mask;
+	uint32_t last_wptr_mask;
+	uint32_t capture_mode_mask;
+	uint32_t wr_data_type_mask;
+	uint32_t wr_data_vc_mask;
+	uint32_t wr_data_dt_mask;
+	uint32_t wr_data_value_mask;
+	uint32_t skew_cycle_value_mask;
 };
 
 struct cam_ife_csid_ver2_reg_info {
@@ -935,6 +970,6 @@ void cam_ife_csid_hw_ver2_mup_mismatch_handler(void *csid_hw, void *res);
 void cam_ife_csid_hw_ver2_rdi_line_buffer_conflict_handler(void *csid_hw);
 void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(void *csid_hw);
 void cam_ife_csid_hw_ver2_drv_err_handler(void *csid);
-
+void cam_ife_csid_hw_ver2_master_slave_sof_checker_handler(void *csid);
 
 #endif
