@@ -1488,6 +1488,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.addr_status_1            = 0x90,
 			.addr_status_2            = 0x94,
 			.addr_status_3            = 0x98,
+			.addr_status_4            = 0x9c,
 			.bw_limiter_addr          = 0x1C,
 			.ubwc_regs                = &tfe_common_reg_v1_ubwc_regs,
 

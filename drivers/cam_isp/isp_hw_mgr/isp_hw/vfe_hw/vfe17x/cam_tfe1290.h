@@ -44,6 +44,7 @@ static int cam_tfe1290_override_cb(void *hw_info)
 	bus_hw_info = (struct cam_vfe_bus_ver3_hw_info *)vfe_hw_info->bus_hw_info;
 
 	/* Override values over the base values */
+	bus_hw_info->common_reg.capabilities |= CAM_VFE_COMMON_CAP_LAST_FRMHDR_LOCALID;
 
 	if (TFE_BUS_CLIENT_PIXEL_RAW >= bus_hw_info->num_client) {
 		CAM_ERR(CAM_ISP, "Invalid client index %d", TFE_BUS_CLIENT_PIXEL_RAW);

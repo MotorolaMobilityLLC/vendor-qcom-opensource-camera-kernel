@@ -3130,7 +3130,7 @@ static void cam_vfe_bus_ver3_print_wm_info_util(
 	uint8_t *wm_name,
 	uint32_t ctxt)
 {
-	uint32_t addr_status0, addr_status1, addr_status2, addr_status3, limiter;
+	uint32_t addr_status0, addr_status1, addr_status2, addr_status3, addr_status4 = 0, limiter;
 
 	void __iomem                        *reg_base;
 	struct cam_vfe_bus_ver3_wm_cfg_data *cfg;
@@ -3162,6 +3162,11 @@ static void cam_vfe_bus_ver3_print_wm_info_util(
 		"VFE:%u WM:%u context:%u last consumed address:0x%x last frame addr:0x%x fifo cnt:0x%x current client address:0x%x limiter: 0x%x",
 		common_data->hw_intf->hw_idx, wm_data->index, ctxt,
 		addr_status0, addr_status1, addr_status2, addr_status3, limiter);
+	if (common_data->common_reg->capabilities & CAM_VFE_COMMON_CAP_LAST_FRMHDR_LOCALID) {
+		addr_status4 = cam_io_r_mb(reg_base + wm_data->hw_regs->addr_status_4);
+		CAM_INFO(CAM_ISP, "VFE:%u WM:%u last frmheader local id:0x%x",
+			common_data->hw_intf->hw_idx, wm_data->index, addr_status4);
+	}
 }
 
 static void cam_vfe_bus_ver3_print_wm_info(
@@ -3347,6 +3352,7 @@ static void *cam_vfe_bus_ver3_user_dump_info(
 	uint32_t                                  addr_status1;
 	uint32_t                                  addr_status2;
 	uint32_t                                  addr_status3;
+	uint32_t                                  addr_status4 = 0;
 	void __iomem                             *reg_base;
 
 	wm = (struct cam_vfe_bus_ver3_wm_resource_data *)dump_struct;
@@ -3361,6 +3367,8 @@ static void *cam_vfe_bus_ver3_user_dump_info(
 	addr_status1 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_1);
 	addr_status2 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_2);
 	addr_status3 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_3);
+	if (wm->common_data->common_reg->capabilities & CAM_VFE_COMMON_CAP_LAST_FRMHDR_LOCALID)
+		addr_status4 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_4);
 
 	addr = (uint32_t *)addr_ptr;
 
@@ -3417,6 +3425,7 @@ static void *cam_vfe_bus_ver3_user_dump_info(
 	*addr++ = addr_status1;
 	*addr++ = addr_status2;
 	*addr++ = addr_status3;
+	*addr++ = addr_status4;
 
 	return addr;
 }

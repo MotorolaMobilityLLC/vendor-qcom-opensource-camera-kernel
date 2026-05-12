@@ -264,6 +264,7 @@ struct cam_vfe_bus_ver3_reg_offset_bus_client {
 	uint32_t  addr_status_1;
 	uint32_t  addr_status_2;
 	uint32_t  addr_status_3;
+	uint32_t  addr_status_4;
 	uint32_t  debug_status_cfg;
 	uint32_t  debug_status_0;
 	uint32_t  debug_status_1;
