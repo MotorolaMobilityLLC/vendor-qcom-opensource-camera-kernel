@@ -2455,7 +2455,6 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 		} else {
 			slot->status = CRM_SLOT_STATUS_REQ_READY;
 			link->is_sending_req = true;
-			/* TODO: logs */
 			CAM_DBG(CAM_CRM,
 				"link_hdl 0x%x Req[%lld] idx %d ready to apply at %s EPOCH",
 				link->link_hdl, in_q->slot[in_q->rd_idx].req_id, in_q->rd_idx,
@@ -2478,6 +2477,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 				rc = -EAGAIN;
 				goto end;
 			}
+
 			__cam_req_mgr_notify_frame_skip(link, trigger);
 			__cam_req_mgr_validate_crm_wd_timer(link);
 			goto end;
@@ -2488,10 +2488,18 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 	rc = __cam_req_mgr_send_req(link, link->req.in_q, trigger, &dev);
 	if (rc < 0) {
 		/* Apply req failed retry at next sof */
-		if (trigger_data->early_apply_trigger)
+		if (trigger_data->early_apply_trigger) {
+			/*
+			 * Early apply failed, reset is_early_applied and set slot back to
+			 * WAIT status so it can be retried at normal EPOCH trigger.
+			 */
 			slot->status = CRM_SLOT_STATUS_REQ_WAIT;
-		else
-			slot->status = CRM_SLOT_STATUS_REQ_PENDING;
+			link->is_early_applied = false;
+			link->is_sending_req = false;
+			return rc;
+		}
+
+		slot->status = CRM_SLOT_STATUS_REQ_PENDING;
 		link->is_sending_req = false;
 
 		if (!link->work_congestion && dev) {
