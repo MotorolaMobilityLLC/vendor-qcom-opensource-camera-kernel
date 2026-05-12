@@ -299,6 +299,10 @@ static struct cam_vfe_top_ver4_module_desc tfe_common_reg_v1_mod_desc[] = {
 		.id = 60,
 		.desc = "CLC_CROP_RND_CLAMP_FULL_OUT",
 	},
+	{
+		.id = 61,
+		.desc = "CLC_RCS_RAW_OUT",
+	},
 };
 
 static struct cam_vfe_top_ver4_top_err_irq_desc tfe_common_reg_v1_top_irq_err_desc[] = {
@@ -625,7 +629,7 @@ static struct cam_vfe_top_ver4_debug_reg_info tfe_common_reg_v1_top_dbg_reg_info
 	{
 		VFE_DBG_INFO_WITH_IDLE(0, "csid_tfe_ipp",
 			0x53C, (BIT(22) | BIT(23) | BIT(24))),
-		VFE_DBG_INFO(8, "reserved"),
+		VFE_DBG_INFO(4, "reserved"),
 		VFE_DBG_INFO(8, "reserved"),
 		VFE_DBG_INFO(12, "reserved"),
 		VFE_DBG_INFO(16, "reserved"),
@@ -781,13 +785,13 @@ static struct cam_vfe_top_ver4_debug_reg_info tfe_common_reg_v1_bayer_dbg_reg_in
 	{
 		VFE_DBG_INFO_WITH_IDLE(0, "clc_rcs_full_out",
 			0x524, (BIT(12) | BIT(13) | BIT(14))),
+		VFE_DBG_INFO(4, "reserved"),
+		VFE_DBG_INFO(8, "reserved"),
+		VFE_DBG_INFO(12, "reserved"),
 		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
+		VFE_DBG_INFO(20, "reserved"),
+		VFE_DBG_INFO(24, "reserved"),
+		VFE_DBG_INFO(28, "reserved"),
 	},
 	/* debug_5 */
 	VFE_DBG_INFO_ARRAY_4bit(
