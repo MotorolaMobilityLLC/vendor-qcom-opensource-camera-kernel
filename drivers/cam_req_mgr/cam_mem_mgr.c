@@ -67,8 +67,8 @@ static struct cam_mem_heap_trace g_trace;
 static struct cam_mem_table tbl;
 static atomic_t cam_mem_mgr_state = ATOMIC_INIT(CAM_MEM_MGR_UNINITIALIZED);
 
-/* Number of words for dumping req state info */
-#define CAM_MEM_MGR_DUMP_BUF_NUM_WORDS  29
+#define CAM_MEM_MGR_DUMP_BUF_FIXED_WORDS    13
+#define CAM_MEM_MGR_DUMP_BUF_WORDS_PER_HDL  15
 
 /* cam_mem_mgr_debug - global struct to keep track of debug settings for mem mgr
  *
@@ -3450,7 +3450,8 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 	struct cam_common_hw_dump_args  dump_args;
 	size_t                          buf_len;
 	size_t                          remain_len;
-	uint32_t                        min_len;
+	uint32_t                        expected_len;
+	uint32_t                        words_per_entry;
 	uintptr_t                       cpu_addr;
 
 	rc = cam_mem_get_cpu_buf(dump_req->buf_handle,
@@ -3468,14 +3469,16 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 	}
 
 	remain_len = buf_len - dump_req->offset;
-	min_len =
+	words_per_entry = CAM_MEM_MGR_DUMP_BUF_FIXED_WORDS +
+		tbl.max_hdls_supported * CAM_MEM_MGR_DUMP_BUF_WORDS_PER_HDL;
+	expected_len =
 		(CAM_MEM_BUFQ_MAX *
-		(CAM_MEM_MGR_DUMP_BUF_NUM_WORDS * sizeof(uint64_t) +
+		(words_per_entry * sizeof(uint64_t) +
 		sizeof(struct cam_common_hw_dump_header)));
 
-	if (remain_len < min_len) {
-		CAM_WARN(CAM_MEM, "Dump buffer exhaust remain %zu min %u",
-			remain_len, min_len);
+	if (remain_len < expected_len) {
+		CAM_WARN(CAM_MEM, "Dump buffer exhaust remain %zu expected %u",
+			remain_len, expected_len);
 		cam_mem_put_cpu_buf(dump_req->buf_handle);
 		return -ENOSPC;
 	}
@@ -3492,7 +3495,7 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 			rc = cam_common_user_dump_helper(&dump_args,
 				cam_mem_mgr_user_dump_buf,
 				&tbl.bufq[i],
-				sizeof(uint64_t), "MEM_MGR_BUF.%d:", i);
+				words_per_entry * sizeof(uint64_t), "MEM_MGR_BUF.%d:", i);
 			if (rc) {
 				CAM_ERR(CAM_CRM,
 					"Dump state info failed, rc: %d",
