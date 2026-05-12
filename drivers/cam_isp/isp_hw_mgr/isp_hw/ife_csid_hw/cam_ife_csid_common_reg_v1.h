@@ -802,6 +802,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.path_batch_status                = 0x0140,
 		.path_frame_id                    = 0x0144,
 		.debug_fll_capture_addr           = 0x016C,
+		.debug_illegal_dt_switch_addr     = 0x0170,
 
 		/* configurations */
 		.resume_frame_boundary            = 1,
@@ -978,6 +979,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.path_batch_status                = 0x3140,
 		.path_frame_id                    = 0x3144,
 		.debug_sim_monitor                = 0x3168,
+		.debug_illegal_dt_switch_addr     = 0x3170,
 
 		/* configurations */
 		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
@@ -1111,6 +1113,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.path_batch_status                = 0x3540,
 		.path_frame_id                    = 0x3544,
 		.debug_sim_monitor                = 0x3568,
+		.debug_illegal_dt_switch_addr     = 0x3570,
 
 		/* configurations — same as PPP0 */
 		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
@@ -1212,6 +1215,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.path_batch_status                = 0x0184,
 		.path_frame_id                    = 0x0188,
 		.debug_sim_monitor                = 0x018C,
+		.debug_illegal_dt_switch_addr     = 0x0190,
 
 		/* configurations */
 		.resume_frame_boundary            = 1,
@@ -1576,6 +1580,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.debug_err_vec_cfg                       = 0x2D0,
 	.debug_err_vec_ts_mb                     = 0x2E0,
 	.debug_err_vec_ts_lb                     = 0x2E4,
+	.debug_mup_addr                          = 0x2E8,
 	.rx_mode_id_cfg1_addr                    = 0x08F0,
 	.perf_cnt_reg = {
 		{
@@ -1723,6 +1728,21 @@ static struct cam_ife_csid_ver2_common_reg_info
 		BIT(9), /*CAM_ISP_RDI3_PATH */
 		BIT(10), /*CAM_ISP_RDI4_PATH */
 	},
+	.debug_mup_path_shift_map = {
+		BIT(16), /* RDI0 */
+		BIT(17), /* RDI1 */
+		BIT(18), /* RDI2 */
+		BIT(19), /* RDI3 */
+		BIT(20), /* RDI4 */
+		BIT(0),  /* IPP */
+		BIT(8),  /* PPP */
+		0,       /* UDI0 */
+		0,       /* UDI1 */
+		0,       /* UDI2 */
+		BIT(1),  /* IPP1 */
+		BIT(2),  /* IPP2 */
+		BIT(9),  /* PPP1 */
+	},
 	.path_domain_id_cfg0                     = 0x0,
 	.path_domain_id_cfg1                     = 0x4,
 	.path_domain_id_cfg2                     = 0x8,
@@ -1730,6 +1750,8 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.num_perf_cntrs                          = 3,
 	.wr_ctxt_sel_shift                       = 0,
 	.rd_ctxt_sel_shift                       = 5,
+	.dt_latch_curr_shift                     = 8,
+	.dt_latch_prev_shift                     = 0,
 };
 
 struct cam_ife_csid_ver2_mc_reg_info

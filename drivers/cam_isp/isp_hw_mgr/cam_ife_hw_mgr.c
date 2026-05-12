@@ -1776,8 +1776,8 @@ static int cam_ife_mgr_csid_start_hw(
 				return -EINVAL;
 			}
 
-			if (hw_update_data && hw_update_data->pkt_capture_chk_en) {
-				start_args.pkt_capture_chk_en = true;
+			if (hw_update_data && hw_update_data->frm_dt_chk_en) {
+				start_args.frm_dt_chk_en = true;
 				start_args.expected_leading_dt =
 					hw_update_data->expected_leading_dt;
 			}
@@ -11082,7 +11082,7 @@ static int cam_isp_blob_csid_dynamic_switch_update_v2(
 			CAM_ISP_SB_CFG_BL, csid_mup_upd_args.mup_dt_info.cmd.used_bytes,
 			kmd_buf_info, prepare, blob_info->entry_added);
 		blob_info->entry_added = true;
-		prepare_hw_data->pkt_capture_chk_en = true;
+		prepare_hw_data->frm_dt_chk_en = true;
 		prepare_hw_data->expected_leading_dt = csid_mup_upd_args.mup_dt_info.expected_dt;
 	}
 

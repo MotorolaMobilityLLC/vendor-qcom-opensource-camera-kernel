@@ -353,7 +353,7 @@ struct cam_csid_hw_stop_args {
  * @is_drv_config_en:    If drv config is enabled
  * @aup_write:           Indicates if AUP needs to be programmed during starting CSID
  * @dyn_eof_enable:      Indicates if dynamic EOF feature is enabled
- * @pkt_capture_chk_en:  Pkt capture check is enabled
+ * @frm_dt_chk_en:       Indicate if DT check is enabled
  * @early_apply_enable:  Indicates if early apply is enabled under current usecase
  *
  */
@@ -368,7 +368,7 @@ struct cam_csid_hw_start_args {
 	bool                                      is_drv_config_en;
 	bool                                      aup_write;
 	bool                                      dyn_eof_enable;
-	bool                                      pkt_capture_chk_en;
+	bool                                      frm_dt_chk_en;
 	bool                                      early_apply_enable;
 };
 

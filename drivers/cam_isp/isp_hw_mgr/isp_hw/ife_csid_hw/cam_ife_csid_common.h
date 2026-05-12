@@ -61,6 +61,7 @@
 #define CAM_IFE_CSID_CAP_SPLIT_CTXT_RD_WR_SEL             BIT(11)
 #define CAM_IFE_CSID_CAP_DRV_IPP_GROUP                    BIT(12)
 #define CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP                 BIT(13)
+#define CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH  BIT(14)
 
 /*
  * CSID RUP AUP reg-val pair array

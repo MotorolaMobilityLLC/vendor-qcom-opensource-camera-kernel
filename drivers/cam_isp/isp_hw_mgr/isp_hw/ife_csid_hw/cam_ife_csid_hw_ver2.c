@@ -2739,7 +2739,9 @@ void cam_ife_csid_hw_ver2_mup_mismatch_handler(
 	void *csid, void *resource)
 {
 	int                                 i;
-	uint32_t                            idx = 0;
+	uint32_t                            idx = 0, path_shift = 0;
+	uint32_t                            debug_mup_val = 0, path_mup = 0;
+	uint32_t                            latched_dt = 0, dt_mask = 0;
 	struct timespec64                   current_ts;
 	struct cam_ife_csid_ver2_hw        *csid_hw = csid;
 	struct cam_isp_resource_node       *res = resource;
@@ -2756,6 +2758,7 @@ void cam_ife_csid_hw_ver2_mup_mismatch_handler(
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
 			csid_hw->core_info->csid_reg;
 	path_reg = csid_reg->path_reg[res->res_id];
+	dt_mask = csid_reg->csi2_reg->dt_mask;
 
 	if (cid_data->vc_dt[CAM_IFE_CSID_MULTI_VC_DT_GRP_1].valid) {
 		for (i = 0; i < CAM_IFE_CSID_MULTI_VC_DT_GRP_MAX; i++) {
@@ -2766,9 +2769,29 @@ void cam_ife_csid_hw_ver2_mup_mismatch_handler(
 				cid_data->vc_dt[i].dt);
 		}
 
-		if (path_data->path_cfg.ts_comb_vcdt_en) {
-			ktime_get_boottime_ts64(&current_ts);
+		ktime_get_boottime_ts64(&current_ts);
 
+		if (csid_reg->cmn_reg->capabilities &
+			CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH) {
+			debug_mup_val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				csid_reg->cmn_reg->debug_mup_addr);
+
+			path_shift = csid_reg->cmn_reg->debug_mup_path_shift_map[res->res_id];
+			path_mup = !!(debug_mup_val & path_shift);
+			CAM_INFO(CAM_ISP,
+				"CSID[%d] Received frame on VC: %u [id: %d name: %s], debug_mup:0x%x timestamp: [%llu:%09llu]",
+				csid_hw->hw_intf->hw_idx, path_mup, res->res_id, res->res_name,
+				debug_mup_val, current_ts.tv_sec, current_ts.tv_nsec);
+
+			latched_dt = cam_io_r_mb(soc_info->reg_map[0].mem_base + path_reg->base +
+				path_data->reg_offsets->debug_illegal_dt_switch_addr);
+			CAM_INFO(CAM_ISP, "CSID[%u] latched dt, prev: %u, curr: %u",
+				csid_hw->hw_intf->hw_idx,
+				(latched_dt >> csid_reg->cmn_reg->dt_latch_prev_shift) & dt_mask,
+				(latched_dt >> csid_reg->cmn_reg->dt_latch_curr_shift) & dt_mask);
+		}
+
+		if (path_data->path_cfg.ts_comb_vcdt_en) {
 			idx = cam_io_r_mb(soc_info->reg_map[0].mem_base + path_reg->base +
 				path_data->reg_offsets->timestamp_curr0_sof_addr) &
 				csid_reg->cmn_reg->ts_comb_vcdt_mask;
@@ -3451,13 +3474,22 @@ static int cam_ife_csid_hw_ver2_check_for_illegal_dt(
 	struct cam_isp_resource_node *res,
 	struct cam_ife_csid_ver2_hw *csid_hw)
 {
-	uint32_t val, dt, irq_mask;
-	struct cam_hw_soc_info *soc_info = &csid_hw->hw_info->soc_info;
-	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
+	uint32_t                                val, dt, irq_mask;
+	struct cam_hw_soc_info                 *soc_info = &csid_hw->hw_info->soc_info;
+	struct cam_ife_csid_ver2_reg_info      *csid_reg = csid_hw->core_info->csid_reg;
+	struct cam_ife_csid_ver2_path_reg_info *path_reg = csid_reg->path_reg[res->res_id];
 
-	val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-		csid_reg->csi2_reg->captured_long_pkt_0_addr);
-	dt = (val & csid_reg->csi2_reg->dt_mask) >> csid_reg->csi2_reg->dt_shift;
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH) {
+		val = cam_io_r_mb(soc_info->reg_map[0].mem_base + path_reg->base +
+			path_data->reg_offsets->debug_illegal_dt_switch_addr);
+		dt = (val >> csid_reg->cmn_reg->dt_latch_curr_shift) &
+			csid_reg->csi2_reg->dt_mask;
+	} else {
+		val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+			csid_reg->csi2_reg->captured_long_pkt_0_addr);
+		dt = (val & csid_reg->csi2_reg->dt_mask) >> csid_reg->csi2_reg->dt_shift;
+	}
+
 	if (csid_hw->expected_leading_dt != dt) {
 		CAM_ERR(CAM_ISP, "CSID[%u] %s expected_dt: %u actual_dt: %u capture_cfg: 0x%x",
 			csid_hw->hw_intf->hw_idx, res->res_name, csid_hw->expected_leading_dt, dt,
@@ -3466,7 +3498,8 @@ static int cam_ife_csid_hw_ver2_check_for_illegal_dt(
 			cam_ife_csid_ver2_notify_illegal_dt(
 				path_data->reg_offsets->illegal_dt_irq_mask,
 				path_data, res, csid_hw);
-	} else {
+	} else if (!(csid_reg->cmn_reg->capabilities &
+		CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH)) {
 		irq_mask = path_data->reg_offsets->illegal_dt_irq_mask;
 		cam_irq_controller_update_irq(
 			csid_hw->path_irq_controller[res->res_id],
@@ -3475,7 +3508,7 @@ static int cam_ife_csid_hw_ver2_check_for_illegal_dt(
 			csid_hw->hw_intf->hw_idx, res->res_name);
 	}
 
-	csid_hw->pkt_capture_chk_en = false;
+	csid_hw->frm_dt_chk_en = false;
 	return 0;
 }
 
@@ -3654,7 +3687,7 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 			 * If the match is successful enable illegal_dt_irq for primary
 			 * path
 			 */
-			if (csid_hw->pkt_capture_chk_en)
+			if (csid_hw->frm_dt_chk_en)
 				cam_ife_csid_hw_ver2_check_for_illegal_dt(path_data, res, csid_hw);
 
 			cam_ife_csid_ver2_update_event_ts(&path_data->path_cfg.epoch_ts,
@@ -3949,7 +3982,7 @@ static int cam_ife_csid_ver2_rdi_bottom_half(
 			 * If the match is successful enable illegal_dt_irq for primary
 			 * path
 			 */
-			if (!evt_info.is_secondary_evt && csid_hw->pkt_capture_chk_en)
+			if (!evt_info.is_secondary_evt && csid_hw->frm_dt_chk_en)
 				cam_ife_csid_hw_ver2_check_for_illegal_dt(path_data, res, csid_hw);
 
 			cam_ife_csid_ver2_update_event_ts(&path_data->path_cfg.epoch_ts,
@@ -7592,7 +7625,7 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 	mutex_lock(&csid_hw->hw_info->hw_mutex);
 	csid_hw->flags.sof_irq_triggered = false;
 	csid_hw->counters.irq_debug_cnt = 0;
-	csid_hw->pkt_capture_chk_en = false;
+	csid_hw->frm_dt_chk_en = false;
 	csid_hw->is_drv_config_en = start_args->is_drv_config_en;
 
 	/*
@@ -7800,8 +7833,8 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 			CAM_SUBDEV_MESSAGE_DRV_INFO, (void *)&drv_info);
 	}
 
-	if (start_args->pkt_capture_chk_en) {
-		csid_hw->pkt_capture_chk_en = start_args->pkt_capture_chk_en;
+	if (start_args->frm_dt_chk_en) {
+		csid_hw->frm_dt_chk_en = start_args->frm_dt_chk_en;
 		csid_hw->expected_leading_dt = start_args->expected_leading_dt;
 	}
 
@@ -8674,8 +8707,15 @@ static int cam_ife_csid_ver2_set_dynamic_switch_config(
 		}
 	}
 
+	/*
+	 * CSID 1290 has fixed the illegal dt switch issue, so long packet capture doesn't
+	 * need to be enabled, here use CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH
+	 * capability for this checking.
+	 */
 	if ((csid_reg->cmn_reg->num_dt_supported > CAM_IFE_CSID_DEFAULT_NUM_DT) &&
-		!switch_update->mup_dt_info.skip_upd) {
+		!switch_update->mup_dt_info.skip_upd &&
+		!(csid_reg->cmn_reg->capabilities &
+			CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH)) {
 		int32_t vc = -1, i;
 		uint32_t reg_val_pair[4], size, num_pairs = 2;
 		struct cam_isp_resource_node *res;

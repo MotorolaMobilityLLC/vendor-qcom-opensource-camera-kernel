@@ -473,6 +473,7 @@ struct cam_ife_csid_ver2_path_reg_info {
 	uint32_t epoch0_cfg_batch_id5_addr;
 	uint32_t epoch1_cfg_batch_id5_addr;
 	uint32_t debug_fll_capture_addr;
+	uint32_t debug_illegal_dt_switch_addr;
 	uint32_t secure_mask_cfg0;
 	uint32_t path_batch_status;
 	uint32_t path_frame_id;
@@ -595,6 +596,7 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t debug_err_vec_cfg;
 	uint32_t debug_err_vec_ts_lb;
 	uint32_t debug_err_vec_ts_mb;
+	uint32_t debug_mup_addr;
 	uint32_t rx_mode_id_cfg1_addr;
 	uint32_t ctxt_sel;
 	uint32_t split_rd_ctxt_sel;
@@ -711,6 +713,9 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t no_fault_irq_set_mask;
 	uint32_t drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_MAX];
 	uint32_t drv_path_idle_en_val_map[CAM_ISP_MAX_PATHS];
+	uint32_t debug_mup_path_shift_map[CAM_IFE_PIX_PATH_RES_MAX];
+	uint32_t dt_latch_curr_shift;
+	uint32_t dt_latch_prev_shift;
 	uint32_t path_domain_id_cfg0;
 	uint32_t path_domain_id_cfg1;
 	uint32_t path_domain_id_cfg2;
@@ -832,7 +837,7 @@ struct cam_ife_csid_ver2_reg_info {
  * @drv_init_done:            Indicates if drv init config is done
  * @is_drv_config_en:         If drv config is enabled
  * @standby_asserted:         Standby was asserted at stream off
- * @pkt_capture_chk_en:       Pkt Capture check is enabled
+ * @frm_dt__chk_en:           Indicate if DT check is enabled
  * @crc_error_threshold:      CRC error threshold to be treated as fatal error
  * @expected_leading_dt:      Expected leading DT
  *
@@ -883,7 +888,7 @@ struct cam_ife_csid_ver2_hw {
 	bool                                   drv_init_done;
 	bool                                   is_drv_config_en;
 	bool                                   standby_asserted;
-	bool                                   pkt_capture_chk_en;
+	bool                                   frm_dt_chk_en;
 	uint32_t                               crc_error_threshold;
 	uint32_t                               expected_leading_dt;
 };
