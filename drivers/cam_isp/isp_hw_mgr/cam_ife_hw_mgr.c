@@ -579,6 +579,7 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 	struct cam_isp_hw_drv_info          *prev_drv_info = NULL;
 	struct cam_isp_hw_drv_info          *drv_info = NULL;
 	struct cam_isp_hw_drv_info          *next_drv_info = NULL;
+	uint32_t                             drv_fll_msb_offset, drv_fll_lsb_offset;
 
 	ife_hw_mgr = ctx->hw_mgr;
 
@@ -647,17 +648,32 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 	 *      the path idle info is not changed from isp userland driver side,
 	 *      so get path idle info of current request from drv info of previous
 	 *      request.
+	 *      Also do the same for auto vote up en bit.
 	 *      The goal in this step is getting all the needed drv info for per
 	 *      request drv info structure.
 	 */
 	if (is_blob_config_valid) {
 		drv_config = &prepare_hw_data->isp_drv_config;
 		drv_info->path_idle_en = drv_config->path_idle_en;
-		if (drv_config->num_valid_params)
+
+		if (drv_config->num_valid_params) {
 			if (drv_config->valid_param_mask & CAM_IFE_DRV_BLANKING_THRESHOLD)
 				drv_info->drv_blanking_threshold =
 					drv_config->params[ffs(CAM_IFE_DRV_BLANKING_THRESHOLD) - 1] *
 					CAM_COMMON_NS_PER_MS;
+
+			if (drv_config->valid_param_mask & CAM_IFE_DRV_AUTO_VOTE_UP_EN)
+				drv_info->drv_auto_vote_up_en =
+					drv_config->params[ffs(CAM_IFE_DRV_AUTO_VOTE_UP_EN) - 1];
+
+			if (drv_config->valid_param_mask & CAM_IFE_DRV_EBD_FLL_MSB_OFFSET)
+				drv_fll_msb_offset =
+					drv_config->params[ffs(CAM_IFE_DRV_EBD_FLL_MSB_OFFSET) - 1];
+
+			if (drv_config->valid_param_mask & CAM_IFE_DRV_EBD_FLL_LSB_OFFSET)
+				drv_fll_lsb_offset =
+					drv_config->params[ffs(CAM_IFE_DRV_EBD_FLL_LSB_OFFSET) - 1];
+		}
 	} else {
 		/* Get path idle en from previous drv info if current req has no drv blob data */
 		if (request_id) {
@@ -665,6 +681,7 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 			prev_drv_info = &prev_req_info->drv_info;
 			if (prev_drv_info->req_id < request_id) {
 				drv_info->path_idle_en = prev_drv_info->path_idle_en;
+				drv_info->drv_auto_vote_up_en = prev_drv_info->drv_auto_vote_up_en;
 				drv_info->drv_blanking_threshold =
 					prev_drv_info->drv_blanking_threshold;
 			} else {
@@ -710,6 +727,8 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 	if (is_blob_config_valid &&
 		(prepare_hw_data->packet_opcode_type == CAM_ISP_PACKET_INIT_DEV)) {
 		drv_config_args.is_init_config = true;
+		drv_config_args.drv_fll_cfg_msb = drv_fll_msb_offset;
+		drv_config_args.drv_fll_cfg_lsb = drv_fll_lsb_offset;
 		ctx->is_init_drv_cfg_received = true;
 	}
 
@@ -791,7 +810,7 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 	}
 
 	drv_info->update_drv = update_drv;
-	drv_info->drv_en = drv_en;
+	drv_info->drv_en = drv_en || drv_info->drv_auto_vote_up_en;
 	drv_info->timeout_val = timeout_val;
 
 	if (force_disable_drv) {
@@ -817,6 +836,7 @@ set_drv:
 
 	/* 3. Pass the final drv parameters to CSID */
 	drv_config_args.drv_en = drv_en;
+	drv_config_args.drv_auto_vote_up_en = drv_info ? drv_info->drv_auto_vote_up_en : false;
 	drv_config_args.path_idle_en = path_idle_en;
 	drv_config_args.timeout_val = timeout_val;
 

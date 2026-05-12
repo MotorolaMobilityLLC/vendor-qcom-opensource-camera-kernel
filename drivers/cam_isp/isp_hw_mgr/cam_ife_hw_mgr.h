@@ -75,9 +75,6 @@ enum cam_ife_ctx_master_type {
 /* Maximum DRV request depth */
 #define MAX_DRV_REQUEST_DEPTH  8
 
-/* Global Counter has frequency 19.2 Mhz */
-#define GC_FREQUENCY_IN_KHZ  19200
-
 /* Trigger single out of sync debugfs */
 #define CAM_IFE_CTX_TRIGGER_SINGLE_OUT_OF_SYNC_CFG 1
 

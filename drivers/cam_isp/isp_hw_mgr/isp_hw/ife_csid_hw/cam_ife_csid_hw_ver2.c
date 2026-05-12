@@ -2666,16 +2666,24 @@ void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(
 
 void cam_ife_csid_hw_ver2_drv_err_handler(void *csid)
 {
-	struct cam_ife_csid_ver2_hw       *csid_hw  = csid;
-	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
-	struct cam_hw_soc_info            *soc_info = &csid_hw->hw_info->soc_info;
-	void __iomem                      *base =
+	struct cam_ife_csid_ver2_hw            *csid_hw  = csid;
+	struct cam_ife_csid_ver2_reg_info      *csid_reg = csid_hw->core_info->csid_reg;
+	struct cam_hw_soc_info                 *soc_info = &csid_hw->hw_info->soc_info;
+	void __iomem                           *base =
 		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
-	uint32_t cfg0_val = 0, cfg1_val = 0, cfg2_val = 0, debug_drv_0_val = 0, debug_drv_1_val = 0;
+	struct cam_isp_resource_node           *res = NULL;
+	struct cam_ife_csid_ver2_path_reg_info *path_reg = NULL;
+	struct cam_ife_csid_ver2_path_data     *path_data = NULL;
+	uint32_t cfg0_val = 0, cfg1_val = 0, cfg2_val = 0, cfg3_val = 0;
+	uint32_t debug_drv_0_val = 0, debug_drv_1_val = 0;
+	uint32_t debug_drv_2_val = 0, debug_drv_3_val = 0;
+	uint32_t ipp0_fll = 0, ipp1_fll = 0, ipp2_fll = 0;
+	uint64_t vbi_ns = 0;
 
 	cfg0_val = cam_io_r_mb(base + csid_reg->cmn_reg->drv_cfg0_addr);
 	cfg1_val = cam_io_r_mb(base + csid_reg->cmn_reg->drv_cfg1_addr);
 	cfg2_val = cam_io_r_mb(base + csid_reg->cmn_reg->drv_cfg2_addr);
+
 	debug_drv_0_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_drv_0_addr);
 	debug_drv_1_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_drv_1_addr);
 
@@ -2683,6 +2691,48 @@ void cam_ife_csid_hw_ver2_drv_err_handler(void *csid)
 		"CSID[%u] DRV cfg0:0x%x cfg1:0x%x cfg2:0x%x qtimer_val [start:end] [0x%x : 0x%x]",
 		csid_hw->hw_intf->hw_idx, cfg0_val, cfg1_val, cfg2_val, debug_drv_0_val,
 		debug_drv_1_val);
+
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP) {
+		cfg3_val = cam_io_r_mb(base + csid_reg->cmn_reg->drv_cfg3_addr);
+
+		debug_drv_2_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_drv_2_addr);
+		debug_drv_3_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_drv_3_addr);
+		vbi_ns = debug_drv_3_val >> 8;
+		vbi_ns = vbi_ns * CAM_COMMON_NS_PER_MS / GC_FREQUENCY_IN_KHZ;
+		CAM_INFO(CAM_ISP,
+			"CSID[%u] DRV auto vote up debug, cfg3:0x%x MIN_LINE_TIME_VAL:%u HW_CALCULATED_VBI:%llu ns, HW_VBI_LESS_THAN_THRESHOLD:%s HW_VBI_NEGATIVE:%s",
+			csid_hw->hw_intf->hw_idx, cfg3_val, debug_drv_2_val,
+			vbi_ns, CAM_BOOL_TO_YESNO((debug_drv_3_val >> 1) & 0x1),
+			CAM_BOOL_TO_YESNO(debug_drv_3_val & 0x1));
+
+		res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP];
+		if (res->res_state == CAM_ISP_RESOURCE_STATE_STREAMING) {
+			path_reg = csid_reg->path_reg[res->res_id];
+			path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+			ipp0_fll = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				path_reg->base + path_data->reg_offsets->debug_fll_capture_addr);
+		}
+
+		res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP_1];
+		if (res->res_state == CAM_ISP_RESOURCE_STATE_STREAMING) {
+			path_reg = csid_reg->path_reg[res->res_id];
+			path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+			ipp1_fll = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				path_reg->base + path_data->reg_offsets->debug_fll_capture_addr);
+		}
+
+		res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP_2];
+		if (res->res_state == CAM_ISP_RESOURCE_STATE_STREAMING) {
+			path_reg = csid_reg->path_reg[res->res_id];
+			path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+			ipp2_fll = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				path_reg->base + path_data->reg_offsets->debug_fll_capture_addr);
+		}
+
+		CAM_INFO(CAM_ISP, "CSID[%u] DEBUG_FLL_CAPTURE: IPP0_FLL:%u IPP1_FLL:%u IPP2_FLL:%u",
+			csid_hw->hw_intf->hw_idx, ipp0_fll, ipp1_fll, ipp2_fll);
+	}
+
 }
 
 void cam_ife_csid_hw_ver2_mup_mismatch_handler(
@@ -9284,7 +9334,7 @@ static int cam_ife_csid_ver2_drv_config(
 	struct cam_hw_soc_info *soc_info;
 	struct cam_ife_csid_ver2_reg_info *csid_reg;
 	struct cam_ife_csid_drv_config_args *drv_config;
-	uint32_t cfg0_val = 0, cfg1_val = 0;
+	uint32_t cfg0_val = 0, cfg1_val = 0, cfg3_val = 0, fll_cfg = 0;
 	void __iomem *mem_base;
 	int i;
 
@@ -9333,6 +9383,36 @@ static int cam_ife_csid_ver2_drv_config(
 			}
 		}
 
+		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP) {
+			cfg3_val =  DEFAULT_DRV_VOTE_UP_LATENCY <<
+				csid_reg->cmn_reg->drv_vote_up_latency_shift;
+			cfg3_val |= DEFAULT_DRV_VBI_THRESHOLD <<
+				csid_reg->cmn_reg->drv_vbi_threshold_shift;
+			cam_io_w_mb(cfg3_val, mem_base + csid_reg->cmn_reg->drv_cfg3_addr);
+			CAM_DBG(CAM_ISP, "CSID:%u DRV CFG3:0x%x",
+				csid_hw->hw_intf->hw_idx, cfg3_val);
+
+			fll_cfg = ((drv_config->drv_fll_cfg_msb >>
+				CAM_IFE_DRV_EBD_FLL_HORIZONTAL_OFFSET) & 0xFF) <<
+				csid_reg->cmn_reg->drv_fll_cfg_x_shift;
+			fll_cfg |= ((drv_config->drv_fll_cfg_lsb >>
+				CAM_IFE_DRV_EBD_FLL_VERTICAL_OFFSET) & 0xFF) <<
+				csid_reg->cmn_reg->drv_fll_cfg_y_shift;
+			cam_io_w_mb(fll_cfg, mem_base + csid_reg->cmn_reg->drv_fll_cfg0_addr);
+			CAM_DBG(CAM_ISP, "CSID:%u DRV FLL CFG0:0x%x",
+				csid_hw->hw_intf->hw_idx, fll_cfg);
+
+			fll_cfg = ((drv_config->drv_fll_cfg_msb >>
+				CAM_IFE_DRV_EBD_FLL_HORIZONTAL_OFFSET) & 0xFF) <<
+				csid_reg->cmn_reg->drv_fll_cfg_x_shift;
+			fll_cfg |= ((drv_config->drv_fll_cfg_lsb >>
+				CAM_IFE_DRV_EBD_FLL_VERTICAL_OFFSET) & 0xFF) <<
+				csid_reg->cmn_reg->drv_fll_cfg_y_shift;
+			cam_io_w_mb(fll_cfg, mem_base + csid_reg->cmn_reg->drv_fll_cfg1_addr);
+			CAM_DBG(CAM_ISP, "CSID:%u DRV FLL CFG1:0x%x",
+				csid_hw->hw_intf->hw_idx, fll_cfg);
+		}
+
 		cam_io_w_mb(cfg1_val, mem_base + csid_reg->cmn_reg->drv_cfg1_addr);
 		csid_hw->drv_init_done = true;
 	}
@@ -9347,8 +9427,17 @@ static int cam_ife_csid_ver2_drv_config(
 		cfg0_val |= ((drv_config->path_idle_en & BIT(i)) ?
 			csid_reg->cmn_reg->drv_path_idle_en_val_map[i] : 0);
 
-	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_IPP_GROUP)
-		cfg0_val |= (0 << csid_reg->cmn_reg->drv_ipp_ungroup_shift);
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_IPP_GROUP) {
+		if ((csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP) &&
+			drv_config->drv_auto_vote_up_en)
+			cfg0_val |= (1 << csid_reg->cmn_reg->drv_ipp_ungroup_shift);
+		else
+			cfg0_val |= (0 << csid_reg->cmn_reg->drv_ipp_ungroup_shift);
+	}
+
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP)
+		cfg0_val |= (drv_config->drv_auto_vote_up_en <<
+			csid_reg->cmn_reg->drv_auto_vote_up_en_shift);
 
 	cam_io_w_mb(cfg0_val, mem_base + csid_reg->cmn_reg->drv_cfg0_addr);
 

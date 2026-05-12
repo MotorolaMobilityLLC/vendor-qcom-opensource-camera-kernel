@@ -49,6 +49,12 @@
 #define IFE_CSID_VER2_CUST_NODE_IDX_1                      0x2
 #define IFE_CSID_VER2_CUST_NODE_IDX_2                      0x4
 
+/* The configuration 300 corresponding to 1.002ms */
+#define DEFAULT_DRV_VOTE_UP_LATENCY 300
+
+/* The configuration 18 corresponding to 4.047ms */
+#define DEFAULT_DRV_VBI_THRESHOLD   18
+
 enum cam_ife_csid_ver2_input_core_sel {
 	CAM_IFE_CSID_INPUT_CORE_SEL_NONE,
 	CAM_IFE_CSID_INPUT_CORE_SEL_INTERNAL,
@@ -466,6 +472,7 @@ struct cam_ife_csid_ver2_path_reg_info {
 	uint32_t epoch1_cfg_batch_id4_addr;
 	uint32_t epoch0_cfg_batch_id5_addr;
 	uint32_t epoch1_cfg_batch_id5_addr;
+	uint32_t debug_fll_capture_addr;
 	uint32_t secure_mask_cfg0;
 	uint32_t path_batch_status;
 	uint32_t path_frame_id;
@@ -574,8 +581,13 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t drv_cfg0_addr;
 	uint32_t drv_cfg1_addr;
 	uint32_t drv_cfg2_addr;
+	uint32_t drv_cfg3_addr;
+	uint32_t drv_fll_cfg0_addr;
+	uint32_t drv_fll_cfg1_addr;
 	uint32_t debug_drv_0_addr;
 	uint32_t debug_drv_1_addr;
+	uint32_t debug_drv_2_addr;
+	uint32_t debug_drv_3_addr;
 	uint32_t debug_sensor_hbi_irq_vcdt_addr;
 	uint32_t debug_violation_addr;
 	uint32_t debug_cfg_addr;
@@ -654,6 +666,11 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t drv_en_shift;
 	uint32_t drv_rup_en_shift;
 	uint32_t drv_ipp_ungroup_shift;
+	uint32_t drv_auto_vote_up_en_shift;
+	uint32_t drv_vote_up_latency_shift;
+	uint32_t drv_vbi_threshold_shift;
+	uint32_t drv_fll_cfg_x_shift;
+	uint32_t drv_fll_cfg_y_shift;
 	uint32_t rd_ctxt_sel_shift;
 	uint32_t wr_ctxt_sel_shift;
 

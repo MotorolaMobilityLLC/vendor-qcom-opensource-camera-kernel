@@ -651,16 +651,22 @@ struct cam_ife_csid_debug_cfg_args {
 /*
  * struct cam_ife_csid_drv_config_args:
  *
- * @is_init_config: Indicator for init config
- * @drv_en:         Indicator for camera DRV enable
- * @timeout_val:    Timeout value from SOF to trigger up vote, given in number of GC cycles
- * @path_idle_en:   Mask for paths to be considered for consolidated IDLE
+ * @is_init_config:      Indicator for init config
+ * @drv_en:              Indicator for camera DRV enable
+ * @drv_auto_vote_up_en: Indicator for DRV auto vote up enable
+ * @timeout_val:         Timeout value from SOF to trigger up vote, given in number of GC cycles
+ * @path_idle_en:        Mask for paths to be considered for consolidated IDLE
+ * @drv_fll_cfg_msb:     X/Y offset of FLL msb byte location in horizontal direction within single EBD line, unit is byte
+ * @drv_fll_cfg_lsb:     X/Y offset of FLL lsb byte location in vertical direction within EBD line, unit is line
  */
 struct cam_ife_csid_drv_config_args {
 	bool                               is_init_config;
 	bool                               drv_en;
+	bool                               drv_auto_vote_up_en;
 	uint32_t                           timeout_val;
 	uint32_t                           path_idle_en;
+	uint32_t                           drv_fll_cfg_msb;
+	uint32_t                           drv_fll_cfg_lsb;
 };
 
 /*

@@ -57,6 +57,9 @@ struct cam_hw_info;
 
 #define CAM_COMMON_NS_PER_MS              1000000ULL
 
+/* Global Counter has frequency 19.2 Mhz */
+#define GC_FREQUENCY_IN_KHZ  19200
+
 #define PTR_TO_U64(ptr) ((uint64_t)(uintptr_t)ptr)
 #define U64_TO_PTR(ptr) ((void *)(uintptr_t)ptr)
 

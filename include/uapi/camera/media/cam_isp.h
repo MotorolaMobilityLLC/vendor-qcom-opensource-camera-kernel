@@ -295,8 +295,23 @@ struct cam_isp_irq_comp_cfg {
  *                                  vertical blanking is greater than this value,
  *                                  then DRV can be enabled, otherwises, DRV will
  *                                  be disabled. The unit of this value is millisecond.
+ * CAM_IFE_DRV_AUTO_VOTE_UP_EN    : Use this value to control the enablement of DRV
+ *                                  auto vote up
+ * CAM_IFE_DRV_EBD_FLL_MSB_OFFSET : MSB FLL offset in the embedded data
+ * CAM_IFE_DRV_EBD_FLL_LSB_OFFSET : LSB FLL offset in the embedded data
  */
 #define CAM_IFE_DRV_BLANKING_THRESHOLD       BIT(0)
+#define CAM_IFE_DRV_AUTO_VOTE_UP_EN          BIT(1)
+#define CAM_IFE_DRV_EBD_FLL_MSB_OFFSET       BIT(2)
+#define CAM_IFE_DRV_EBD_FLL_LSB_OFFSET       BIT(3)
+
+/**
+ * Below macro definition is for the bit offset for horizontal and vertical offset
+ * in CAM_IFE_DRV_EBD_FLL_MSB_OFFSET and CAM_IFE_DRV_EBD_FLL_LSB_OFFSET params,
+ * bits[15:0] is horizontal offset, bits[31:16] is vertical offset.
+ */
+#define CAM_IFE_DRV_EBD_FLL_HORIZONTAL_OFFSET       0
+#define CAM_IFE_DRV_EBD_FLL_VERTICAL_OFFSET         16
 
 /**
  * struct cam_isp_drv_config - CSID config for DRV

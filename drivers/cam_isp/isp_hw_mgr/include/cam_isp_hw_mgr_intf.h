@@ -565,6 +565,7 @@ enum cam_isp_ctx_type {
  * @timeout_val:            DRV timeout value
  * @update_drv:             This to tell DRV needs to be updated or not
  * @drv_en:                 DRV is enabled or not
+ * @drv_auto_vote_up_en:    DRV auto vote up is enabled or not
  * @is_blob_config_valid:   DV blob is valid or not
  *
  */
@@ -577,6 +578,7 @@ struct cam_isp_hw_drv_info {
 	uint32_t timeout_val;
 	bool     update_drv;
 	bool     drv_en;
+	bool     drv_auto_vote_up_en;
 	bool     is_blob_config_valid;
 };
 
