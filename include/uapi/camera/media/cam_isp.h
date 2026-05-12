@@ -146,6 +146,7 @@
 #define CAM_ISP_GENERIC_BLOB_TYPE_FRAMEHEADER_CFG           36
 #define CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH_V2    37
 #define CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG    38
+#define CAM_ISP_GENERIC_BLOB_TYPE_HWFENCE_MODE_CONFIG       39
 
 #define CAM_ISP_VC_DT_CFG                4
 #define CAM_ISP_INVALID_VC_VALUE         0xFFFF
@@ -727,6 +728,44 @@ struct cam_isp_resource_hfr_config {
 		__DECLARE_FLEX_ARRAY(struct cam_isp_port_hfr_config, port_hfr_config_flex);
 	};
 } __attribute__((packed));
+
+
+/**
+ * struct cam_isp_port_hw_fence_config - To set the fencing mode
+ *      for a given group/client.
+ *
+ * @res_type          : output resource type defined in file cam_isp_ife.h
+ * @src_grp           : Optional param to provide src_grp, provided in query
+ *                      caps
+ * @fencing_mode      : Frame or slice
+ * @reserved          : reserved for alignment
+ */
+struct cam_isp_port_hw_fence_config {
+	__u32   res_type;
+	__u32   src_grp;
+	__u32   fencing_mode;
+	__u32   reserved;
+};
+
+
+/**
+ * struct cam_isp_resource_hw_fence_config - Resource HW Fence
+	configuration.
+ *
+ * @version:                 version info
+ * @num_res:                 Number of resources
+ * @port_hw_fence_config:    HW fence configuration for each resource
+ *			     This is a flexible array member. When allocating
+ *                           this structure, ensure sufficient memory is
+ *                           allocated for num_res elements:
+ *                           size = sizeof(struct cam_isp_resource_hw_fence_config) +
+ *                                  (num_res * sizeof(struct cam_isp_port_hw_fence_config))
+ */
+struct cam_isp_resource_hw_fence_config {
+	__u32                                   version;
+	__u32                                   num_res;
+	struct cam_isp_port_hw_fence_config port_hw_fence_config[];
+};
 
 /**
  * struct cam_isp_dual_split_params - dual isp spilt parameters
