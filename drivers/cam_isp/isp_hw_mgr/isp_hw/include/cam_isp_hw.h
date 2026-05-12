@@ -66,6 +66,16 @@ enum cam_isp_bw_control_action {
 	CAM_ISP_BW_CONTROL_INCLUDE       = 1
 };
 
+/**
+ * enum cam_hw_fence_types - types of HW level fencing
+ *
+ */
+enum cam_hw_fence_types {
+	CAM_NO_FENCING,
+	CAM_HW_FENCING,
+	CAM_SYNX_FENCING,
+};
+
 enum cam_isp_multi_ctxt_idx {
 	CAM_ISP_MULTI_CTXT_0,
 	CAM_ISP_MULTI_CTXT_1,
