@@ -164,6 +164,9 @@ static struct cam_cdm_common_reg_data cdm_hw_1_2_cmn_reg_data = {
 	.num_bl_fifo_irq = 0x1,
 	.num_bl_pending_req_reg = 0x1,
 	.num_scratch_reg = 0x8,
+	.reset_val = 0x1,
+	.fifo_id_shift = 0x4,
+	.version = CAM_CDM_VERSION_1_2,
 };
 
 struct cam_cdm_hw_reg_offset cam_cdm_1_2_reg_offset = {

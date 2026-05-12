@@ -7,6 +7,7 @@
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/of.h>
+#include <linux/of_device.h>
 #include <linux/module.h>
 #include <linux/timer.h>
 #include <linux/kernel.h>
@@ -25,6 +26,7 @@
 #include "cam_cdm_hw_reg_2_0.h"
 #include "cam_cdm_hw_reg_2_1.h"
 #include "cam_cdm_hw_reg_2_2.h"
+#include "cam_cdm_hw_reg_3_0.h"
 #include "camera_main.h"
 #include "cam_trace.h"
 #include "cam_common_util.h"
@@ -93,10 +95,14 @@ static const struct of_device_id msm_cam_hw_cdm_dt_match[] = {
 		.compatible  = CAM_HW_CDM_RT_NAME_2_2,
 		.data = &cam_cdm_2_2_reg_offset,
 	},
+	{
+		.compatible = CAM_HW_CDM_PP_NAME_3_0,
+		.data = &cam_cdm_3_0_reg_offset,
+	},
 	{},
 };
 
-static enum cam_cdm_id cam_hw_cdm_get_id_by_name(char *name)
+static enum cam_cdm_id cam_hw_cdm_get_id_by_name(const char *name)
 {
 	if (strnstr(name, CAM_HW_CDM_CPAS_0_NAME,
 			strlen(CAM_HW_CDM_CPAS_0_NAME)))
@@ -133,6 +139,9 @@ static enum cam_cdm_id cam_hw_cdm_get_id_by_name(char *name)
 		return CAM_CDM_RT;
 	if (strnstr(name, CAM_HW_CDM_PP_NAME_2_2,
 			strlen(CAM_HW_CDM_PP_NAME_2_2)))
+		return CAM_CDM_PP;
+	if (strnstr(name, CAM_HW_CDM_PP_NAME_3_0,
+			strlen(CAM_HW_CDM_PP_NAME_3_0)))
 		return CAM_CDM_PP;
 	return CAM_CDM_MAX;
 }
@@ -291,7 +300,7 @@ static int cam_hw_cdm_bl_fifo_pending_bl_rb_in_fifo(
 
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 
-	if (fifo_idx >= CAM_CDM_BL_FIFO_REG_NUM) {
+	if (fifo_idx >= CAM_CDM_NUM_BL_FIFO_MAX) {
 		CAM_ERR(CAM_CDM,
 			"BL_FIFO index is wrong. fifo_idx %d",
 			fifo_idx);
@@ -333,7 +342,7 @@ static void cam_hw_cdm_dump_bl_fifo_data(struct cam_hw_info *cdm_hw)
 	int i, j;
 	uint32_t num_pending_req = 0, dump_reg[2];
 
-	for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++) {
+	for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		cam_hw_cdm_bl_fifo_pending_bl_rb_in_fifo(cdm_hw, i, &num_pending_req);
 
 		CAM_INFO(CAM_CDM, "Fifo:%d content dump. num_pending_BLs: %d", i, num_pending_req);
@@ -562,7 +571,7 @@ void cam_hw_cdm_dump_core_debug_registers(struct cam_hw_info *cdm_hw,
 		CAM_INFO(CAM_CDM, "irq_context_status: 0x%x", dump_reg[0]);
 	}
 
-	for (i = 0; i < core->offsets->reg_data->num_bl_fifo_irq; i++) {
+	for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		cam_cdm_read_hw_reg(cdm_hw,
 			core->offsets->irq_reg[i]->irq_status, &dump_reg[0]);
 		cam_cdm_read_hw_reg(cdm_hw,
@@ -644,10 +653,7 @@ static int cam_hw_cdm_set_cdm_blfifo_cfg(struct cam_hw_info *cdm_hw)
 	int rc = 0, i;
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 
-	for (i = 0; i < core->offsets->reg_data->num_bl_fifo_irq; i++) {
-		if (!core->bl_fifo[i].bl_depth)
-			continue;
-
+	for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		rc = cam_cdm_write_hw_reg(cdm_hw,
 			core->offsets->irq_reg[i]->irq_mask, 0x70003);
 		if (rc) {
@@ -661,14 +667,15 @@ static int cam_hw_cdm_set_cdm_blfifo_cfg(struct cam_hw_info *cdm_hw)
 	}
 
 	if (core->hw_version >= CAM_CDM_VERSION_2_0) {
-		for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++) {
+		for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask,
+			CAM_CDM_NUM_BL_FIFO_MAX) {
 			rc = cam_cdm_write_hw_reg(cdm_hw,
 				core->offsets->bl_fifo_reg[i]->bl_fifo_cfg,
 				core->bl_fifo[i].bl_depth
 				<< CAM_CDM_BL_FIFO_LENGTH_CFG_SHIFT);
 			if (rc) {
 				CAM_ERR(CAM_CDM,
-					"Unable to write to %s%u irq mask register",
+					"Unable to write to %s%u bl_fifo_cfg register",
 					cdm_hw->soc_info.label_name,
 					cdm_hw->soc_info.index);
 				rc = -EIO;
@@ -746,7 +753,7 @@ static int cam_hw_cdm_wait_for_bl_fifo(
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 	struct cam_cdm_bl_fifo *bl_fifo = NULL;
 
-	if (fifo_idx >= CAM_CDM_BL_FIFO_MAX) {
+	if (!(core->active_fifo_mask & BIT(fifo_idx))) {
 		rc = -EINVAL;
 		CAM_ERR(CAM_CDM,
 			"Invalid fifo index %d rc = %d",
@@ -1034,8 +1041,7 @@ int cam_hw_cdm_submit_bl(struct cam_hw_info *cdm_hw,
 	struct cam_cdm_hw_intf_cmd_submit_bl *req,
 	struct cam_cdm_client *client)
 {
-	unsigned int i;
-	int rc = 0;
+	int i, rc;
 	struct cam_cdm_bl_request *cdm_cmd = req->data;
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 	struct cam_cdm_bl_fifo *bl_fifo = NULL;
@@ -1046,11 +1052,9 @@ int cam_hw_cdm_submit_bl(struct cam_hw_info *cdm_hw,
 
 	CAM_DBG(CAM_CDM, "Submit bl to %s%u", cdm_hw->soc_info.label_name,
 		cdm_hw->soc_info.index);
-	if (fifo_idx >= CAM_CDM_BL_FIFO_MAX) {
-		rc = -EINVAL;
-		CAM_ERR(CAM_CDM, "Invalid handle 0x%x, rc = %d",
-			client->handle, rc);
-		goto end;
+	if (!(core->active_fifo_mask & BIT(fifo_idx))) {
+		CAM_ERR(CAM_CDM, "Invalid fifo idx %d", fifo_idx);
+		return -EINVAL;
 	}
 
 	if ((cdm_cmd->genirq_buff->size - cdm_cmd->genirq_buff->used_bytes) <
@@ -1261,7 +1265,6 @@ int cam_hw_cdm_submit_bl(struct cam_hw_info *cdm_hw,
 
 end:
 	return rc;
-
 }
 
 static void cam_hw_cdm_reset_cleanup(
@@ -1281,7 +1284,7 @@ static void cam_hw_cdm_reset_cleanup(
 	if (test_bit(CAM_CDM_RESET_ERR_STATUS, &core->cdm_status))
 		reset_err = true;
 
-	for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++) {
+	for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		list_for_each_entry_safe(node, tnode,
 			&core->bl_fifo[i].bl_request_list, entry) {
 			if (node->request_type == CAM_HW_CDM_BL_CB_CLIENT) {
@@ -1337,8 +1340,7 @@ static int cam_hw_cdm_work(void *priv, void *data)
 	cdm_hw = payload->hw;
 	core = (struct cam_cdm *)cdm_hw->core_info;
 	fifo_idx = payload->fifo_idx;
-	if ((fifo_idx >= core->offsets->reg_data->num_bl_fifo) ||
-		(!core->bl_fifo[fifo_idx].bl_depth)) {
+	if (!(core->active_fifo_mask & BIT(fifo_idx))) {
 		CAM_ERR(CAM_CDM, "Invalid fifo idx %d",
 			fifo_idx);
 		goto end;
@@ -1427,7 +1429,8 @@ static int cam_hw_cdm_work(void *priv, void *data)
 			cdm_hw->soc_info.index, payload->irq_status);
 		set_bit(CAM_CDM_ERROR_HW_STATUS, &core->cdm_status);
 		mutex_lock(&cdm_hw->hw_mutex);
-		for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++)
+		for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask,
+			CAM_CDM_NUM_BL_FIFO_MAX)
 			mutex_lock(&core->bl_fifo[i].fifo_lock);
 
 		cam_hw_cdm_dump_core_debug_registers(cdm_hw, true);
@@ -1456,7 +1459,8 @@ static int cam_hw_cdm_work(void *priv, void *data)
 			}
 		}
 
-		for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++)
+		for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask,
+			CAM_CDM_NUM_BL_FIFO_MAX)
 			mutex_unlock(&core->bl_fifo[i].fifo_lock);
 
 		if (payload->irq_status &
@@ -1516,7 +1520,8 @@ handle_cdm_pf:
 		/* Pausing CDM HW from doing any further memory transactions */
 		cam_hw_cdm_pause_core(cdm_hw, true);
 
-		for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++)
+		for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask,
+			CAM_CDM_NUM_BL_FIFO_MAX)
 			mutex_lock(&core->bl_fifo[i].fifo_lock);
 
 		if (cdm_hw->hw_state == CAM_HW_STATE_POWER_UP) {
@@ -1526,7 +1531,8 @@ handle_cdm_pf:
 				cdm_hw->soc_info.label_name,
 				cdm_hw->soc_info.index);
 
-		for (i = 0; i < core->offsets->reg_data->num_bl_fifo; i++)
+		for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask,
+			CAM_CDM_NUM_BL_FIFO_MAX)
 			mutex_unlock(&core->bl_fifo[i].fifo_lock);
 
 		/* Notify clients to handle PF event */
@@ -1572,7 +1578,7 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 			CAM_ERR(CAM_CDM, "Failed to read CDM HW IRQ status");
 		}
 	}
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo_irq; i++) {
+	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++) {
 		if (!(BIT(i) & irq_context_summary)) {
 			continue;
 		}
@@ -1615,6 +1621,14 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 			continue;
 		}
 
+		if (!(cdm_core->active_fifo_mask & BIT(i))) {
+			CAM_WARN_RATE_LIMIT(CAM_CDM,
+				"%s%u IRQ 0x%x from disabled HW FIFO %d",
+				soc_info->label_name, soc_info->index,
+				irq_status[i], i);
+			continue;
+		}
+
 		if (irq_status[i] & CAM_CDM_IRQ_STATUS_INLINE_IRQ_MASK) {
 			inline_irq_data = (user_data >> (i * 0x8)) &
 				CAM_CDM_IRQ_STATUS_USR_DATA_MASK;
@@ -1626,10 +1640,12 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 
 			if (inline_irq_data < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT) {
 				spin_lock(&cdm_core->bl_fifo[i].fast_complete_lock);
-				fast_complete = cdm_core->bl_fifo[i].fast_complete[inline_irq_data];
+				fast_complete = cdm_core->bl_fifo[i].fast_complete[
+					inline_irq_data];
 				if (fast_complete) {
 					complete_all(fast_complete);
-					cdm_core->bl_fifo[i].fast_complete[inline_irq_data] = NULL;
+					cdm_core->bl_fifo[i].fast_complete[
+						inline_irq_data] = NULL;
 				}
 
 				spin_unlock(&cdm_core->bl_fifo[i].fast_complete_lock);
@@ -1683,14 +1699,14 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 					"Failed to enqueue task for cdm object");
 		}
 	}
-	if (rst_done_cnt == cdm_core->offsets->reg_data->num_bl_fifo_irq) {
+	if (rst_done_cnt >= hweight32(cdm_core->active_fifo_mask)) {
 		CAM_DBG(CAM_CDM, "%s%u HW reset done IRQ",
 			soc_info->label_name,
 			soc_info->index);
 		complete(&cdm_core->reset_complete);
 	}
 	if (rst_done_cnt &&
-		(rst_done_cnt != cdm_core->offsets->reg_data->num_bl_fifo_irq))
+		(rst_done_cnt < hweight32(cdm_core->active_fifo_mask)))
 		CAM_INFO(CAM_CDM,
 			"%s%u Reset IRQ received for %d fifos instead of %d",
 			soc_info->label_name,
@@ -1705,11 +1721,9 @@ int cam_hw_cdm_reset_hw(struct cam_hw_info *cdm_hw, uint32_t handle)
 	struct cam_hw_soc_info *soc_info = &cdm_hw->soc_info;
 	long time_left;
 	int i, rc = -EIO;
-	int reset_val = 1;
-
 	cdm_core = (struct cam_cdm *)cdm_hw->core_info;
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		mutex_lock(&cdm_core->bl_fifo[i].fifo_lock);
 
 	set_bit(CAM_CDM_RESET_HW_STATUS, &cdm_core->cdm_status);
@@ -1718,18 +1732,18 @@ int cam_hw_cdm_reset_hw(struct cam_hw_info *cdm_hw, uint32_t handle)
 
 	cam_hw_cdm_pause_core(cdm_hw, true);
 
-	if (cam_cdm_write_hw_reg(cdm_hw, cdm_core->offsets->cmn_reg->rst_cmd, reset_val)) {
-		CAM_ERR(CAM_CDM, "Failed to Write %s%u HW reset",
-			soc_info->label_name,
-			soc_info->index);
+	if (cam_cdm_write_hw_reg(cdm_hw,
+			cdm_core->offsets->cmn_reg->rst_cmd,
+			cdm_core->offsets->reg_data->reset_val)) {
+		CAM_ERR(CAM_CDM, "Failed to write CDM HW reset");
+		rc = -EIO;
 		goto end;
 	}
 
 	CAM_DBG(CAM_CDM, "Waiting for %s%u HW reset done", soc_info->label_name, soc_info->index);
 	time_left = cam_common_wait_for_completion_timeout(
-			&cdm_core->reset_complete,
-			msecs_to_jiffies(CAM_CDM_HW_RESET_TIMEOUT));
-
+		&cdm_core->reset_complete,
+		msecs_to_jiffies(CAM_CDM_HW_RESET_TIMEOUT));
 	if (time_left <= 0) {
 		rc = -ETIMEDOUT;
 
@@ -1761,7 +1775,7 @@ int cam_hw_cdm_reset_hw(struct cam_hw_info *cdm_hw, uint32_t handle)
 	cam_hw_cdm_reset_cleanup(cdm_hw, handle);
 end:
 	clear_bit(CAM_CDM_RESET_HW_STATUS, &cdm_core->cdm_status);
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		mutex_unlock(&cdm_core->bl_fifo[i].fifo_lock);
 
 	return rc;
@@ -1781,7 +1795,7 @@ int cam_hw_cdm_handle_error_info(
 
 	cdm_core = (struct cam_cdm *)cdm_hw->core_info;
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		mutex_lock(&cdm_core->bl_fifo[i].fifo_lock);
 
 	reinit_completion(&cdm_core->reset_complete);
@@ -1816,10 +1830,7 @@ int cam_hw_cdm_handle_error_info(
 	/* dump cdm registers for further debug */
 	cam_hw_cdm_dump_core_debug_registers(cdm_hw, false);
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++) {
-		if (!cdm_core->bl_fifo[i].bl_depth)
-			continue;
-
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		reset_val = reset_val |
 			(1 << (i + CAM_CDM_BL_FIFO_FLUSH_SHIFT));
 		if (cam_cdm_write_hw_reg(cdm_hw,
@@ -1838,9 +1849,8 @@ int cam_hw_cdm_handle_error_info(
 
 	CAM_DBG(CAM_CDM, "Waiting for CDM HW resetdone");
 	time_left = cam_common_wait_for_completion_timeout(
-			&cdm_core->reset_complete,
-			msecs_to_jiffies(CAM_CDM_HW_RESET_TIMEOUT));
-
+		&cdm_core->reset_complete,
+		msecs_to_jiffies(CAM_CDM_HW_RESET_TIMEOUT));
 	if (time_left <= 0) {
 		rc = -ETIMEDOUT;
 		CAM_ERR(CAM_CDM, "CDM HW reset Wait failed rc=%d", rc);
@@ -1884,7 +1894,7 @@ end:
 	clear_bit(CAM_CDM_FLUSH_HW_STATUS, &cdm_core->cdm_status);
 	clear_bit(CAM_CDM_RESET_HW_STATUS, &cdm_core->cdm_status);
 	clear_bit(CAM_CDM_RESET_ERR_STATUS, &cdm_core->cdm_status);
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		mutex_unlock(&cdm_core->bl_fifo[i].fifo_lock);
 
 	return rc;
@@ -1915,7 +1925,7 @@ int cam_hw_cdm_hang_detect(
 	cdm_core = (struct cam_cdm *)cdm_hw->core_info;
 	soc_info = &cdm_hw->soc_info;
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		if (atomic_read(&cdm_core->bl_fifo[i].work_record)) {
 			CAM_WARN(CAM_CDM,
 				"fifo: %d Worker got delayed for %s%u, work_record :%u",
@@ -2075,11 +2085,9 @@ int cam_hw_cdm_init(void *hw_priv,
 /* Before triggering the reset to HW, clear the reset complete */
 	clear_bit(CAM_CDM_ERROR_HW_STATUS, &cdm_core->cdm_status);
 
-	for (i = 0; i < CAM_CDM_BL_FIFO_MAX; i++) {
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		clear_bit(i, &cdm_core->cdm_status);
 		reinit_completion(&cdm_core->bl_fifo[i].bl_complete);
-	}
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++) {
 		cdm_core->bl_fifo[i].last_bl_tag_done = -1;
 		atomic_set(&cdm_core->bl_fifo[i].work_record, 0);
 	}
@@ -2111,7 +2119,7 @@ static inline void cam_hw_cdm_clear_bl_requests(struct cam_cdm *cdm_core)
 	int i, j;
 	unsigned long flags = 0;
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++) {
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		list_for_each_entry_safe(node, tnode,
 			&cdm_core->bl_fifo[i].bl_request_list, entry) {
 			list_del_init(&node->entry);
@@ -2143,13 +2151,13 @@ int cam_hw_cdm_pf_deinit(void *hw_priv,
 	soc_info = &cdm_hw->soc_info;
 	cdm_core = (struct cam_cdm *)cdm_hw->core_info;
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		mutex_lock(&cdm_core->bl_fifo[i].fifo_lock);
 
 	/* clear bl request */
 	cam_hw_cdm_clear_bl_requests(cdm_core);
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		mutex_unlock(&cdm_core->bl_fifo[i].fifo_lock);
 
 	flags = cam_hw_util_hw_lock_irqsave(cdm_hw);
@@ -2184,7 +2192,7 @@ int cam_hw_cdm_deinit(void *hw_priv,
 	soc_info = &cdm_hw->soc_info;
 	cdm_core = (struct cam_cdm *)cdm_hw->core_info;
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		mutex_lock(&cdm_core->bl_fifo[i].fifo_lock);
 
 	/*clear bl request */
@@ -2195,10 +2203,7 @@ int cam_hw_cdm_deinit(void *hw_priv,
 
 	cam_hw_cdm_pause_core(cdm_hw, true);
 
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++) {
-		if (!cdm_core->bl_fifo[i].bl_depth)
-			continue;
-
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		reset_val = reset_val |
 			(1 << (i + CAM_CDM_BL_FIFO_FLUSH_SHIFT));
 		if (cam_cdm_write_hw_reg(cdm_hw,
@@ -2226,7 +2231,7 @@ int cam_hw_cdm_deinit(void *hw_priv,
 	}
 
 	clear_bit(CAM_CDM_RESET_HW_STATUS, &cdm_core->cdm_status);
-	for (i = 0; i < cdm_core->offsets->reg_data->num_bl_fifo; i++)
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX)
 		mutex_unlock(&cdm_core->bl_fifo[i].fifo_lock);
 
 	flags = cam_hw_util_hw_lock_irqsave(cdm_hw);
@@ -2306,18 +2311,17 @@ static int cam_cdm_test_irq_line_at_probe(struct cam_hw_info *cdm_hw)
 static int cam_hw_cdm_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
-	int rc, len = 0, i, j;
+	int rc, i;
 	struct cam_hw_info *cdm_hw = NULL;
 	struct cam_hw_intf *cdm_hw_intf = NULL;
 	struct cam_cdm *cdm_core = NULL;
 	struct cam_cdm_private_dt_data *soc_private = NULL;
 	struct cam_cpas_register_params cpas_parms;
-	char cdm_name[128], work_q_name[128];
+	const struct of_device_id *match_dev = NULL;
 	struct platform_device *pdev = to_platform_device(dev);
 	void *irq_data[CAM_SOC_MAX_IRQ_LINES_PER_DEV] = {0};
 	struct timespec64 ts_start, ts_end;
 	long microsec = 0;
-	struct cam_worker_wrapper_init_args worker_init_args = {0};
 
 	CAM_GET_TIMESTAMP(ts_start);
 	cdm_hw_intf = CAM_MEM_ZALLOC(sizeof(struct cam_hw_intf), GFP_KERNEL);
@@ -2326,18 +2330,14 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 
 	cdm_hw = CAM_MEM_ZALLOC(sizeof(struct cam_hw_info), GFP_KERNEL);
 	if (!cdm_hw) {
-		CAM_MEM_FREE(cdm_hw_intf);
-		cdm_hw_intf = NULL;
-		return -ENOMEM;
+		rc = -ENOMEM;
+		goto free_hw_intf;
 	}
 
 	cdm_hw->core_info = CAM_MEM_ZALLOC(sizeof(struct cam_cdm), GFP_KERNEL);
 	if (!cdm_hw->core_info) {
-		CAM_MEM_FREE(cdm_hw);
-		cdm_hw = NULL;
-		CAM_MEM_FREE(cdm_hw_intf);
-		cdm_hw_intf = NULL;
-		return -ENOMEM;
+		rc = -ENOMEM;
+		goto free_hw;
 	}
 
 	cdm_hw->hw_state = CAM_HW_STATE_POWER_DOWN;
@@ -2350,13 +2350,21 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 	cam_hw_util_init_hw_lock(cdm_hw);
 	init_completion(&cdm_hw->hw_complete);
 
+	cdm_core = (struct cam_cdm *)cdm_hw->core_info;
+	match_dev = of_match_device(msm_cam_hw_cdm_dt_match, &pdev->dev);
+	if (!match_dev) {
+		CAM_ERR(CAM_CDM, "No matching CDM device found");
+		rc = -EINVAL;
+		goto free_core;
+	}
+
+	cdm_core->offsets = (struct cam_cdm_hw_reg_offset *)match_dev->data;
 	rc = cam_hw_cdm_soc_get_dt_properties(cdm_hw, msm_cam_hw_cdm_dt_match);
 	if (rc) {
-		CAM_ERR(CAM_CDM, "Failed to get dt properties");
-		goto release_mem;
+		CAM_ERR(CAM_CDM, "Failed to get CDM DT properties");
+		goto free_core;
 	}
 	cdm_hw_intf->hw_idx = cdm_hw->soc_info.index;
-	cdm_core = (struct cam_cdm *)cdm_hw->core_info;
 	soc_private = (struct cam_cdm_private_dt_data *)
 		cdm_hw->soc_info.soc_private;
 	if (soc_private->dt_cdm_shared == true)
@@ -2365,16 +2373,62 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 		cdm_core->flags = CAM_CDM_FLAG_PRIVATE_CDM;
 
 	cdm_core->id = cam_hw_cdm_get_id_by_name(cdm_core->name);
-
-	CAM_DBG(CAM_CDM, "cdm_name %s", cdm_core->name);
-
 	if (cdm_core->id >= CAM_CDM_MAX) {
-		CAM_ERR(CAM_CDM, "Failed to get CDM HW name for %s",
-			cdm_core->name);
+		CAM_ERR(CAM_CDM, "Failed to find CDM HW ID");
+		rc = -EINVAL;
+		goto release_private_mem;
+	}
+
+	cdm_core->bl_fifo = CAM_MEM_ZALLOC_ARRAY(CAM_CDM_NUM_BL_FIFO_MAX,
+		sizeof(struct cam_cdm_bl_fifo), GFP_KERNEL);
+	if (!cdm_core->bl_fifo) {
+		rc = -ENOMEM;
 		goto release_private_mem;
 	}
 
 	init_completion(&cdm_core->reset_complete);
+	for (i = 0; i < cdm_hw->soc_info.irq_count; i++)
+		irq_data[i] = cdm_hw;
+
+	rc = cam_soc_util_request_platform_resource(&cdm_hw->soc_info,
+		cam_hw_cdm_irq, &(irq_data[0]));
+	if (rc) {
+		CAM_ERR(CAM_CDM, "Failed to request platform resource");
+		goto destroy_workq;
+	}
+
+	cpas_parms.cam_cpas_client_cb = cam_cdm_cpas_cb;
+	cpas_parms.cell_index = cdm_hw->soc_info.index;
+	cpas_parms.dev = &pdev->dev;
+	cpas_parms.userdata = cdm_hw;
+	strscpy(cpas_parms.identifier, cdm_hw->soc_info.label_name,
+		CAM_HW_IDENTIFIER_LENGTH);
+	rc = cam_cpas_register_client(&cpas_parms);
+	if (rc) {
+		CAM_ERR(CAM_CDM, "CPAS registration failed");
+		goto release_platform_resource;
+	}
+
+	cdm_core->cpas_handle = cpas_parms.client_handle;
+
+	rc = cam_smmu_get_handle((char *)cdm_hw->soc_info.label_name,
+		&cdm_core->iommu_hdl.non_secure);
+	if (rc) {
+		CAM_ERR(CAM_CDM, "Get iommu handle failed");
+		goto cpas_unregister;
+	}
+
+	cam_smmu_set_client_page_fault_handler(cdm_core->iommu_hdl.non_secure,
+		cam_hw_cdm_iommu_fault_handler, cdm_hw);
+
+	cdm_hw->soc_info.hw_id = CAM_HW_ID_CDM0 + cdm_hw->soc_info.index;
+	rc = cam_vmvm_populate_hw_instance_info(&cdm_hw->soc_info, NULL, NULL);
+	if (rc) {
+		CAM_ERR(CAM_CDM, " cdm %d hw instance populate failed: %d",
+			cdm_hw->soc_info.index, rc);
+		goto iommu_destroy;
+	}
+	cdm_core->iommu_hdl.secure = -1;
 	cdm_hw_intf->hw_priv = cdm_hw;
 	cdm_hw_intf->hw_ops.get_hw_caps = cam_cdm_get_caps;
 	cdm_hw_intf->hw_ops.init = cam_hw_cdm_init;
@@ -2385,105 +2439,16 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 	cdm_hw_intf->hw_ops.write = NULL;
 	cdm_hw_intf->hw_ops.process_cmd = cam_cdm_process_cmd;
 	cdm_hw_intf->hw_ops.test_irq_line = cam_cdm_test_irq_line;
-	mutex_lock(&cdm_hw->hw_mutex);
 
-	CAM_DBG(CAM_CDM, "type %d index %d", cdm_hw_intf->hw_type,
-		cdm_hw_intf->hw_idx);
+	CAM_DBG(CAM_CDM, "CDM HW component bind done for %s%u",
+		cdm_hw->soc_info.label_name, cdm_hw->soc_info.index);
 
 	platform_set_drvdata(pdev, cdm_hw_intf);
-
-	snprintf(cdm_name, sizeof(cdm_name), "%s", cdm_hw->soc_info.label_name);
-
-	rc = cam_smmu_get_handle(cdm_name, &cdm_core->iommu_hdl.non_secure);
-	if (rc < 0) {
-		if (rc != -EALREADY) {
-			CAM_ERR(CAM_CDM,
-				"%s get iommu handle failed, rc = %d",
-				cdm_name, rc);
-			goto unlock_release_mem;
-		}
-		rc = 0;
-	}
-
-	cam_smmu_set_client_page_fault_handler(cdm_core->iommu_hdl.non_secure,
-		cam_hw_cdm_iommu_fault_handler, cdm_hw);
-
-	cdm_core->iommu_hdl.secure = -1;
-
-	for (i = 0; i < CAM_CDM_BL_FIFO_MAX; i++) {
-		INIT_LIST_HEAD(&cdm_core->bl_fifo[i].bl_request_list);
-		mutex_init(&cdm_core->bl_fifo[i].fifo_lock);
-		init_completion(&cdm_core->bl_fifo[i].bl_complete);
-		spin_lock_init(&cdm_core->bl_fifo[i].fast_complete_lock);
-
-		for (j = 0; j < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT; j++)
-			cdm_core->bl_fifo[i].fast_complete[j] = NULL;
-
-		len = strscpy(work_q_name, cdm_hw->soc_info.label_name,
-				sizeof(work_q_name));
-		snprintf(work_q_name + len, sizeof(work_q_name) - len, "%d_%d",
-			cdm_hw->soc_info.index, i);
-		worker_init_args.name = work_q_name;
-		worker_init_args.num_tasks = CAM_CDM_WORKER_NUM_TASK;
-		worker_init_args.max_active = CAM_CDM_INFLIGHT_WORKS;
-		worker_init_args.in_irq = WORKER_USAGE_IRQ;
-		worker_init_args.flag = CAM_WORKER_FLAG_UNBOUND | CAM_WORKER_FLAG_MEM_RECLAIM |
-			CAM_WORKER_FLAG_SYSFS;
-		worker_init_args.priv_data = NULL;
-		worker_init_args.index = 0;
-		worker_init_args.worker_ctx_priv = &cdm_core->bl_fifo[i].worker_ctx;
-		rc = cam_worker_wrapper_init(&worker_init_args, WORKER_CLASS_NRT);
-		if (rc) {
-			CAM_ERR(CAM_CDM,
-				"Worker allocation failed for FIFO %d, cdm %s",
-				i, cdm_core->name);
-			goto failed_workq_create;
-		}
-
-		CAM_DBG(CAM_CDM, "wq %s", work_q_name);
-	}
-
-	for (i = 0; i < cdm_hw->soc_info.irq_count; i++)
-		irq_data[i] = cdm_hw;
-
-	rc = cam_soc_util_request_platform_resource(&cdm_hw->soc_info,
-			cam_hw_cdm_irq, &(irq_data[0]));
-	if (rc) {
-		CAM_ERR(CAM_CDM,
-			"Failed to request platform resource for %s%u",
-			cdm_hw->soc_info.label_name,
-			cdm_hw->soc_info.index);
-		goto destroy_non_secure_hdl;
-	}
-
-	cdm_hw->soc_info.hw_id = CAM_HW_ID_CDM0 + cdm_hw->soc_info.index;
-	rc = cam_vmvm_populate_hw_instance_info(&cdm_hw->soc_info, NULL, NULL);
-	if (rc) {
-		CAM_ERR(CAM_CDM, " cdm %d hw instance populate failed: %d",
-			cdm_hw->soc_info.index, rc);
-		goto release_platform_resource;
-	}
-
-	cpas_parms.cam_cpas_client_cb = cam_cdm_cpas_cb;
-	cpas_parms.cell_index = cdm_hw->soc_info.index;
-	cpas_parms.dev = &pdev->dev;
-	cpas_parms.userdata = cdm_hw_intf;
-	strscpy(cpas_parms.identifier, cdm_hw->soc_info.label_name,
-		CAM_HW_IDENTIFIER_LENGTH);
-	rc = cam_cpas_register_client(&cpas_parms);
-	if (rc) {
-		CAM_ERR(CAM_CDM, "Virtual CDM CPAS registration failed");
-		goto release_platform_resource;
-	}
-	CAM_DBG(CAM_CDM, "CPAS registration successful handle=%d",
-		cpas_parms.client_handle);
-	cdm_core->cpas_handle = cpas_parms.client_handle;
-
 	if (!cam_vmrm_no_register_read_on_bind()) {
 		rc = cam_cdm_util_cpas_start(cdm_hw);
 		if (rc) {
 			CAM_ERR(CAM_CDM, "CPAS start failed");
-			goto cpas_unregister;
+			goto iommu_destroy;
 		}
 	}
 
@@ -2493,19 +2458,37 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 		goto cpas_stop;
 	}
 
+	memset(cdm_core->bl_fifo, 0,
+		CAM_CDM_NUM_BL_FIFO_MAX * sizeof(*cdm_core->bl_fifo));
+	cdm_core->active_fifo_mask = 0;
+
 	if (cdm_core->hw_version < CAM_CDM_VERSION_2_0) {
-		for (i = 0; i < CAM_CDM_BL_FIFO_MAX; i++) {
-			cdm_core->bl_fifo[i].bl_depth =
-				CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT;
-			CAM_DBG(CAM_CDM, "Setting FIFO%d length to %d",
-				i, cdm_core->bl_fifo[i].bl_depth);
+		/* All FIFOs are active with default depth */
+		uint32_t hw_max = cdm_core->offsets->reg_data->num_bl_fifo;
+
+		for (i = 0; (uint32_t)i < hw_max; i++) {
+			cdm_core->bl_fifo[i].bl_depth = CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT;
+			cdm_core->active_fifo_mask |= BIT(i);
+			CAM_DBG(CAM_CDM, "hw_fifo%d depth=%d",
+				i, CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT);
 		}
 	} else {
-		for (i = 0; i < CAM_CDM_BL_FIFO_MAX; i++) {
-			cdm_core->bl_fifo[i].bl_depth =
-				soc_private->fifo_depth[i];
-			CAM_DBG(CAM_CDM, "Setting FIFO%d length to %d",
-				i, cdm_core->bl_fifo[i].bl_depth);
+		uint32_t hw_max = cdm_core->offsets->reg_data->num_bl_fifo;
+
+		for (i = 0; (uint32_t)i < soc_private->num_bl_fifo && (uint32_t)i < hw_max; i++) {
+			if (!soc_private->fifo_depth[i]) {
+				CAM_DBG(CAM_CDM, "hw_fifo%d has zero depth, skipping", i);
+				continue;
+			}
+			cdm_core->bl_fifo[i].bl_depth = soc_private->fifo_depth[i];
+			cdm_core->active_fifo_mask |= BIT(i);
+			CAM_DBG(CAM_CDM, "hw_fifo%d depth=%d",
+				i, soc_private->fifo_depth[i]);
+		}
+		if (!cdm_core->active_fifo_mask) {
+			CAM_ERR(CAM_CDM, "No active FIFOs after depth scan");
+			rc = -EINVAL;
+			goto cpas_stop;
 		}
 	}
 
@@ -2536,25 +2519,53 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 		rc = cam_cpas_stop(cdm_core->cpas_handle);
 		if (rc) {
 			CAM_ERR(CAM_CDM, "CPAS stop failed");
-			goto cpas_unregister;
+			goto iommu_destroy;
+		}
+	}
+
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
+		mutex_init(&cdm_core->bl_fifo[i].fifo_lock);
+		init_completion(&cdm_core->bl_fifo[i].bl_complete);
+		INIT_LIST_HEAD(&cdm_core->bl_fifo[i].bl_request_list);
+		spin_lock_init(&cdm_core->bl_fifo[i].fast_complete_lock);
+		for (int j = 0; j < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT; j++)
+			cdm_core->bl_fifo[i].fast_complete[j] = NULL;
+		{
+			struct cam_worker_wrapper_init_args worker_init_args = {
+				.name = (char *)cdm_hw->soc_info.dev_name,
+				.num_tasks = CAM_CDM_WORKER_NUM_TASK,
+				.max_active = 0,
+				.in_irq = WORKER_USAGE_IRQ,
+				.flag = CAM_WORKER_FLAG_HIGHPRI,
+				.priv_data = cdm_hw,
+				.index = i,
+				.worker_ctx_priv =
+					&cdm_core->bl_fifo[i].worker_ctx,
+			};
+			rc = cam_worker_wrapper_init(&worker_init_args,
+				WORKER_CLASS_NRT);
+		}
+		if (rc) {
+			CAM_ERR(CAM_CDM,
+				"Failed to create work queue for fifo %d", i);
+			goto iommu_destroy;
 		}
 	}
 
 	rc = cam_cdm_intf_register_hw_cdm(cdm_hw_intf,
-		soc_private, CAM_HW_CDM, &cdm_core->index);
+		(struct cam_cdm_private_dt_data *)cdm_hw->soc_info.soc_private,
+		CAM_HW_CDM, &cdm_core->index);
 	if (rc) {
-		CAM_ERR(CAM_CDM, "HW CDM Interface registration failed");
-		goto cpas_unregister;
+		CAM_ERR(CAM_CDM, "Failed to register CDM HW");
+		goto iommu_destroy;
 	}
 
 	cam_cdm_test_irq_line_at_probe(cdm_hw);
-	mutex_unlock(&cdm_hw->hw_mutex);
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(pdev->name, microsec);
 
 	CAM_DBG(CAM_CDM, "%s component bound successfully", cdm_core->name);
-
 	return rc;
 
 cpas_stop:
@@ -2562,35 +2573,43 @@ cpas_stop:
 		if (cam_cpas_stop(cdm_core->cpas_handle))
 			CAM_ERR(CAM_CDM, "CPAS stop failed");
 	}
-cpas_unregister:
-	if (cam_cpas_unregister_client(cdm_core->cpas_handle))
-		CAM_ERR(CAM_CDM, "CPAS unregister failed");
-release_platform_resource:
-	if (cam_soc_util_release_platform_resource(&cdm_hw->soc_info))
-		CAM_ERR(CAM_CDM, "Release platform resource failed");
-failed_workq_create:
-	for (j = 0; j < i; j++) {
-		cam_worker_wrapper_flush(cdm_core->bl_fifo[j].worker_ctx);
-		cam_worker_wrapper_deinit(cdm_core->bl_fifo[j].worker_ctx);
-	}
-destroy_non_secure_hdl:
+iommu_destroy:
 	cam_smmu_set_client_page_fault_handler(cdm_core->iommu_hdl.non_secure,
 		NULL, cdm_hw);
-	if (cam_smmu_destroy_handle(cdm_core->iommu_hdl.non_secure))
-		CAM_ERR(CAM_CDM, "Release iommu secure hdl failed");
-unlock_release_mem:
-	mutex_unlock(&cdm_hw->hw_mutex);
+	cam_smmu_destroy_handle(cdm_core->iommu_hdl.non_secure);
+cpas_unregister:
+	cam_cpas_unregister_client(cdm_core->cpas_handle);
+release_platform_resource:
+	cam_soc_util_release_platform_resource(&cdm_hw->soc_info);
+destroy_workq:
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
+		if (cdm_core->bl_fifo[i].worker_ctx) {
+			cam_worker_wrapper_deinit(cdm_core->bl_fifo[i].worker_ctx);
+			cdm_core->bl_fifo[i].worker_ctx = NULL;
+		}
+	}
+	CAM_MEM_FREE(cdm_core->bl_fifo);
+	cdm_core->bl_fifo = NULL;
 release_private_mem:
-	CAM_MEM_FREE(cdm_hw->soc_info.soc_private);
-	cdm_hw->soc_info.soc_private = NULL;
-release_mem:
-	mutex_destroy(&cdm_hw->hw_mutex);
-	CAM_MEM_FREE(cdm_hw_intf);
-	cdm_hw_intf = NULL;
+	if (cdm_hw->soc_info.soc_private) {
+		struct cam_cdm_private_dt_data *pvt =
+			(struct cam_cdm_private_dt_data *)cdm_hw->soc_info.soc_private;
+		CAM_MEM_FREE(pvt->fifo_depth);
+		pvt->fifo_depth = NULL;
+		CAM_MEM_FREE(cdm_hw->soc_info.soc_private);
+		cdm_hw->soc_info.soc_private = NULL;
+	}
+	CAM_MEM_FREE(cdm_core->bl_fifo);
+	cdm_core->bl_fifo = NULL;
+free_core:
 	CAM_MEM_FREE(cdm_hw->core_info);
 	cdm_hw->core_info = NULL;
+free_hw:
 	CAM_MEM_FREE(cdm_hw);
 	cdm_hw = NULL;
+free_hw_intf:
+	CAM_MEM_FREE(cdm_hw_intf);
+	cdm_hw_intf = NULL;
 	return rc;
 }
 
@@ -2605,7 +2624,7 @@ static void cam_hw_cdm_component_unbind(struct device *dev,
 
 	cdm_hw_intf = platform_get_drvdata(pdev);
 	if (!cdm_hw_intf) {
-		CAM_ERR(CAM_CDM, "Failed to get dev private data");
+		CAM_ERR(CAM_CDM, "Failed to get CDM HW intf");
 		return;
 	}
 
@@ -2640,35 +2659,33 @@ static void cam_hw_cdm_component_unbind(struct device *dev,
 		}
 	}
 
-	rc = cam_cdm_intf_deregister_hw_cdm(cdm_hw_intf,
-		cdm_hw->soc_info.soc_private, CAM_HW_CDM, cdm_core->index);
-	if (rc) {
-		CAM_ERR(CAM_CDM,
-			"HW_CDM interface deregistration failed: rd: %d", rc);
+	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
+		if (cdm_core->bl_fifo[i].worker_ctx) {
+			cam_worker_wrapper_flush(cdm_core->bl_fifo[i].worker_ctx);
+			cam_worker_wrapper_deinit(cdm_core->bl_fifo[i].worker_ctx);
+			cdm_core->bl_fifo[i].worker_ctx = NULL;
+		}
 	}
 
-	rc = cam_cpas_unregister_client(cdm_core->cpas_handle);
-	if (rc) {
-		CAM_ERR(CAM_CDM, "CPAS unregister failed");
-		return;
-	}
-
-	if (cam_soc_util_release_platform_resource(&cdm_hw->soc_info))
-		CAM_ERR(CAM_CDM, "Release platform resource failed");
-
-	for (i = 0; i < CAM_CDM_BL_FIFO_MAX; i++) {
-		cam_worker_wrapper_flush(cdm_core->bl_fifo[i].worker_ctx);
-		cam_worker_wrapper_deinit(cdm_core->bl_fifo[i].worker_ctx);
-	}
-
+	cam_cdm_intf_deregister_hw_cdm(cdm_hw_intf,
+		(struct cam_cdm_private_dt_data *)cdm_hw->soc_info.soc_private,
+		CAM_HW_CDM, cdm_core->index);
 	cam_smmu_unset_client_page_fault_handler(
 		cdm_core->iommu_hdl.non_secure, cdm_hw);
-	if (cam_smmu_destroy_handle(cdm_core->iommu_hdl.non_secure))
-		CAM_ERR(CAM_CDM, "Release iommu secure hdl failed");
-
+	cam_smmu_destroy_handle(cdm_core->iommu_hdl.non_secure);
+	cam_cpas_unregister_client(cdm_core->cpas_handle);
+	cam_soc_util_release_platform_resource(&cdm_hw->soc_info);
 	mutex_destroy(&cdm_hw->hw_mutex);
+	if (cdm_hw->soc_info.soc_private) {
+		struct cam_cdm_private_dt_data *pvt =
+			(struct cam_cdm_private_dt_data *)cdm_hw->soc_info.soc_private;
+		CAM_MEM_FREE(pvt->fifo_depth);
+		pvt->fifo_depth = NULL;
+	}
 	CAM_MEM_FREE(cdm_hw->soc_info.soc_private);
 	cdm_hw->soc_info.soc_private = NULL;
+	CAM_MEM_FREE(cdm_core->bl_fifo);
+	cdm_core->bl_fifo = NULL;
 	CAM_MEM_FREE(cdm_hw_intf);
 	cdm_hw_intf = NULL;
 	CAM_MEM_FREE(cdm_hw->core_info);
@@ -2677,8 +2694,8 @@ static void cam_hw_cdm_component_unbind(struct device *dev,
 	cdm_hw = NULL;
 }
 
-const static struct component_ops cam_hw_cdm_component_ops = {
-	.bind = cam_hw_cdm_component_bind,
+static const struct component_ops cam_hw_cdm_component_ops = {
+	.bind   = cam_hw_cdm_component_bind,
 	.unbind = cam_hw_cdm_component_unbind,
 };
 
@@ -2689,7 +2706,6 @@ static int cam_hw_cdm_probe(struct platform_device *pdev)
 	CAM_DBG(CAM_CDM, "Adding HW CDM component");
 
 	cam_soc_util_initialize_power_domain(&pdev->dev);
-
 	rc = component_add(&pdev->dev, &cam_hw_cdm_component_ops);
 	if (rc)
 		CAM_ERR(CAM_CDM, "failed to add component rc: %d", rc);
@@ -2713,7 +2729,7 @@ static void cam_hw_cdm_remove(struct platform_device *pdev)
 }
 
 struct platform_driver cam_hw_cdm_driver = {
-	.probe = cam_hw_cdm_probe,
+	.probe  = cam_hw_cdm_probe,
 	.remove = cam_hw_cdm_remove,
 	.driver = {
 		.name = "msm_cam_cdm",
