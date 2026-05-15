@@ -10,7 +10,7 @@
 #include "cam_cpp_top.h"
 #include "cam_cpp_core.h"
 
-int cam_cpp_v1290_override_cb(void *hw_info)
+static int cam_cpp_v1290_override_cb(void *hw_info)
 {
 	struct cam_cpp_hw_core_info *core_info = (struct cam_cpp_hw_core_info *)hw_info;
 	struct cam_cpp_hw_info *cpp_hw = NULL;
