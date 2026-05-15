@@ -148,7 +148,8 @@ struct cam_isp_reg_read_evt_param {
  * @is_csid_perf_cnt_enabled:    Flag to indicate if csid perf counter debug is enabled
  * @use_last_consumed_addr:      Use last consumed addr scheme to verify buf dones
  * @ignore_skip_reg_dump:        Flag to ignore skip regdump data
- * @enable_csid_sa_profile_mode: Enable CSID sensor analyzer profile mode
+ * @csid_sa_mode:                CSID sensor analyzer mode, CONTINUOUS/PROFILE/PROFILE_CONTINUOUS
+ * @sa_profile_count:            The profile frame count for sensor analyzer PROFILE_CONTINUOUS mode
  * @csid_sa_line_offset_cnt:     Line offset count value for analyzer profile mode
  */
 struct cam_ife_hw_mgr_debug {
@@ -189,7 +190,8 @@ struct cam_ife_hw_mgr_debug {
 	bool           is_csid_perf_cnt_enabled;
 	bool           use_last_consumed_addr;
 	bool           ignore_skip_reg_dump;
-	bool           enable_csid_sa_profile_mode;
+	uint32_t       csid_sa_mode;
+	uint32_t       sa_profile_count;
 	uint32_t       csid_sa_line_offset_cnt;
 };
 

@@ -633,8 +633,9 @@ struct cam_ife_csid_discard_init_frame_args {
  * @csid_perf_cnt_res_id:        res_id of csid res for which perf cnt is enabled
  * @csid_perf_counter_val0:      CSID perf counter values for cfg0
  * @csid_perf_counter_val1:      CSID perf counter values for cfg1
- * @enable_csid_sa_profile_mode: Enable CSID sensor analyzer profile mode
- * @csid_sa_line_offset_cnt:     Line offset count value for analyzer profile mode
+ * @csid_sa_mode:                CSID sensor analyzer mode, CONTINUOUS/PROFILE/PROFILE_CONTINUOUS
+ * @sa_profile_count:            The profile frame count for sensor analyzer PROFILE_CONTINUOUS mode
+ * @csid_sa_line_offset_cnt:     Line offset count value for analyzer PROFILE mode
  */
 struct cam_ife_csid_debug_cfg_args {
 	uint64_t                          csid_debug;
@@ -648,7 +649,8 @@ struct cam_ife_csid_debug_cfg_args {
 	uint32_t                          csid_perf_cnt_res_id;
 	uint32_t                          csid_perf_counter_val0[CAM_CSID_PERF_CNT_MAX];
 	uint32_t                          csid_perf_counter_val1[CAM_CSID_PERF_CNT_MAX];
-	bool                              enable_csid_sa_profile_mode;
+	uint32_t                          csid_sa_mode;
+	uint32_t                          sa_profile_count;
 	uint32_t                          csid_sa_line_offset_cnt;
 };
 

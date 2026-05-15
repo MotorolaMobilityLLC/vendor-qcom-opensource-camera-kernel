@@ -7970,6 +7970,44 @@ static inline int cam_ife_mgr_apply_fcg_update(
 	return rc;
 }
 
+static int cam_hw_mgr_csid_sa_config(
+	struct cam_ife_hw_mgr_ctx *ife_ctx)
+{
+	int                                           rc = -EINVAL;
+	uint32_t                                      i;
+	struct cam_isp_hw_mgr_res                    *hw_mgr_res;
+	struct cam_hw_intf                           *hw_intf;
+	uint64_t                                      request_id;
+
+	request_id = ife_ctx->applied_req_id;
+
+	list_for_each_entry(hw_mgr_res,
+		&ife_ctx->res_list_ife_csid, list) {
+		for (i = 0; i < CAM_ISP_HW_SPLIT_MAX; i++) {
+			if (!hw_mgr_res->hw_res[i])
+				continue;
+
+			hw_intf = hw_mgr_res->hw_res[i]->hw_intf;
+			if (hw_intf->hw_ops.process_cmd) {
+				rc = hw_intf->hw_ops.process_cmd(
+					hw_intf->hw_priv,
+					CAM_IFE_CSID_SA_CONFIG,
+					&request_id,
+					sizeof(uint64_t));
+				if (rc)
+					CAM_ERR(CAM_ISP, "Failed to config sa rc:%d", rc);
+				else
+					CAM_DBG(CAM_ISP, "Config csid sa successs");
+
+				goto end;
+			}
+		}
+	}
+
+end:
+	return rc;
+}
+
 /* entry function: config_hw */
 static int cam_ife_mgr_config_hw(
 	void *hw_mgr_priv,
@@ -8339,6 +8377,17 @@ skip_bw_clk_update:
 					"SA read completion timeout for req_id=%llu ctx_index %u",
 					cfg->request_id, ctx->ctx_index);
 				}
+		}
+
+		/* Config sensor analyzer for mode switch request in PROFILE_CONTINUOUS mode */
+		if (hw_update_data->mup_en &&
+			(g_ife_hw_mgr.debug_cfg.csid_sa_mode ==
+			CAM_IFE_CSID_SA_MODE_PROFILE_CONTINUOUS)) {
+			rc = cam_hw_mgr_csid_sa_config(ctx);
+			if (rc)
+				CAM_WARN(CAM_ISP,
+					"Failed to config csid rc %d, req %llu, ctx_idx=%u",
+					rc, cfg->request_id, ctx->ctx_index);
 		}
 
 		rc = cam_cdm_submit_bls(ctx->cdm_handle, cdm_cmd);
@@ -8998,7 +9047,8 @@ static void cam_ife_hw_mgr_set_hw_debug_config(
 	csid_debug_args.set_domain_id_enabled = hw_mgr->debug_cfg.enable_csid_set_domain_id;
 	csid_debug_args.domain_id_value = hw_mgr->debug_cfg.csid_domain_id_value;
 	csid_debug_args.enable_cdr_sweep_debug = hw_mgr->debug_cfg.enable_cdr_sweep_debug;
-	csid_debug_args.enable_csid_sa_profile_mode = hw_mgr->debug_cfg.enable_csid_sa_profile_mode;
+	csid_debug_args.csid_sa_mode = hw_mgr->debug_cfg.csid_sa_mode;
+	csid_debug_args.sa_profile_count = hw_mgr->debug_cfg.sa_profile_count;
 	csid_debug_args.csid_sa_line_offset_cnt = hw_mgr->debug_cfg.csid_sa_line_offset_cnt;
 
 	if (hw_mgr->debug_cfg.is_csid_perf_cnt_enabled) {
@@ -19788,6 +19838,43 @@ DEFINE_DEBUGFS_ATTRIBUTE(cam_ife_csid_testbus_debug,
 	cam_ife_get_csid_testbus_debug,
 	cam_ife_set_csid_testbus_debug, "%16llu");
 
+/*
+ * 0:                 Continuous mode
+ * 1:                 Profile mode
+ * count, such as 6 : Profile continuous mode, will keep profile for count number frames
+ *                    after start or mode swith, then switch to continuous mode
+ */
+static int cam_ife_set_csid_sa_mode(void *data, u64 val)
+{
+	g_ife_hw_mgr.debug_cfg.csid_sa_mode = val;
+
+	if (val >= CAM_IFE_CSID_SA_MODE_PROFILE_CONTINUOUS) {
+		g_ife_hw_mgr.debug_cfg.csid_sa_mode = CAM_IFE_CSID_SA_MODE_PROFILE_CONTINUOUS;
+		g_ife_hw_mgr.debug_cfg.sa_profile_count = val;
+	}
+
+	CAM_INFO(CAM_ISP, "Set CSID SA mode value:%lld, csid_sa_mode:%u, sa_profile_count:%u",
+		val,
+		g_ife_hw_mgr.debug_cfg.csid_sa_mode,
+		g_ife_hw_mgr.debug_cfg.sa_profile_count);
+
+	return 0;
+}
+
+static int cam_ife_get_csid_sa_mode(void *data, u64 *val)
+{
+	*val = g_ife_hw_mgr.debug_cfg.csid_sa_mode;
+	CAM_INFO(CAM_ISP, "Get CSID SA mode value:%u, sa_profile_count:%u",
+		g_ife_hw_mgr.debug_cfg.csid_sa_mode,
+		g_ife_hw_mgr.debug_cfg.sa_profile_count);
+
+	return 0;
+}
+
+DEFINE_DEBUGFS_ATTRIBUTE(cam_ife_csid_sa_mode,
+	cam_ife_get_csid_sa_mode,
+	cam_ife_set_csid_sa_mode, "%16llu");
+
 static inline int cam_ife_hw_mgr_dump_irq_desc(
 	struct cam_ife_hw_mgr *hw_mgr,
 	struct cam_isp_irq_inject_param *param)
@@ -20415,9 +20502,8 @@ static int cam_ife_hw_mgr_debug_register(void)
 		&g_ife_hw_mgr.debug_cfg.force_acq_csid);
 	debugfs_create_file("toggle_no_fault_stream_err", 0644,
 		g_ife_hw_mgr.debug_cfg.dentry, NULL, &cam_ife_hw_mgr_toggle_no_fault_stream_err);
-	debugfs_create_bool("enable_csid_sa_profile_mode", 0644,
-		g_ife_hw_mgr.debug_cfg.dentry,
-		&g_ife_hw_mgr.debug_cfg.enable_csid_sa_profile_mode);
+	debugfs_create_file("csid_sa_mode", 0644,
+		g_ife_hw_mgr.debug_cfg.dentry, NULL, &cam_ife_csid_sa_mode);
 	debugfs_create_u32("csid_sa_line_offset_cnt", 0644,
 		g_ife_hw_mgr.debug_cfg.dentry,
 		&g_ife_hw_mgr.debug_cfg.csid_sa_line_offset_cnt);

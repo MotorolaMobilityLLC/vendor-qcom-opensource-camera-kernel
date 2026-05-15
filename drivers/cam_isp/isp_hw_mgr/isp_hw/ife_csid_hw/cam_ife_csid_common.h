@@ -224,6 +224,7 @@ enum cam_ife_csid_hw_rx_events {
 enum cam_ife_csid_sa_mode {
 	CAM_IFE_CSID_SA_MODE_CONTINUOUS = 0,
 	CAM_IFE_CSID_SA_MODE_PROFILE,
+	CAM_IFE_CSID_SA_MODE_PROFILE_CONTINUOUS,
 };
 
 struct cam_ife_csid_top_debug_mask {
