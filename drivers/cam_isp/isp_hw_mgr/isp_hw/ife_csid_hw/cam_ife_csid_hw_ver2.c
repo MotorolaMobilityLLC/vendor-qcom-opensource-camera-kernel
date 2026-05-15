@@ -5258,7 +5258,9 @@ static bool cam_ife_csid_hw_ver2_use_master_slave_cfg(
 	case CAM_IFE_PIX_PATH_RES_RDI_1:
 	case CAM_IFE_PIX_PATH_RES_RDI_2:
 	case CAM_IFE_PIX_PATH_RES_RDI_3:
-		if (path_data->path_cfg.is_aeb_en || path_data->path_cfg.sfe_shdr)
+	case CAM_IFE_PIX_PATH_RES_RDI_4:
+		if (path_data->path_cfg.is_aeb_en || path_data->path_cfg.sfe_shdr ||
+			path_reg->use_master_slave_default)
 			ret = true;
 		break;
 	case CAM_IFE_PIX_PATH_RES_PPP:
@@ -5311,6 +5313,12 @@ static void cam_ife_csid_ver2_res_master_slave_cfg(struct cam_ife_csid_ver2_hw *
 		break;
 	case CAM_IFE_PIX_PATH_RES_RDI_2:
 		val |= BIT(csid_reg->cmn_reg->shdr_slave_rdi2_shift);
+		break;
+	case CAM_IFE_PIX_PATH_RES_RDI_3:
+		val |= BIT(csid_reg->cmn_reg->shdr_slave_rdi3_shift);
+		break;
+	case CAM_IFE_PIX_PATH_RES_RDI_4:
+		val |= BIT(csid_reg->cmn_reg->shdr_slave_rdi4_shift);
 		break;
 	case CAM_IFE_PIX_PATH_RES_PPP:
 		val |= BIT(csid_reg->cmn_reg->shdr_slave_ppp_shift);

@@ -676,6 +676,8 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t rup_aup_set_shift_val;
 	uint32_t shdr_slave_ppp_shift;
 	uint32_t shdr_slave_ppp1_shift;
+	uint32_t shdr_slave_rdi4_shift;
+	uint32_t shdr_slave_rdi3_shift;
 	uint32_t shdr_slave_rdi2_shift;
 	uint32_t shdr_slave_rdi1_shift;
 	uint32_t shdr_master_rdi0_shift;
