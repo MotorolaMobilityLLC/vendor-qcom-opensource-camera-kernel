@@ -1696,6 +1696,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		struct cam_sensor_acquire_dev sensor_acq_dev;
 		struct cam_sensor_acquire_info sensor_acq_params;
 		struct cam_create_dev_hdl bridge_params;
+		struct cam_hw_soc_info *soc_info = &s_ctrl->soc_info;
 
 		memset(&sensor_acq_params, 0, sizeof(sensor_acq_params));
 
@@ -1761,7 +1762,9 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			goto release_mutex;
 		}
 
-		rc = cam_sensor_power_up(s_ctrl, sensor_acq_params.whether_enter_hw_standby);
+		s_ctrl->hw_standby_enabled =
+			sensor_acq_params.whether_enter_hw_standby && soc_info->hw_standby_support;
+		rc = cam_sensor_power_up(s_ctrl, s_ctrl->hw_standby_enabled);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR,
 				"Sensor Power up failed for %s sensor_id:0x%x, slave_addr:0x%x",
@@ -1781,7 +1784,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			}
 		}
 
-		s_ctrl->sensor_state = sensor_acq_params.whether_enter_hw_standby ?
+		s_ctrl->sensor_state = s_ctrl->hw_standby_enabled ?
 			CAM_SENSOR_HW_STANDBY : CAM_SENSOR_ACQUIRE;
 		s_ctrl->last_flush_req = 0;
 		s_ctrl->is_stopped_by_user = false;
@@ -1794,12 +1797,13 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		memset(s_ctrl->sensor_res, 0, sizeof(s_ctrl->sensor_res));
 		memset(s_ctrl->req_table, 0, sizeof(s_ctrl->req_table));
 		CAM_INFO(CAM_SENSOR,
-			"CAM_ACQUIRE_DEV Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x,state:%d,whether_enter_hw_standby:%d",
+			"CAM_ACQUIRE_DEV Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x,state:%d,hw_standby_acquire:%d,hw_standby_support:%d",
 			s_ctrl->sensor_name,
 			s_ctrl->sensordata->slave_info.sensor_id,
 			s_ctrl->sensordata->slave_info.sensor_slave_addr,
 			s_ctrl->sensor_state,
-			sensor_acq_params.whether_enter_hw_standby);
+			sensor_acq_params.whether_enter_hw_standby,
+			soc_info->hw_standby_support);
 	}
 		break;
 	case CAM_RELEASE_DEV: {
@@ -1867,16 +1871,65 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 	}
 		break;
 	case CAM_ACQUIRE_HW: {
-		struct cam_sensor_power_ctrl_t        *power_info;
-		struct cam_hw_soc_info                *soc_info = &s_ctrl->soc_info;
-		struct cam_sensor_acquire_info         sensor_acq_hw;
+		struct cam_sensor_power_ctrl_t  *power_info;
+		struct cam_hw_soc_info          *soc_info = &s_ctrl->soc_info;
+		struct cam_sensor_acquire_info   sensor_acq_hw;
+		struct cam_acquire_hw_cmd_v1     acq_hw_cmd;
+		uint32_t                         api_version = 0;
 
-		rc = copy_from_user(&sensor_acq_hw,
-			u64_to_user_ptr(cmd->handle),
-			sizeof(sensor_acq_hw));
-		if (rc < 0) {
-			CAM_ERR(CAM_SENSOR, "Failed Copying from user");
+		memset(&sensor_acq_hw, 0, sizeof(sensor_acq_hw));
+		memset(&acq_hw_cmd, 0, sizeof(acq_hw_cmd));
+
+		if (copy_from_user(&api_version, u64_to_user_ptr(cmd->handle),
+			sizeof(api_version))) {
+			rc = -EFAULT;
+			CAM_ERR(CAM_SENSOR, "Failed to read acquire hw api version");
 			goto release_mutex;
+		}
+
+		if (api_version != CAM_ACQUIRE_HW_STRUCT_VERSION_1) {
+			CAM_ERR(CAM_SENSOR, "Unsupported acquire hw api version %u",
+				api_version);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		if (copy_from_user(&acq_hw_cmd, u64_to_user_ptr(cmd->handle),
+			sizeof(acq_hw_cmd))) {
+			rc = -EFAULT;
+			CAM_ERR(CAM_SENSOR, "Failed copying acquire hw v1 cmd");
+			goto release_mutex;
+		}
+
+		if (acq_hw_cmd.struct_version != CAM_ACQUIRE_HW_STRUCT_VERSION_1) {
+			CAM_ERR(CAM_SENSOR,
+				"Unmatched acquire hw api version %u and struct version %u",
+				api_version, acq_hw_cmd.struct_version);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		/* for now we only support user pointer */
+		if (acq_hw_cmd.handle_type != CAM_HANDLE_USER_POINTER) {
+			CAM_ERR(CAM_SENSOR, "Only user pointer is supported for CAM_ACQUIRE_HW");
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		if (acq_hw_cmd.resource_hdl) {
+			if (acq_hw_cmd.data_size < sizeof(sensor_acq_hw)) {
+				CAM_ERR(CAM_SENSOR, "data_size is not a valid value: %u",
+					acq_hw_cmd.data_size);
+				rc = -EINVAL;
+				goto release_mutex;
+			}
+
+			if (copy_from_user(&sensor_acq_hw, u64_to_user_ptr(acq_hw_cmd.resource_hdl),
+				sizeof(sensor_acq_hw))) {
+				rc = -EFAULT;
+				CAM_ERR(CAM_SENSOR, "Failed copying acquire hw info");
+				goto release_mutex;
+			}
 		}
 
 		power_info = &s_ctrl->sensordata->power_info;
