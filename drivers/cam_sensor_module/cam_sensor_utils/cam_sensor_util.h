@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_SENSOR_UTIL_H_
@@ -39,6 +39,13 @@ int cam_sensor_count_elems_i3c_device_id(struct device_node *dev,
 
 int cam_sensor_fill_i3c_device_id(struct device_node *dev, int num_entries,
 	char *sensor_id_table_str, struct i3c_device_id *sensor_i3c_device_id);
+
+int cam_sensor_util_build_i3c_id_table(const char *compat,
+	struct i3c_device_id **id_table_out, int *num_entries_out);
+
+void cam_sensor_util_merge_i3c_id_tables(struct i3c_device_id *dst,
+	struct i3c_device_id *src_native, int num_i3c_native,
+	struct i3c_device_id *src_i2c_init, int num_i2c_init);
 
 int cam_get_dt_power_setting_data(struct device_node *of_node,
 	struct cam_hw_soc_info *soc_info,
