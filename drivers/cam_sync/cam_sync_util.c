@@ -477,6 +477,10 @@ int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
 	struct sync_user_payload   *upayload_info, *temp_upayload;
 	struct sync_table_row      *child_row = NULL, *parent_row = NULL;
 	struct list_head            temp_child_list, temp_parent_list;
+	int32_t                     dma_row_idx = -1, dma_fd = -1;
+	int32_t                     synx_row_idx = -1;
+	uint32_t                    synx_obj_val = 0;
+	bool                        has_dma = false, has_synx = false;
 
 	if (!table || (idx <= 0) || (idx >= CAM_SYNC_MAX_OBJS))
 		return -EINVAL;
@@ -608,29 +612,17 @@ int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
 		CAM_MEM_FREE(sync_cb);
 	}
 
-	/* Decrement ref cnt for imported dma fence */
-	if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &row->ext_fence_mask)) {
-		cam_dma_fence_get_put_ref(false, row->dma_fence_info.dma_fence_row_idx, NULL);
-
-		/* Check if same dma fence is being released with the sync obj */
-		if (check_for_dma_release) {
-			if (row->dma_fence_info.dma_fence_fd ==
-				check_for_dma_release->dma_fence_fd) {
-				check_for_dma_release->dma_fence_row_idx =
-					row->dma_fence_info.dma_fence_row_idx;
-			}
-		}
+	/* Snapshot external fence info before the row is wiped */
+	has_dma = test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &row->ext_fence_mask);
+	if (has_dma) {
+		dma_row_idx = row->dma_fence_info.dma_fence_row_idx;
+		dma_fd = row->dma_fence_info.dma_fence_fd;
 	}
 
-	/* Check if same synx obj is being released with the sync obj */
-	if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask)) {
-		if (check_for_synx_release) {
-			if (row->synx_obj_info.synx_obj ==
-				check_for_synx_release->synx_obj) {
-				check_for_synx_release->synx_obj_row_idx =
-					row->synx_obj_info.synx_obj_row_idx;
-			}
-		}
+	has_synx = test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask);
+	if (has_synx) {
+		synx_row_idx = row->synx_obj_info.synx_obj_row_idx;
+		synx_obj_val = row->synx_obj_info.synx_obj;
 	}
 
 	cam_sync_deinit_row(row);
@@ -647,6 +639,26 @@ int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
 	INIT_LIST_HEAD(&row->children_list);
 	INIT_LIST_HEAD(&row->user_payload_list);
 	spin_unlock_bh(&sync_dev->row_spinlocks[idx]);
+
+	/* Unlink dma fence back-reference and drop the ref held by this sync obj */
+	if (has_dma) {
+		cam_dma_fence_unlink_sync_obj(dma_row_idx);
+
+		/* Check if same dma fence is being released with the sync obj */
+		if (check_for_dma_release &&
+			dma_fd == check_for_dma_release->dma_fence_fd)
+			check_for_dma_release->dma_fence_row_idx = dma_row_idx;
+	}
+
+	/* Unlink synx back-reference and check if synx obj is being co-released */
+	if (has_synx) {
+#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
+		cam_synx_obj_unlink_sync_obj(synx_row_idx);
+#endif
+		if (check_for_synx_release &&
+			synx_obj_val == check_for_synx_release->synx_obj)
+			check_for_synx_release->synx_obj_row_idx = synx_row_idx;
+	}
 
 	return 0;
 }

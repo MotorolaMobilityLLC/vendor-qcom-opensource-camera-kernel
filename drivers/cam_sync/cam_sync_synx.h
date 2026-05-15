@@ -151,6 +151,16 @@ int cam_synx_core_recovery(
 	enum cam_sync_synx_supported_cores core_id);
 
 /**
+ * @brief: Break the sync object back-reference from the synx obj row.
+ *         Must be called when a sync object is deinitialized while the
+ *         associated synx obj may still be alive, so that a stale synx
+ *         callback cannot signal a recycled sync object slot.
+ *
+ * @param synx_obj_row_idx : Synx obj table row idx
+ */
+void cam_synx_obj_unlink_sync_obj(int32_t synx_obj_row_idx);
+
+/**
  * @brief: cam synx driver open
  *
  */
