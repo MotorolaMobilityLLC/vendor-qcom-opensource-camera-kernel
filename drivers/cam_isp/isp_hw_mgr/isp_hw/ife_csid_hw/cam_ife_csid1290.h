@@ -13,6 +13,7 @@
 #include "cam_ife_csid_hw_ver2.h"
 #include "cam_irq_controller.h"
 #include "cam_isp_hw_mgr_intf.h"
+#include "cam_ife_csid1190.h"
 
 static int cam_ife_csid_1290_override_cb(void *hw_info)
 {
