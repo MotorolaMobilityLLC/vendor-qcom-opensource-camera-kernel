@@ -302,6 +302,7 @@ struct hfi_frame_process_info {
  * @budget_ns: Time required to process frame
  * @clk_rate: Supported clock rates for the context
  * @num_paths: Number of valid AXI paths
+ * @lowest_clk_level: Lowest valid clock level index from soc_info
  * @axi_path: ctx based per path bw vote
  * @bw_included: Whether bw of this context is included in overal voting
  */
@@ -315,6 +316,7 @@ struct cam_ctx_clk_info {
 	uint64_t budget_ns;
 	int32_t clk_rate[CAM_MAX_VOTE];
 	uint32_t num_paths;
+	uint32_t lowest_clk_level;
 	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_ICP_MAX_PER_PATH_VOTES];
 	bool bw_included;
 };
@@ -348,19 +350,19 @@ struct icp_cmd_generic_blob {
  * @timeout_cb_data: private cb data to be used when device timeouts
  */
 struct cam_icp_clk_info {
+	uint64_t uncompressed_bw;
+	uint64_t compressed_bw;
+	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_ICP_MAX_PER_PATH_VOTES];
+	struct cam_req_mgr_timer *watch_dog;
+	void *timeout_cb_data;
 	uint32_t base_clk;
 	uint32_t curr_clk;
 	uint32_t prev_clk;
 	uint32_t prev_base_clk;
 	uint32_t threshold;
 	uint32_t over_clked;
-	uint64_t uncompressed_bw;
-	uint64_t compressed_bw;
-	uint32_t num_paths;
-	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_ICP_MAX_PER_PATH_VOTES];
-	struct cam_req_mgr_timer *watch_dog;
 	uint32_t watch_dog_reset_counter;
-	void *timeout_cb_data;
+	uint32_t num_paths;
 };
 
 /**

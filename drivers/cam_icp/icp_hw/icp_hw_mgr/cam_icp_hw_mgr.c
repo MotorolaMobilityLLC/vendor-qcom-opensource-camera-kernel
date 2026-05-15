@@ -320,29 +320,35 @@ static bool cam_icp_is_over_clk(struct cam_icp_hw_mgr *hw_mgr,
 static int cam_icp_get_lower_clk_rate(struct cam_icp_hw_mgr *hw_mgr,
 	struct cam_icp_hw_ctx_data *ctx_data, uint32_t base_clk)
 {
-	int i;
+	int i, j;
+	int lower_bound = (int)ctx_data->clk_info.lowest_clk_level;
 
 	i = cam_icp_get_actual_clk_rate_idx(ctx_data, base_clk);
 
-	if (i > 0)
-		return ctx_data->clk_info.clk_rate[i - 1];
+	for (j = i - 1; j >= lower_bound; j--) {
+		if (ctx_data->clk_info.clk_rate[j] > 0)
+			return ctx_data->clk_info.clk_rate[j];
+	}
 
-	CAM_DBG(CAM_PERF|CAM_ICP, "%s: Already clk at lower level", ctx_data->ctx_id_string);
+	CAM_DBG(CAM_PERF|CAM_ICP, "%s: Already clk at lower level",
+		ctx_data->ctx_id_string);
 	return base_clk;
 }
 
 static int cam_icp_get_next_clk_rate(struct cam_icp_hw_mgr *hw_mgr,
 	struct cam_icp_hw_ctx_data *ctx_data, uint32_t base_clk)
 {
-	int i;
+	int i, j;
 
 	i = cam_icp_get_actual_clk_rate_idx(ctx_data, base_clk);
 
-	if (i < CAM_MAX_VOTE - 1)
-		return ctx_data->clk_info.clk_rate[i + 1];
+	for (j = i + 1; j < CAM_MAX_VOTE; j++) {
+		if (ctx_data->clk_info.clk_rate[j] > ctx_data->clk_info.clk_rate[i])
+			return ctx_data->clk_info.clk_rate[j];
+	}
 
-	CAM_DBG(CAM_PERF|CAM_ICP, "%s: Already clk at higher level", ctx_data->ctx_id_string);
-
+	CAM_DBG(CAM_PERF|CAM_ICP, "%s: Already clk at higher level",
+		ctx_data->ctx_id_string);
 	return base_clk;
 }
 
@@ -375,6 +381,7 @@ static int cam_icp_get_supported_clk_rates(struct cam_icp_hw_ctx_data *ctx_data)
 	dev = (struct cam_hw_info *)dev_intf->hw_priv;
 	soc_info = &dev->soc_info;
 
+	ctx_data->clk_info.lowest_clk_level = soc_info->lowest_clk_level;
 	for (i = 0; i < CAM_MAX_VOTE; i++) {
 		ctx_data->clk_info.clk_rate[i] =
 			soc_info->clk_rate[i][soc_info->src_clk_idx];
