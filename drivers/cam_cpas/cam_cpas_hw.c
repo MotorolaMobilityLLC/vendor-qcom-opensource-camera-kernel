@@ -6293,7 +6293,7 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_hw_intf->hw_ops.process_cmd = cam_cpas_hw_process_cmd;
 
 	worker_init_args.name = CAM_CPAS_WORKER_NAME;
-	worker_init_args.num_tasks = 100;
+	worker_init_args.num_tasks = CAM_CPAS_WORKER_NUM_TASK;
 	worker_init_args.max_active = CAM_CPAS_INFLIGHT_WORKS;
 	worker_init_args.in_irq = WORKER_USAGE_IRQ;
 	worker_init_args.flag = CAM_WORKER_FLAG_MEM_RECLAIM | CAM_WORKER_FLAG_UNBOUND;

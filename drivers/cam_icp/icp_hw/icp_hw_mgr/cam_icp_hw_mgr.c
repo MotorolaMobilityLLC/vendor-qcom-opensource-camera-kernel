@@ -10274,7 +10274,7 @@ static int cam_icp_mgr_create_worker(struct cam_icp_hw_mgr *hw_mgr)
 
 	scnprintf(q_name, sizeof(q_name), "%s_timer_queue", hw_mgr->hw_mgr_name);
 	worker_init_args.name = q_name;
-	worker_init_args.num_tasks = ICP_WORKER_NUM_TASK;
+	worker_init_args.num_tasks = ICP_WORKER_TIMER_NUM_TASK;
 	worker_init_args.max_active = 0;
 	worker_init_args.in_irq = WORKER_USAGE_IRQ;
 	worker_init_args.flag = 0;
@@ -10304,7 +10304,8 @@ static int cam_icp_mgr_create_worker(struct cam_icp_hw_mgr *hw_mgr)
 	}
 
 	hw_mgr->timer_work_data =
-		CAM_MEM_ZALLOC(sizeof(struct hfi_msg_work_data) * ICP_WORKER_NUM_TASK, GFP_KERNEL);
+		CAM_MEM_ZALLOC(sizeof(struct hfi_msg_work_data) * ICP_WORKER_TIMER_NUM_TASK,
+		GFP_KERNEL);
 	if (!hw_mgr->timer_work_data) {
 		CAM_ERR(CAM_ICP, "[%s] Mem reservation fail for timer_work_data",
 			hw_mgr->hw_mgr_name);
@@ -10319,7 +10320,7 @@ static int cam_icp_mgr_create_worker(struct cam_icp_hw_mgr *hw_mgr)
 		cam_worker_wrapper_payload_bind(
 			hw_mgr->cmd_worker_ctx, &hw_mgr->cmd_work_data[i], i);
 
-	for (i = 0; i < ICP_WORKER_NUM_TASK; i++)
+	for (i = 0; i < ICP_WORKER_TIMER_NUM_TASK; i++)
 		cam_worker_wrapper_payload_bind(
 			hw_mgr->timer_worker_ctx, &hw_mgr->timer_work_data[i], i);
 	return 0;

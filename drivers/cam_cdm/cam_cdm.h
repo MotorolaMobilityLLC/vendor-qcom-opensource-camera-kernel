@@ -26,7 +26,7 @@
 #define CAM_CDM_INFLIGHT_WORKS            5
 #define CAM_CDM_HW_RESET_TIMEOUT          300
 #define CAM_CDM_PAUSE_CORE_US_TIMEOUT     10000
-#define CAM_CDM_WORKER_NUM_TASK           100
+#define CAM_CDM_WORKER_NUM_TASK           60
 
 #define CAM_CDM_CAP_PAUSE_CORE            BIT(0)
 #define CAM_CDM_CAP_NB_WAIT               BIT(1)

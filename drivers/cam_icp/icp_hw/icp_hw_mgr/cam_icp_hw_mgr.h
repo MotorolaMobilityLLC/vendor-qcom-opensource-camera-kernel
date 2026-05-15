@@ -29,9 +29,10 @@
 #define CAM_MAX_OUT_RES         14
 #define CAM_MAX_IN_RES          16
 
-#define ICP_WORKER_NUM_TASK      100
-#define ICP_WORKER_TASK_CMD_TYPE 1
-#define ICP_WORKER_TASK_MSG_TYPE 2
+#define ICP_WORKER_NUM_TASK       75
+#define ICP_WORKER_TIMER_NUM_TASK 30
+#define ICP_WORKER_TASK_CMD_TYPE  1
+#define ICP_WORKER_TASK_MSG_TYPE  2
 
 #define ICP_PACKET_SIZE         0
 #define ICP_PACKET_TYPE         1
