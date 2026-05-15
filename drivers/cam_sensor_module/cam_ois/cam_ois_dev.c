@@ -442,6 +442,8 @@ static int cam_ois_component_bind(struct device *dev,
 
 	g_i3c_ois_data[o_ctrl->soc_info.index].o_ctrl = o_ctrl;
 	init_completion(&g_i3c_ois_data[o_ctrl->soc_info.index].probe_complete);
+	o_ctrl->io_master_info.i3c_probe_completion =
+		&g_i3c_ois_data[o_ctrl->soc_info.index].probe_complete;
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(pdev->name, microsec);

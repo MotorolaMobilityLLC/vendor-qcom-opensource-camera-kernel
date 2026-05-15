@@ -373,6 +373,8 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 	if (s_ctrl->i3c_dev_with_i2c_init) {
 		g_i3c_sensor_data[soc_info->index].s_ctrl = s_ctrl;
 		init_completion(&g_i3c_sensor_data[soc_info->index].probe_complete);
+		s_ctrl->io_master_info.i3c_probe_completion =
+			&g_i3c_sensor_data[soc_info->index].probe_complete;
 		CAM_INFO(CAM_SENSOR, "Saving s_ctrl of i2c/i3c to g_i3c for %s, index %d",
 			dev_name(dev), soc_info->index);
 	}
@@ -703,6 +705,8 @@ static int cam_sensor_component_bind(struct device *dev,
 
 	g_i3c_sensor_data[soc_info->index].s_ctrl = s_ctrl;
 	init_completion(&g_i3c_sensor_data[soc_info->index].probe_complete);
+	s_ctrl->io_master_info.i3c_probe_completion =
+		&g_i3c_sensor_data[soc_info->index].probe_complete;
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(pdev->name, microsec);

@@ -580,6 +580,8 @@ static int cam_eeprom_component_bind(struct device *dev,
 
 	g_i3c_eeprom_data[e_ctrl->soc_info.index].e_ctrl = e_ctrl;
 	init_completion(&g_i3c_eeprom_data[e_ctrl->soc_info.index].probe_complete);
+	e_ctrl->io_master_info.i3c_probe_completion =
+		&g_i3c_eeprom_data[e_ctrl->soc_info.index].probe_complete;
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(pdev->name, microsec);

@@ -136,7 +136,6 @@ static int cam_ois_power_up(struct cam_ois_ctrl_t *o_ctrl)
 	struct cam_hw_soc_info                 *soc_info = &o_ctrl->soc_info;
 	struct cam_ois_soc_private             *soc_private;
 	struct cam_sensor_power_ctrl_t         *power_info;
-	struct completion                      *i3c_probe_completion = NULL;
 
 	soc_private = (struct cam_ois_soc_private *)o_ctrl->soc_info.soc_private;
 	power_info = &soc_private->power_info;
@@ -179,25 +178,27 @@ static int cam_ois_power_up(struct cam_ois_ctrl_t *o_ctrl)
 	power_info->enter_hw_standby = false;
 	power_info->whether_in_hw_standby_state = false;
 
-	if (o_ctrl->io_master_info.master_type == I3C_MASTER)
-		i3c_probe_completion = cam_ois_get_i3c_completion(o_ctrl->soc_info.index);
+	if (o_ctrl->io_master_info.master_type == I3C_MASTER) {
+		struct completion *c = cam_ois_get_i3c_completion(o_ctrl->soc_info.index);
 
-	rc = cam_sensor_core_power_up(power_info, soc_info, i3c_probe_completion);
-	if (rc) {
-		CAM_ERR(CAM_OIS, "failed in ois power up rc %d", rc);
-		return rc;
+		reinit_completion(c);
+		o_ctrl->io_master_info.i3c_probe_completion = c;
+		if (o_ctrl->io_master_info.qup_client)
+			o_ctrl->io_master_info.qup_client->qup_io_active = false;
 	}
 
 	rc = camera_io_init(&o_ctrl->io_master_info);
 	if (rc) {
-		CAM_ERR(CAM_OIS, "cci_init failed: rc: %d", rc);
-		goto cci_failure;
+		CAM_ERR(CAM_OIS, "io_init failed: rc: %d", rc);
+		return rc;
 	}
 
-	return rc;
-cci_failure:
-	if (cam_sensor_util_power_down(power_info, soc_info))
-		CAM_ERR(CAM_OIS, "Power Down failed");
+	rc = cam_sensor_core_power_up(power_info, soc_info);
+	if (rc) {
+		CAM_ERR(CAM_OIS, "failed in ois power up rc %d", rc);
+		camera_io_release(&o_ctrl->io_master_info);
+		return rc;
+	}
 
 	return rc;
 }

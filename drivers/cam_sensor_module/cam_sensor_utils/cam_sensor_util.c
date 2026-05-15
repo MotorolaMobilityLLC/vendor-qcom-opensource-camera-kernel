@@ -188,7 +188,12 @@ int cam_sensor_util_build_i3c_id_table(const char *compat,
 			/*
 			 * I2C→I3C: PID lives on the sibling dummy node —
 			 * no compatible, three-cell reg. The dummy's reg[0]
-			 * is the 7-bit static address (sensor reg >> 1).
+			 * is the 7-bit static address per the I3C DT binding.
+			 *
+			 * The camera I2C DT convention uses 8-bit write addresses
+			 * (e.g. 0x10), while the I3C DT binding uses 7-bit addresses
+			 * (e.g. 0x08). The shift converts between the two — this is
+			 * a camera-platform artifact, not a generic kernel rule.
 			 */
 			u32                 i2c_addr, static_addr;
 			struct device_node *parent, *sibling;
@@ -200,6 +205,7 @@ int cam_sensor_util_build_i3c_id_table(const char *compat,
 				continue;
 			}
 
+			/* Camera uses 8-bit I2C addr; I3C DT reg[0] is 7-bit */
 			static_addr = i2c_addr >> 1;
 			parent = of_get_parent(node);
 			if (!parent) {
@@ -2436,14 +2442,13 @@ static bool cam_sensor_utils_hw_standby_need_skip(
 }
 
 int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
-	struct cam_hw_soc_info *soc_info, struct completion *i3c_probe_status)
+	struct cam_hw_soc_info *soc_info)
 {
 	int rc = 0, index = 0, ret = 0, num_vreg, j = 0, i = 0;
 	bool skip_power_on = false;
 	int32_t vreg_idx = -1;
 	struct cam_sensor_power_setting *power_setting = NULL;
 	struct msm_camera_gpio_num_info *gpio_num_info = NULL;
-	long                             time_left;
 	uint32_t                         seq_min_volt = 0;
 	uint32_t                         seq_max_volt = 0;
 	bool                             tracking_acquired = false;
@@ -2709,17 +2714,6 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 		else if (power_setting->delay)
 			usleep_range(power_setting->delay * 1000,
 				(power_setting->delay * 1000) + 5);
-	}
-
-	if (i3c_probe_status) {
-		time_left = cam_common_wait_for_completion_timeout(
-			i3c_probe_status,
-			msecs_to_jiffies(CAM_I3C_DEV_PROBE_TIMEOUT_MS));
-		if (!time_left) {
-			CAM_ERR(CAM_SENSOR_UTIL, "Wait for I3C probe timedout");
-			rc = -ETIMEDOUT;
-			goto power_up_failed;
-		}
 	}
 
 	return 0;

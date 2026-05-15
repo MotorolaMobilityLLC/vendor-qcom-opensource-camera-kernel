@@ -150,7 +150,6 @@ static int cam_eeprom_power_up(struct cam_eeprom_ctrl_t *e_ctrl,
 {
 	int32_t                                 rc = 0;
 	struct cam_hw_soc_info                 *soc_info = &e_ctrl->soc_info;
-	struct completion                      *i3c_probe_completion = NULL;
 
 	/* Parse and fill vreg params for power up settings */
 	rc = msm_camera_fill_vreg_params(
@@ -178,25 +177,27 @@ static int cam_eeprom_power_up(struct cam_eeprom_ctrl_t *e_ctrl,
 	power_info->enter_hw_standby = false;
 	power_info->whether_in_hw_standby_state = false;
 
-	if (e_ctrl->io_master_info.master_type == I3C_MASTER)
-		i3c_probe_completion = cam_eeprom_get_i3c_completion(e_ctrl->soc_info.index);
+	if (e_ctrl->io_master_info.master_type == I3C_MASTER) {
+		struct completion *c = cam_eeprom_get_i3c_completion(e_ctrl->soc_info.index);
 
-	rc = cam_sensor_core_power_up(power_info, soc_info, i3c_probe_completion);
-	if (rc) {
-		CAM_ERR(CAM_EEPROM, "failed in eeprom power up rc %d", rc);
-		return rc;
+		reinit_completion(c);
+		e_ctrl->io_master_info.i3c_probe_completion = c;
+		if (e_ctrl->io_master_info.qup_client)
+			e_ctrl->io_master_info.qup_client->qup_io_active = false;
 	}
 
 	rc = camera_io_init(&(e_ctrl->io_master_info));
 	if (rc) {
-		CAM_ERR(CAM_EEPROM, "cci_init failed");
-		goto cci_failure;
+		CAM_ERR(CAM_EEPROM, "io_init failed: rc: %d", rc);
+		return rc;
 	}
 
-	return rc;
-cci_failure:
-	if (cam_sensor_util_power_down(power_info, soc_info))
-		CAM_ERR(CAM_EEPROM, "Power down failure");
+	rc = cam_sensor_core_power_up(power_info, soc_info);
+	if (rc) {
+		CAM_ERR(CAM_EEPROM, "failed in eeprom power up rc %d", rc);
+		camera_io_release(&(e_ctrl->io_master_info));
+		return rc;
+	}
 
 	return rc;
 }

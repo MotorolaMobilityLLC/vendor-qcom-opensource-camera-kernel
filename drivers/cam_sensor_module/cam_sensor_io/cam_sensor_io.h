@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2019, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022, 2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_SENSOR_IO_H_
@@ -19,28 +19,32 @@
 /**
  * @i2c_client: I2C client information structure
  * @i3c_client: I3C client information structure
- * @pm_enable: Power Management Enable flag
+ * @pm_ctrl_client_enable: Power Management Enable flag
  * @i3c_wait_for_hotjoin: Flag to notify I3C master about HOT_JOIN wait
+ * @qup_io_active: True once pm_runtime_get_sync has been called for this power session
  */
 struct cam_sensor_qup_client {
-	struct i2c_client *i2c_client;
-	struct i3c_device *i3c_client;
-	bool   pm_ctrl_client_enable;
-	bool   i3c_wait_for_hotjoin;
+	struct i2c_client  *i2c_client;
+	struct i3c_device  *i3c_client;
+	bool                pm_ctrl_client_enable;
+	bool                i3c_wait_for_hotjoin;
+	bool                qup_io_active;
 };
 
 /**
- * @master_type: CCI master type
+ * @master_type: CCI/I2C/I3C/SPI master type
  * @qup_client: QUP client information structure
  * @cci_client: CCI client information structure
  * @spi_client: SPI client information structure
- * @pm_enable: Power Management Enable flag
+ * @i3c_probe_completion: Completion signaled when I3C driver probe sets qup_client;
+ *                        set at platform probe, waited on first transfer if qup_client is NULL
  */
 struct camera_io_master {
 	int master_type;
 	struct cam_sensor_qup_client *qup_client;
 	struct cam_sensor_cci_client *cci_client;
 	struct cam_sensor_spi_client *spi_client;
+	struct completion            *i3c_probe_completion;
 	char   sensor_name[CAM_SENSOR_NAME_MAX_SIZE];
 };
 
@@ -77,18 +81,20 @@ int32_t camera_io_dev_read_seq(struct camera_io_master *io_master_info,
 	int32_t num_bytes);
 
 /**
- * @io_master_info: I2C/SPI master information
+ * @io_master_info: master information
  *
- * This API initializes the I2C/SPI master based on master type
+ * Initializes the master for the current bus type (CCI, I2C, or I3C).
+ * Must only be called at session boundaries (slave power_up).
  */
-int32_t camera_io_init(struct camera_io_master *io_master_info);
+int camera_io_init(struct camera_io_master *io_master_info);
 
 /**
- * @io_master_info: I2C/SPI master information
+ * @io_master_info: master information
  *
- * This API releases the I2C/SPI master based on master type
+ * Releases the master for the current bus type (CCI, I2C, or I3C).
+ * Must only be called at session boundaries (slave power_down).
  */
-int32_t camera_io_release(struct camera_io_master *io_master_info);
+int camera_io_release(struct camera_io_master *io_master_info);
 
 /**
  * @io_master_info: I2C/SPI master information

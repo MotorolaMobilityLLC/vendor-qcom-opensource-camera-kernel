@@ -1952,7 +1952,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			power_info->enter_hw_standby = false;
 			power_info->whether_in_hw_standby_state =
 				(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY);
-			rc = cam_sensor_core_power_up(power_info, soc_info, NULL);
+			rc = cam_sensor_core_power_up(power_info, soc_info);
 			if (rc) {
 				CAM_ERR(CAM_SENSOR, "Sensor Exit HW Standby failed %d", rc);
 				goto release_mutex;
@@ -2327,7 +2327,6 @@ int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int                   rc = 0;
 	struct completion    *i3c_probe_completion = NULL;
-	long                  time_left;
 
 	if (!s_ctrl) {
 		CAM_ERR(CAM_SENSOR, "failed: %pK", s_ctrl);
@@ -2345,9 +2344,14 @@ int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl)
 
 	s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = true;
 
-	i3c_probe_completion =
-		cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
+	/*
+	 * Reinit so the lazy QUP init on the first I3C transfer waits for
+	 * the fresh Hot Join, not a stale signal from a prior session.
+	 */
+	i3c_probe_completion = cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
 	reinit_completion(i3c_probe_completion);
+	s_ctrl->io_master_info.i3c_probe_completion = i3c_probe_completion;
+	s_ctrl->io_master_info.qup_client->qup_io_active = false;
 
 	CAM_DBG(CAM_SENSOR,
 		"Sensor %s slot:%d sensor_id:0x%x - Switching I2C to I3C mode",
@@ -2361,30 +2365,13 @@ int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl)
 		return rc;
 	}
 
-	if (!s_ctrl->is_probe_succeed) {
-		time_left = cam_common_wait_for_completion_timeout(
-			i3c_probe_completion,
-			msecs_to_jiffies(CAM_I3C_DEV_PROBE_TIMEOUT_MS));
-		if (!time_left) {
-			CAM_WARN(CAM_SENSOR, "%s wait for I3C probe timedout",
-				s_ctrl->sensor_name);
-			return -ETIMEDOUT;
-		}
-	}
-
-	if (!s_ctrl->io_master_info.qup_client->i3c_client) {
-		CAM_ERR(CAM_SENSOR, "No i3c client found for %s", s_ctrl->sensor_name);
-		s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = false;
-		return -EINVAL;
-	}
-
 	camera_io_release(&(s_ctrl->io_master_info));
 	s_ctrl->io_master_info.master_type = I3C_MASTER;
 	CAM_DBG(CAM_SENSOR, "Switch %s from I2C to I3C done", s_ctrl->sensor_name);
 	rc = camera_io_init(&(s_ctrl->io_master_info));
 	if (rc < 0) {
 		s_ctrl->io_master_info.master_type = I2C_MASTER;
-		CAM_ERR(CAM_SENSOR, "io init failed: rc: %d", rc);
+		CAM_ERR(CAM_SENSOR, "io_init failed: rc: %d", rc);
 
 		if (camera_io_init(&(s_ctrl->io_master_info)) < 0)
 			CAM_ERR(CAM_SENSOR, "Failed to recover I2C master");
@@ -2430,7 +2417,6 @@ int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_sensor_power_ctrl_t *power_info;
 	struct cam_camera_slave_info   *slave_info;
 	struct cam_hw_soc_info         *soc_info = &s_ctrl->soc_info;
-	struct completion              *i3c_probe_completion = NULL;
 
 	if (!s_ctrl) {
 		CAM_ERR(CAM_SENSOR, "failed: %pK", s_ctrl);
@@ -2468,44 +2454,39 @@ int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 	}
 
-	if (s_ctrl->io_master_info.master_type == I3C_MASTER)
-		i3c_probe_completion = cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
-
-	/* Check before power_up if i3c sensor has the master handle, Which means
-	 * either Camera Daemon had restarted and probe cmd is issued again (or)
-	 * acquire is called from UMD
+	/*
+	 * For I3C: reinit the probe completion on io_master_info so the lazy
+	 * wait in camera_qup_ensure_ready uses a fresh signal this session.
 	 */
-	if ((s_ctrl->io_master_info.master_type == I3C_MASTER) &&
-		(s_ctrl->io_master_info.qup_client != NULL)) {
-		s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = true;
+	if (s_ctrl->io_master_info.master_type == I3C_MASTER) {
+		struct completion *i3c_probe_completion =
+			cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
+
+		reinit_completion(i3c_probe_completion);
+		s_ctrl->io_master_info.i3c_probe_completion = i3c_probe_completion;
+		if (s_ctrl->io_master_info.qup_client) {
+			s_ctrl->io_master_info.qup_client->qup_io_active = false;
+			s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = true;
+		}
+	}
+
+	rc = camera_io_init(&(s_ctrl->io_master_info));
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "io_init failed: rc: %d", rc);
+		goto powerup_failure;
 	}
 
 	power_info->enter_hw_standby = enter_hw_standby;
 	power_info->whether_in_hw_standby_state =
 		(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY);
-	rc = cam_sensor_core_power_up(power_info, soc_info, i3c_probe_completion);
+	rc = cam_sensor_core_power_up(power_info, soc_info);
 	if (rc < 0) {
 		CAM_ERR(CAM_SENSOR, "core power up failed:%d", rc);
+		camera_io_release(&(s_ctrl->io_master_info));
 		goto powerup_failure;
 	}
 
-	rc = camera_io_init(&(s_ctrl->io_master_info));
-	if (rc < 0) {
-		CAM_ERR(CAM_SENSOR, "cci_init failed: rc: %d", rc);
-		goto cci_failure;
-	}
-
 	return rc;
-
-cci_failure:
-	/* Here enter_hw_standby AND is_hw_standby_state opposite to power up just now,
-	 * because here need to power down the resource powered on just now only.
-	 */
-	power_info->enter_hw_standby = !power_info->enter_hw_standby;
-	power_info->whether_in_hw_standby_state =
-		!power_info->whether_in_hw_standby_state;
-	if (cam_sensor_util_power_down(power_info, soc_info))
-		CAM_ERR(CAM_SENSOR, "power down failure");
 
 powerup_failure:
 	if (s_ctrl->aon_camera_id != NOT_AON_CAM) {
