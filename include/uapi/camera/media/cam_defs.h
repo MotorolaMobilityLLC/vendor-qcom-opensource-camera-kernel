@@ -1916,4 +1916,29 @@ struct cam_hw_fence_device_info {
 	struct cam_spare_params             spare_params;
 	struct cam_hw_fence_session_info    fence_info[CAM_NUM_HW_MAX][CAM_NUM_ID_MAX];
 };
+
+/**
+ * struct cam_camera_open_close - payload for camera open/close ioctls
+ *
+ * Common payload sent by userspace when a camera is opened or
+ * closed.
+ *
+ * @version:           Structure version.
+ * @valid_param_mask:  Bitmask indicating which entries in @params are valid.
+ * @num_valid_params:  Number of valid entries in @params.
+ * @params:            Per-parameter payload; interpretation depends on
+ *                     @valid_param_mask.
+ *
+ * Used by opcodes:
+ *   CAM_REQ_MGR_CAMERA_OPEN  (cam_req_mgr.h)
+ *   CAM_REQ_MGR_CAMERA_CLOSE (cam_req_mgr.h)
+ *   CAM_SYNC_CAMERA_OPEN     (cam_sync.h)
+ *   CAM_SYNC_CAMERA_CLOSE    (cam_sync.h)
+ */
+struct cam_camera_open_close {
+	__u32 version;
+	__u32 valid_param_mask;
+	__u32 num_valid_params;
+	__u32 params[3];
+};
 #endif /* __UAPI_CAM_DEFS_H__ */

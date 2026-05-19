@@ -11,6 +11,7 @@
 #include <linux/types.h>
 #include <linux/ioctl.h>
 #include <linux/media.h>
+#include <media/cam_defs.h>
 
 #define CAM_SYNC_DEVICE_NAME                     "cam_sync_device"
 
@@ -574,5 +575,9 @@ struct cam_private_ioctl_arg {
 #define CAM_GENERIC_FENCE_RELEASE                12
 #define CAM_GENERIC_FENCE_IMPORT                 13
 #define CAM_GENERIC_FENCE_SIGNAL                 14
+
+/* Camera session open/close lifecycle ioctls */
+#define CAM_SYNC_CAMERA_OPEN                     30
+#define CAM_SYNC_CAMERA_CLOSE                    31
 
 #endif /* __UAPI_CAM_SYNC_H__ */
