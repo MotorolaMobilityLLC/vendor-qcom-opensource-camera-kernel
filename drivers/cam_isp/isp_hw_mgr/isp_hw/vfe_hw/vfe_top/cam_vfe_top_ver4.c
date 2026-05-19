@@ -26,6 +26,17 @@
 #define CAM_VFE_CAMIF_IRQ_SOF_DEBUG_CNT_MAX            2
 #define CAM_VFE_QTIMER_DIV_FACTOR                      10000
 
+#define CAM_VFE_TOP_VER4_DUMP_VOTE_PREFIX_WORDS    3
+#define CAM_VFE_TOP_VER4_DUMP_VOTE_BW_HDR_WORDS    1
+#define CAM_VFE_TOP_VER4_DUMP_VOTE_PATH_WORDS      7
+#define CAM_VFE_TOP_VER4_DUMP_VOTE_WORDS \
+	(CAM_VFE_TOP_VER4_DUMP_VOTE_PREFIX_WORDS + \
+	 CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ * \
+		(CAM_VFE_TOP_VER4_DUMP_VOTE_BW_HDR_WORDS + \
+		 CAM_CPAS_MAX_PATHS_PER_CLIENT * \
+		 CAM_VFE_TOP_VER4_DUMP_VOTE_PATH_WORDS) + \
+	 CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ)
+
 struct cam_vfe_top_ver4_common_data {
 	struct cam_hw_intf                         *hw_intf;
 	struct cam_vfe_top_ver4_reg_offset_common  *common_reg;
@@ -2062,6 +2073,8 @@ static int cam_vfe_top_ver4_user_dump(
 	void *cmd_args)
 {
 	int                          rc = 0;
+	size_t                       min_len;
+	size_t                       remain_len;
 	struct cam_isp_hw_dump_args *dump_args = NULL;
 
 	if (!top_priv || !cmd_args) {
@@ -2070,6 +2083,25 @@ static int cam_vfe_top_ver4_user_dump(
 	}
 
 	dump_args = (struct cam_isp_hw_dump_args *)cmd_args;
+
+	if (dump_args->buf_len <= dump_args->offset) {
+		CAM_WARN(CAM_ISP,
+			"VFE:%u TOP VER4: Dump buffer overshoot len %zu offset %zu",
+			top_priv->common_data.hw_intf->hw_idx,
+			dump_args->buf_len, dump_args->offset);
+		return -ENOSPC;
+	}
+
+	min_len = sizeof(struct cam_common_hw_dump_header) +
+		CAM_VFE_TOP_VER4_DUMP_VOTE_WORDS * sizeof(uint64_t);
+	remain_len = dump_args->buf_len - dump_args->offset;
+	if (remain_len < min_len) {
+		CAM_WARN(CAM_ISP,
+			"VFE:%u TOP VER4: Dump buffer exhaust remain %zu min %zu",
+			top_priv->common_data.hw_intf->hw_idx,
+			remain_len, min_len);
+		return -ENOSPC;
+	}
 
 	rc = cam_common_user_dump_helper(dump_args, cam_vfe_top_ver4_user_dump_vote,
 		&top_priv->top_common, sizeof(uint64_t),

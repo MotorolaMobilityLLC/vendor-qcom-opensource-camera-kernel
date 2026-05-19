@@ -46,6 +46,15 @@
 /* Number of words for dumping isp context events*/
 #define CAM_ISP_CTX_DUMP_EVENT_NUM_WORDS  3
 
+/* Number of words for dumping isp context fence common items */
+#define CAM_ISP_CTX_DUMP_FENCE_NUM_WORDS_COMM  2
+
+/* Number of words for dumping isp context fence */
+#define CAM_ISP_CTX_DUMP_FENCE_NUM_WORDS  4
+
+/* Number of words for dumping state monitor */
+#define CAM_ISP_CTX_DUMP_STATE_MONITOR_NUM_WORDS  4
+
 /* Number of words for dumping request info*/
 #define CAM_ISP_CTX_DUMP_REQUEST_NUM_WORDS  2
 

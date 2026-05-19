@@ -3463,7 +3463,7 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 	struct cam_common_hw_dump_args  dump_args;
 	size_t                          buf_len;
 	size_t                          remain_len;
-	uint32_t                        expected_len;
+	size_t                          expected_len;
 	uint32_t                        words_per_entry;
 	uintptr_t                       cpu_addr;
 
@@ -3490,7 +3490,7 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 		sizeof(struct cam_common_hw_dump_header)));
 
 	if (remain_len < expected_len) {
-		CAM_WARN(CAM_MEM, "Dump buffer exhaust remain %zu expected %u",
+		CAM_WARN(CAM_MEM, "Dump buffer exhaust remain %zu expected %zu",
 			remain_len, expected_len);
 		cam_mem_put_cpu_buf(dump_req->buf_handle);
 		return -ENOSPC;
