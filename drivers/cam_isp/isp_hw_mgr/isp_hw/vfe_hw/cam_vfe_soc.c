@@ -38,7 +38,7 @@ static bool cam_vfe_cpas_cb(uint32_t client_handle, void *userdata,
 
 static int cam_vfe_get_dt_properties(struct cam_hw_soc_info *soc_info)
 {
-	int rc = 0, num_ubwc_cfg = 0, i = 0, num_pid = 0;
+	int rc = 0, num_ubwc_cfg = 0, i = 0, num_pid = 0, num_ipcc_props = 0;
 	struct device_node *of_node = NULL;
 	struct platform_device *pdev = NULL;
 	struct cam_vfe_soc_private *vfe_soc_private;
@@ -63,10 +63,50 @@ static int cam_vfe_get_dt_properties(struct cam_hw_soc_info *soc_info)
 
 	vfe_soc_private->is_ife_lite = false;
 	if (strnstr(soc_info->compatible, "lite",
-		strlen(soc_info->compatible)) != NULL) {
+		strlen(soc_info->compatible)) != NULL)
 		vfe_soc_private->is_ife_lite = true;
-		goto pid;
+
+	/* Check for ipcc info */
+	num_ipcc_props = of_property_count_u32_elems(pdev->dev.of_node, "ipcc_info");
+	vfe_soc_private->ipcc_info.ipcc_en = false;
+
+	if (num_ipcc_props == IPCC_INFO_CONFIG_MAX) {
+		rc = of_property_read_u32_index(pdev->dev.of_node, "ipcc_info", 0,
+			&vfe_soc_private->ipcc_info.ipcc_client_id);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to read ipcc_client_id rc=%d", rc);
+			rc = 0;
+			goto ubwc;
+		}
+		rc = of_property_read_u32_index(pdev->dev.of_node, "ipcc_info", 1,
+			&vfe_soc_private->ipcc_info.ipcc_protocol_id);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to read ipcc_protocol_id rc=%d", rc);
+			rc = 0;
+			goto ubwc;
+		}
+
+		rc = of_property_read_u32_index(pdev->dev.of_node, "ipcc_info", 2,
+			&vfe_soc_private->ipcc_info.ipcc_dest_client_id);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to read ipcc_dest_client_id rc=%d", rc);
+			rc = 0;
+			goto ubwc;
+		}
+
+		vfe_soc_private->ipcc_info.ipcc_en = true;
+		CAM_DBG(CAM_ISP, "VFE: %d ipcc client_id: %u protocol: %u dest_id: %u",
+			soc_info->index, vfe_soc_private->ipcc_info.ipcc_client_id,
+			vfe_soc_private->ipcc_info.ipcc_protocol_id,
+			vfe_soc_private->ipcc_info.ipcc_dest_client_id);
+	} else if (num_ipcc_props > 0) {
+		CAM_WARN(CAM_ISP, "VFE:%d unexpected ipcc_info count %d, expected %d, skipping",
+			soc_info->index, num_ipcc_props, IPCC_INFO_CONFIG_MAX);
 	}
+
+ubwc:
+	if (vfe_soc_private->is_ife_lite)
+		goto pid;
 
 	if (!of_property_read_bool(of_node, "ubwc-static-cfg")) {
 		CAM_DBG(CAM_ISP, "ubwc-static-cfg not supported");
@@ -97,7 +137,7 @@ pid:
 	vfe_soc_private->num_pid = 0;
 
 	num_pid = of_property_count_u32_elems(pdev->dev.of_node, "cam_hw_pid");
-	CAM_DBG(CAM_CPAS, "vfe:%d pid count %d", soc_info->index, num_pid);
+	CAM_DBG(CAM_ISP, "vfe:%d pid count %d", soc_info->index, num_pid);
 
 	if (num_pid <= 0  || num_pid > CAM_ISP_HW_MAX_PID_VAL)
 		goto end;
