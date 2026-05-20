@@ -61,6 +61,23 @@ enum cam_vfe_bus_ver3_src_grp {
 	CAM_VFE_BUS_VER3_SRC_GRP_MAX,
 };
 
+enum cam_vfe_bus_ver3_ipcc_id {
+	CAM_VFE_BUS_VER3_IPCC_ID_0,
+	CAM_VFE_BUS_VER3_IPCC_ID_1,
+	CAM_VFE_BUS_VER3_IPCC_ID_2,
+	CAM_VFE_BUS_VER3_IPCC_ID_3,
+	CAM_VFE_BUS_VER3_IPCC_ID_4,
+	CAM_VFE_BUS_VER3_IPCC_ID_5,
+	CAM_VFE_BUS_VER3_IPCC_ID_6,
+	CAM_VFE_BUS_VER3_IPCC_ID_7,
+	CAM_VFE_BUS_VER3_IPCC_ID_8,
+	CAM_VFE_BUS_VER3_IPCC_ID_9,
+	CAM_VFE_BUS_VER3_IPCC_ID_10,
+	CAM_VFE_BUS_VER3_IPCC_ID_11,
+	CAM_VFE_BUS_VER3_IPCC_ID_12,
+	CAM_VFE_BUS_VER3_IPCC_ID_MAX,
+};
+
 enum cam_vfe_bus_ver3_comp_grp_type {
 	CAM_VFE_BUS_VER3_COMP_GRP_0,
 	CAM_VFE_BUS_VER3_COMP_GRP_1,
@@ -239,12 +256,27 @@ struct cam_vfe_bus_ver3_reg_offset_ubwc_client {
 };
 
 /*
+ * struct cam_vfe_bus_ver3_reg_offset_hw_fence_client:
+ *
+ * @Brief:        HW FENCE register offsets for BUS Clients
+ */
+struct cam_vfe_bus_ver3_reg_offset_hw_fence_client {
+	uint32_t ipcc_addr;
+	uint32_t fence_addr;
+	uint32_t ipcc_cfg_0;
+	uint32_t fence_cfg_0;
+	uint32_t ipcc_cfg_1;
+	uint32_t fence_cfg_1;
+};
+
+/*
  * struct cam_vfe_bus_ver3_reg_offset_bus_client:
  *
  * @Brief:        Register offsets for BUS Clients
  */
 struct cam_vfe_bus_ver3_reg_offset_bus_client {
 	void     *ubwc_regs;
+	void     *hw_fence_regs;
 	uint8_t  *name;
 	uint64_t  supported_pack_formats;
 	uint64_t  supported_formats;
@@ -290,6 +322,8 @@ struct cam_vfe_bus_ver3_reg_offset_bus_client {
 	uint32_t  early_done_mask;
 	uint32_t  mid[CAM_VFE_BUS_VER3_NUM_MID_MAX];
 	uint32_t  source_group;
+	uint32_t  ipcc_id;
+	uint32_t  hwfence_cap_mask;
 	bool      mc_based;
 	bool      cntxt_cfg_except;
 };
@@ -365,6 +399,14 @@ struct cam_vfe_bus_ver3_vfe_out_hw_info {
  * @skip_regdump:                    Skip regdump
  * @support_dyn_offset:              Flag for supporting dynamic offset
  * @support_lossy_thresh2:           Flag for supporting lossy_thresh2 register
+ * @num_ipcc_clients                 Max number of IFE Bus Clients supporting HW Fencing
+ * @ipcc_addr_violation_shift        Shift value for IPCC addr violation
+ * @ipcc_data_violation_shift        Shift value for IPCC data violation
+ * @image_size_violation_shift       Shift value for image size violation
+ * @ccif_violation_shift             Shift value for CCIF violation
+ * @constraint_violation_shift       Shift value for constraint violation
+ * @hwfence_cap                      Indicate if bus support HW fence
+ * @hw_fence_ctx_offset              Indicate context offset for HW fence
  */
 struct cam_vfe_bus_ver3_hw_info {
 	struct cam_vfe_bus_ver3_reg_offset_bus_client client_offsets;
@@ -404,6 +446,15 @@ struct cam_vfe_bus_ver3_hw_info {
 	uint32_t                                    skip_regdump_stop_offset;
 	uint32_t                                    client_base;
 	uint32_t                                    client_reg_size;
+	uint32_t                                    ipcc_addr_violation_shift;
+	uint32_t                                    ipcc_data_violation_shift;
+	uint32_t                                    image_size_violation_shift;
+	uint32_t                                    ccif_violation_shift;
+	uint32_t                                    constraint_violation_shift;
+	uint32_t                                    hwfence_cap;
+	uint32_t                                    hw_fence_base_offset;
+	uint32_t                                    hw_fence_client_offset;
+	uint32_t                                    hw_fence_ctx_offset;
 	bool                                        support_consumed_addr;
 	bool                                        support_buf_done_with_framehdr;
 	bool                                        comp_cfg_needed;

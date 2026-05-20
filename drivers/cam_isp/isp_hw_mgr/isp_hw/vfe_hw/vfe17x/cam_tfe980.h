@@ -1227,6 +1227,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.debug_status_1           = 0x00000084,
 			.bw_limiter_addr          = 0x0000001C,
 			.ubwc_regs                = &tfe980_ubwc_regs,
+			.hw_fence_regs            = NULL,
 
 	},
 	.bus_client_reg = {
@@ -1784,6 +1785,11 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 	.top_irq_shift         = 0,
 	.max_out_res           = CAM_ISP_IFE_OUT_RES_BASE + 43,
 	.pack_align_shift      = 5,
+	.ipcc_addr_violation_shift  = 27,
+	.ipcc_data_violation_shift  = 26,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 	.max_bw_counter_limit  = 0xFF,
 	.skip_regdump          = true,
 	.skip_regdump_start_offset = 0x800,

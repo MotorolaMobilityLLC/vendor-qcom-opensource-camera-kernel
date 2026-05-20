@@ -352,6 +352,16 @@ static struct cam_irq_register_set vfe_lite_common_reg_v1_bus_irq_reg[1] = {
 	},
 };
 
+struct cam_vfe_bus_ver3_reg_offset_hw_fence_client
+	tfe_lite_common_reg_v1_hw_fence_regs = {
+	.ipcc_addr   = 0x0000014C,
+	.fence_addr  = 0x00000158,
+	.ipcc_cfg_0  = 0x00000150,
+	.fence_cfg_0 = 0x0000015C,
+	.ipcc_cfg_1  = 0x00000154,
+	.fence_cfg_1 = 0x00000160,
+};
+
 static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 	.common_reg = {
 		/*
@@ -383,6 +393,10 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 	.bus_wr_base                              = 0x9800,
 	.num_client = 6,
 	.support_dyn_offset                       = true,
+	.hwfence_cap                              = 0x1F,
+	.hw_fence_base_offset                     = 0x100,
+	.hw_fence_client_offset                   = 0x60,
+	.hw_fence_ctx_offset                      = 0x18,
 	/*
 	 * client_base is w.r.t bus_wr_base. If bus_wr_base is 0,
 	 * make client_base relative core start address.
@@ -414,6 +428,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 			.addr_status_1            = 0x90,
 			.addr_status_2            = 0x94,
 			.addr_status_3            = 0x98,
+			.hw_fence_regs            = &tfe_lite_common_reg_v1_hw_fence_regs,
 		},
 	.bus_client_reg = {
 		/* BUS Client 0 RDI0 */
@@ -426,6 +441,9 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI0,
 			.pid_mask                 = BIT_ULL(17) | BIT_ULL(18),
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_0,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 1 RDI1 */
 		{
@@ -437,6 +455,9 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI1,
 			.pid_mask                 = BIT_ULL(17) | BIT_ULL(18),
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_1,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 2 RDI2 */
 		{
@@ -448,6 +469,9 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI2,
 			.pid_mask                 = BIT_ULL(17) | BIT_ULL(18),
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_2,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 3 RDI3 */
 		{
@@ -459,6 +483,9 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI3,
 			.pid_mask                 = BIT_ULL(17) | BIT_ULL(18),
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_3,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 4 Gamma */
 		{
@@ -479,6 +506,9 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_PREPROCESS_RAW,
 			.pid_mask                 = BIT_ULL(17) | BIT_ULL(18),
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_4,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 5 Stats BE */
 		{
@@ -495,6 +525,11 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite_common_reg_v1_bus_hw_info = {
 	.query_reg       = &vfe_lite_common_reg_v1_bus_query_reg,
 	.num_comp_grp    = 5,
 	.support_consumed_addr = true,
+	.ipcc_addr_violation_shift  = 27,
+	.ipcc_data_violation_shift  = 26,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 	.comp_done_mask = {
 		(BIT(0) | BIT(1) | BIT(2)), BIT(16), BIT(17), BIT(18), BIT(19),
 	},

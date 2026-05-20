@@ -101,6 +101,11 @@ struct cam_vfe_bus_ver3_common_data {
 	uint32_t                                    pack_align_shift;
 	uint32_t                                    max_bw_counter_limit;
 	uint32_t                                    perf_cnt_frames;
+	uint32_t                                    image_size_violation_shift;
+	uint32_t                                    ccif_violation_shift;
+	uint32_t                                    constraint_violation_shift;
+	uint32_t                                    ipcc_addr_violation_shift;
+	uint32_t                                    ipcc_data_violation_shift;
 };
 
 struct cam_vfe_bus_ver3_wm_cfg_data {
@@ -3728,6 +3733,7 @@ static int cam_vfe_bus_ver3_handle_err_irq_bottom_half(
 	struct cam_isp_hw_error_event_info err_evt_info = {0};
 	struct cam_vfe_bus_irq_violation_type violation_type = {0};
 	uint32_t status = 0, image_size_violation = 0, ccif_violation = 0, constraint_violation = 0;
+	uint32_t ipcc_addr_violation = 0, ipcc_data_violation = 0;
 	uint64_t out_port_mask = 0;
 	int idx = -1;
 
@@ -3737,14 +3743,16 @@ static int cam_vfe_bus_ver3_handle_err_irq_bottom_half(
 	common_data = &bus_priv->common_data;
 
 	status = evt_payload->irq_reg_val[CAM_IFE_IRQ_BUS_VER3_REG_STATUS0];
-	image_size_violation = (status >> 31) & 0x1;
-	ccif_violation = (status >> 30) & 0x1;
-	constraint_violation = (status >> 28) & 0x1;
+	image_size_violation = (status >> common_data->image_size_violation_shift) & 0x1;
+	ccif_violation = (status >> common_data->ccif_violation_shift) & 0x1;
+	constraint_violation = (status >> common_data->constraint_violation_shift) & 0x1;
+	ipcc_addr_violation = (status >> common_data->ipcc_addr_violation_shift) & 0x1;
+	ipcc_data_violation = (status >> common_data->ipcc_data_violation_shift) & 0x1;
 
 	CAM_ERR(CAM_ISP,
-		"VFE[%u] BUS error image size violation: %s, CCIF violation: %s, Constraint violation: %s",
-		bus_priv->common_data.core_index, CAM_BOOL_TO_YESNO(image_size_violation),
-		CAM_BOOL_TO_YESNO(ccif_violation), CAM_BOOL_TO_YESNO(constraint_violation));
+		"VFE:%d BUS error image size violation %d CCIF violation %d constraint violation %d, IPCC address violation :%d, IPCC data violation: %d",
+		bus_priv->common_data.core_index, image_size_violation,
+		ccif_violation, constraint_violation, ipcc_addr_violation, ipcc_data_violation);
 
 	if (image_size_violation || constraint_violation) {
 		status = evt_payload->image_size_violation_status;
@@ -7211,6 +7219,13 @@ int cam_vfe_bus_ver3_init(
 	bus_priv->common_data.disable_mmu_prefetch = false;
 	bus_priv->common_data.pack_align_shift =
 		ver3_hw_info->pack_align_shift;
+	bus_priv->common_data.ipcc_addr_violation_shift = ver3_hw_info->ipcc_addr_violation_shift;
+	bus_priv->common_data.ipcc_data_violation_shift = ver3_hw_info->ipcc_data_violation_shift;
+	bus_priv->common_data.image_size_violation_shift =
+		ver3_hw_info->image_size_violation_shift;
+	bus_priv->common_data.ccif_violation_shift = ver3_hw_info->ccif_violation_shift;
+	bus_priv->common_data.constraint_violation_shift =
+		ver3_hw_info->constraint_violation_shift;
 	bus_priv->common_data.max_bw_counter_limit =
 		ver3_hw_info->max_bw_counter_limit;
 	bus_priv->num_cons_err = ver3_hw_info->num_cons_err;

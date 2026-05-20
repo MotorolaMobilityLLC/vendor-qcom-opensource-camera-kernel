@@ -498,6 +498,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe680x_bus_hw_info = {
 			.debug_status_1           = 0x00001488,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_1,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -536,6 +537,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe680x_bus_hw_info = {
 			.debug_status_1           = 0x00001588,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -574,6 +576,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe680x_bus_hw_info = {
 			.debug_status_1           = 0x00001688,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_3,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -612,6 +615,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe680x_bus_hw_info = {
 			.debug_status_1           = 0x00001788,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_4,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -650,6 +654,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe680x_bus_hw_info = {
 			.debug_status_1		  = 0x00001888,
 			.comp_group		  = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs		  = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -689,6 +694,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe680x_bus_hw_info = {
 			.debug_status_1		  = 0x00001988,
 			.comp_group		  = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs		  = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 	},
@@ -697,6 +703,9 @@ static struct cam_vfe_bus_ver3_hw_info vfe680x_bus_hw_info = {
 	.vfe_out_hw_info = vfe68x_out_hw_hw_info,
 	.num_comp_grp    = 5,
 	.support_consumed_addr = true,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 	.comp_done_mask = {
 		BIT(0), BIT(1), BIT(2), BIT(3), BIT(4),
 	},
