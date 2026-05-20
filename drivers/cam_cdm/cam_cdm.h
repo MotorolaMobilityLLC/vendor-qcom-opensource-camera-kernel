@@ -575,7 +575,8 @@ struct cam_cdm_hw_intf_cmd_submit_bl {
  * @bl_request_list:      BL request list, adding nodes during submitting Gen IRQ and popping nodes
  *                        in workq after receiving corresponding IRQ
  * @fifo_lock:            Mutex lock to make sure intacticity of bl_request_list
- * @fast_complete:        Array of pointers to fast completion variable submitted from clients
+ * @fast_complete:        Array of pointers to fast completion variable submitted from clients,
+ *                        dynamically allocated at bind time with bl_depth entries
  * @fast_complete_lock:   Spinlock to avoid race conditions in fast complete array
  * @work_record:          Number of scheduled workq task
  * @bl_depth:             Length for each BL FIFO queue, normally it's set to 64
@@ -589,7 +590,7 @@ struct cam_cdm_bl_fifo {
 	void               *worker_ctx;
 	struct list_head   bl_request_list;
 	struct mutex       fifo_lock;
-	struct completion  *fast_complete[CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT];
+	struct completion  **fast_complete;
 	spinlock_t         fast_complete_lock;
 	atomic_t           work_record;
 	uint32_t           bl_depth;
