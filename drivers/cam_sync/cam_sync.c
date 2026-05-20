@@ -1745,16 +1745,25 @@ static int cam_sync_synx_associate_obj(int32_t sync_obj, uint32_t synx_obj,
 			"sync_obj: %s[%d] has already been associated with a synx_hdl: 0x%x",
 			row->name, sync_obj, row->synx_obj_info.synx_obj);
 		rc = -EINVAL;
-	} else if (row->state != CAM_SYNC_STATE_ACTIVE) {
-		signal_synx_obj.status = row->state;
-		signal_synx_obj.synx_obj = synx_obj;
-		*is_sync_obj_signaled = true;
-		goto signal_synx;
 	} else {
+		/*
+		 * Record the association even when the sync obj is already
+		 * signaled so that release can resolve synx_obj_row_idx via
+		 * cam_sync_deinit_object() and tear down the synx obj alongside
+		 * the sync obj. Without this, release fails with "not associated".
+		 */
 		row->synx_obj_info.synx_obj_row_idx = synx_obj_row_idx;
 		row->synx_obj_info.sync_created_with_synx = true;
 		row->synx_obj_info.synx_obj = synx_obj;
 		set_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask);
+
+		if (row->state != CAM_SYNC_STATE_ACTIVE) {
+			signal_synx_obj.status = row->state;
+			signal_synx_obj.synx_obj = synx_obj;
+			*is_sync_obj_signaled = true;
+			goto signal_synx;
+		}
+
 		CAM_DBG(CAM_SYNX, "sync_obj: %s[%d] associated with synx_obj: %d",
 			row->name, sync_obj, row->synx_obj_info.synx_obj);
 	}
