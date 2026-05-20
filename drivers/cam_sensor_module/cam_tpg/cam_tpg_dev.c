@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_tpg_dev.h"
@@ -302,9 +302,10 @@ static int cam_tpg_hw_layer_init(struct cam_tpg_device *tpg_dev,
 	tpg_dev->tpg_hw.soc_info = &tpg_dev->soc_info;
 	tpg_dev->tpg_hw.cpas_handle = tpg_dev->cpas_handle;
 	spin_lock_init(&tpg_dev->tpg_hw.hw_state_lock);
-	tpg_dev->tpg_hw.state = TPG_HW_STATE_HW_DISABLED;
+	tpg_dev->tpg_hw.state = TPG_HW_STATE_DISABLED;
 	mutex_init(&tpg_dev->tpg_hw.mutex);
 	init_completion(&tpg_dev->tpg_hw.complete_rup);
+	init_completion(&tpg_dev->tpg_hw.complete_tpg);
 	/*Initialize the waiting queue and active queues*/
 	INIT_LIST_HEAD(&(tpg_dev->tpg_hw.waiting_request_q));
 	INIT_LIST_HEAD(&(tpg_dev->tpg_hw.active_request_q));

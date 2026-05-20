@@ -382,7 +382,7 @@ static int tpg_hw_soc_disable(struct tpg_hw *hw)
 		return rc;
 	} else {
 		spin_lock_irqsave(&hw->hw_state_lock, flags);
-		hw->state = TPG_HW_STATE_HW_DISABLED;
+		hw->state = TPG_HW_STATE_DISABLED;
 		spin_unlock_irqrestore(&hw->hw_state_lock, flags);
 	}
 
@@ -433,8 +433,7 @@ static int tpg_hw_soc_enable(
 	}
 
 	spin_lock_irqsave(&hw->hw_state_lock, flags);
-	/* might need to wait if in busy state */
-	hw->state = TPG_HW_STATE_READY;
+	hw->state = TPG_HW_STATE_IDLE;
 	spin_unlock_irqrestore(&hw->hw_state_lock, flags);
 
 	return rc;
@@ -580,7 +579,7 @@ static int tpg_hw_check_hw_state_and_apply_settings_locked(
 		/* if hw state is not ready, wait for timeout.
 		 * if hw state becomes ready handle in follow up if.
 		 */
-		if (hw->state == TPG_HW_STATE_BUSY) {
+		if (hw->state == TPG_HW_STATE_CONFIGURING) {
 			wait_jiffies = CAM_TPG_HW_WAIT_TIMEOUT * timeout_multiplier;
 			reinit_completion(&hw->complete_rup);
 			rem_jiffies =
@@ -593,12 +592,13 @@ static int tpg_hw_check_hw_state_and_apply_settings_locked(
 				goto end;
 			}
 		}
-		if (hw->state == TPG_HW_STATE_READY) {
+		if (hw->state == TPG_HW_STATE_STREAMING) {
 			hw->settings_update = 1;
+			CAM_DBG(CAM_TPG, "TPG[%d] HW State READY to BUSY",
+				hw->hw_idx);
 			spin_lock_irqsave(&hw->hw_state_lock, flags);
-			hw->state = TPG_HW_STATE_BUSY;
+			hw->state = TPG_HW_STATE_CONFIGURING;
 			spin_unlock_irqrestore(&hw->hw_state_lock, flags);
-			CAM_DBG(CAM_TPG, "HW State ready to busy");
 		}
 	}
 	rc = tpg_hw_apply_settings_to_hw_locked(hw, req);
@@ -710,12 +710,14 @@ end:
 
 /* apply all pending requests sequencially */
 static int tpg_hw_apply_req_from_waiting_queue_locked(
-	struct tpg_hw *hw)
+	struct tpg_hw *hw,
+	bool   is_post_flush)
 {
 	int rc = 0;
 	struct list_head *pos = NULL, *pos_next = NULL;
 	struct tpg_hw_request *req = NULL;
 	struct tpg_hw_request *prev_req = NULL;
+	bool first_req = true;
 
 	if (!hw) {
 		CAM_ERR(CAM_TPG, "Invalid Params");
@@ -724,6 +726,11 @@ static int tpg_hw_apply_req_from_waiting_queue_locked(
 
 	list_for_each_safe(pos, pos_next, &hw->waiting_request_q) {
 		req = list_entry(pos, struct tpg_hw_request, list);
+		if (first_req) {
+			first_req = false;
+			if (req->request_type != TPG_HW_REQ_TYPE_NOP)
+				hw->settings_update = 1;
+		}
 		tpg_hw_apply_settings_to_hw_locked(hw, req);
 		list_del(pos);
 		hw->waiting_request_q_depth--;
@@ -731,6 +738,13 @@ static int tpg_hw_apply_req_from_waiting_queue_locked(
 		if (prev_req)
 			tpg_hw_release_vc_slots_locked(hw, prev_req);
 		prev_req = req;
+
+		/* We only need to apply the first update request post flush
+		 * to reconfigure the hw with new settings. Rest will be applied
+		 * through regular crm apply process.
+		 */
+		if (is_post_flush)
+			break;
 	}
 
 	/* last applied request in active */
@@ -774,7 +788,7 @@ int tpg_hw_start(struct tpg_hw *hw)
 			hw->hw_info->ops->write_settings(hw, config,
 						reg_settings);
 		} else {
-			tpg_hw_apply_req_from_waiting_queue_locked(hw);
+			tpg_hw_apply_req_from_waiting_queue_locked(hw, false);
 		}
 
 		break;
@@ -819,6 +833,7 @@ int tpg_hw_stop(struct tpg_hw *hw)
 		tpg_hw_free_waiting_requests_locked(hw, REQUEST_ID_UNSET);
 		tpg_hw_free_active_requests_locked(hw);
 		hw->last_flush_req = REQUEST_ID_UNSET;
+		hw->settings_update = 0;
 		break;
 	default:
 		CAM_ERR(CAM_TPG, "TPG[%d] Unsupported HW Version",
@@ -828,6 +843,71 @@ int tpg_hw_stop(struct tpg_hw *hw)
 	}
 	mutex_unlock(&hw->mutex);
 
+	return rc;
+}
+
+int tpg_hw_stream_op(struct tpg_hw *hw,
+		enum stream_operation op)
+{
+	int rc = 0;
+	unsigned long flags;
+
+	if (!hw || !hw->hw_info || !hw->hw_info->ops) {
+		CAM_ERR(CAM_TPG, "Invalid hw parameters");
+		return -EINVAL;
+	}
+
+	mutex_lock(&hw->mutex);
+	CAM_DBG(CAM_TPG, "TPG[%d] HW STREAM_%s triggered",
+		hw->hw_idx,
+		(op == STREAM_ON) ? "ON" : "OFF");
+
+	if (op == STREAM_ON) {
+		/*
+		 * Apply the first waiting request. If it's not NOP,
+		 * configure_global_configs re-enables TPG internally and
+		 * hw->state is set to TPG_HW_STATE_STREAMING post
+		 * tpg_hw_apply_req_from_waiting_queue_locked.
+		 * In that case skip the explicit stream_op(STREAM_ON) call.
+		 */
+		tpg_hw_apply_req_from_waiting_queue_locked(hw, true);
+
+		if (hw->state != TPG_HW_STATE_STREAMING) {
+			if (hw->hw_info->ops->stream_op != NULL) {
+				rc = hw->hw_info->ops->stream_op(hw, STREAM_ON);
+				if (rc) {
+					CAM_ERR(CAM_TPG, "TPG[%d] HW_STREAM_ON failed",
+						hw->hw_idx);
+				} else {
+					spin_lock_irqsave(&hw->hw_state_lock, flags);
+					hw->state = TPG_HW_STATE_STREAMING;
+					spin_unlock_irqrestore(&hw->hw_state_lock, flags);
+				}
+			} else {
+				CAM_ERR(CAM_TPG, "TPG[%d] stream_op fn pointer is null",
+					hw->hw_idx);
+				rc = -EINVAL;
+			}
+		}
+	} else {
+		/* STREAM_OFF: stop TPG output and return to READY */
+		if (hw->hw_info->ops->stream_op != NULL) {
+			rc = hw->hw_info->ops->stream_op(hw, STREAM_OFF);
+			if (rc) {
+				CAM_ERR(CAM_TPG, "TPG[%d] HW_STREAM_OFF failed",
+					hw->hw_idx);
+			} else {
+				spin_lock_irqsave(&hw->hw_state_lock, flags);
+				hw->state = TPG_HW_STATE_IDLE;
+				spin_unlock_irqrestore(&hw->hw_state_lock, flags);
+			}
+		} else {
+			CAM_ERR(CAM_TPG, "TPG[%d] stream_op fn pointer is null", hw->hw_idx);
+			rc = -EINVAL;
+		}
+	}
+
+	mutex_unlock(&hw->mutex);
 	return rc;
 }
 
@@ -1023,7 +1103,6 @@ int tpg_hw_config(
 		return -EINVAL;
 	switch (config_cmd) {
 	case TPG_HW_CMD_INIT_CONFIG:
-		//validate_stream_list(hw);
 		if (hw->settings_config.active_count != 0) {
 			tpg_hw_configure_init_settings_v3(hw,
 					(struct tpg_hw_initsettings_v3 *)config_args);
@@ -1232,7 +1311,7 @@ int tpg_hw_reset(struct tpg_hw *hw)
 		CAM_ERR(CAM_TPG, "TPG[%d] unable to free up the pending requests",
 				hw->hw_idx);
 
-	if (hw->state != TPG_HW_STATE_HW_DISABLED) {
+	if (hw->state != TPG_HW_STATE_DISABLED) {
 		rc = cam_soc_util_disable_platform_resource(hw->soc_info, CAM_CLK_SW_CLIENT_IDX,
 			true, false);
 		if (rc) {
@@ -1243,8 +1322,9 @@ int tpg_hw_reset(struct tpg_hw *hw)
 			CAM_ERR(CAM_TPG, "TPG[%d] CPAS stop failed", hw->hw_idx);
 		}
 		spin_lock_irqsave(&hw->hw_state_lock, flags);
-		hw->state =  TPG_HW_STATE_HW_DISABLED;
+		hw->state =  TPG_HW_STATE_DISABLED;
 		hw->last_flush_req = REQUEST_ID_UNSET;
+		hw->settings_update = 0;
 		spin_unlock_irqrestore(&hw->hw_state_lock, flags);
 	}
 
@@ -1434,7 +1514,7 @@ int tpg_hw_add_stream_v3(
 
 int tpg_hw_flush_requests(
 	struct tpg_hw *hw,
-	uint32_t last_flushed_req,
+	uint64_t last_flushed_req,
 	bool is_flush_all)
 {
 	int rc = 0;
@@ -1456,7 +1536,7 @@ int tpg_hw_flush_requests(
 
 		/* Setting the last_flushed_req only in case of FLUSH_TYPE_ALL */
 		hw->last_flush_req = last_flushed_req;
-		CAM_INFO(CAM_TPG, "TPG[%d] Last Req pending to be flushed: %lld",
+		CAM_DBG(CAM_TPG, "TPG[%d] Requests until before %lld are flushed",
 			hw->hw_idx, hw->last_flush_req);
 	} else {
 		/* Search for request from waiting request list and delete it*/

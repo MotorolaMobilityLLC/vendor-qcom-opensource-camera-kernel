@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "tpg_hw_v_1_4.h"
@@ -658,10 +658,68 @@ static int tpg_hw_v_1_4_reset(
 	/* Read the version */
 	val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
 			tpg_reg->hw_version);
-	CAM_INFO(CAM_TPG, "TPG[%d] TPG HW version: 0x%x started",
+	CAM_INFO(CAM_TPG, "TPG[%d] TPG HW version: 0x%x reset",
 			hw->hw_idx, val);
 
 	return 0;
+}
+
+int tpg_hw_v_1_4_stream_op(
+	struct tpg_hw *hw,
+	enum stream_operation op)
+{
+	int                               rc            = 0;
+	uint32_t                          val           = 0;
+	struct cam_tpg_ver_1_4_reg_offset *tpg_reg      = NULL;
+	struct cam_hw_soc_info            *soc_info     = NULL;
+	unsigned long                      wait_jiffies = 0;
+	unsigned long                      rem_jiffies  = 0;
+	uint32_t                           timeout_multiplier = 0;
+
+	if (!hw || !hw->hw_info || !hw->hw_info->hw_data) {
+		CAM_ERR(CAM_TPG, "invalid params, hw: %p", hw);
+		return -EINVAL;
+	}
+
+	tpg_reg  = hw->hw_info->hw_data;
+	soc_info = hw->soc_info;
+
+	if (op == STREAM_ON) {
+		val = (1 << tpg_reg->test_en_cmd_shift);
+		cam_io_w_mb(val, soc_info->reg_map[0].mem_base + tpg_reg->tpg_ctrl_cmd);
+	} else {
+		cam_io_w_mb(TPG_DISABLE, soc_info->reg_map[0].mem_base + tpg_reg->tpg_ctrl_cmd);
+
+		/* Wait for Interrupt */
+		if (cam_presil_mode_enabled())
+			timeout_multiplier = TIMEOUT_MULTIPLIER_PRESIL;
+		else
+			timeout_multiplier = TIMEOUT_MULTIPLIER;
+
+		CAM_DBG(CAM_TPG, "TPG[%d] Wait for TPG done interrupt",
+			hw->hw_idx);
+
+		wait_jiffies = CAM_TPG_HW_WAIT_TIMEOUT * timeout_multiplier;
+		reinit_completion(&hw->complete_tpg);
+		rem_jiffies =
+			cam_common_wait_for_completion_timeout(&hw->complete_tpg, wait_jiffies);
+
+		if (!rem_jiffies) {
+			CAM_ERR(CAM_TPG, "TPG[%d] STREAM_OFF HW timeout %llu",
+					hw->hw_idx, rem_jiffies);
+			rc = -EBUSY;
+		}
+	}
+
+	if (!rc) {
+		val = cam_io_r_mb(soc_info->reg_map[0].mem_base + tpg_reg->tpg_ctrl_cmd);
+		CAM_DBG(CAM_TPG, "TPG[%d] STREAM_%s Rcvd TPG_CTRL_CMD= 0x%x",
+			hw->hw_idx,
+			(op == STREAM_ON) ? "ON" : "OFF",
+			val);
+	}
+
+	return rc;
 }
 
 int tpg_hw_v_1_4_process_cmd(
@@ -770,6 +828,7 @@ irqreturn_t tpg_hw_v_1_4_handle_irq(struct tpg_hw *hw)
 	unsigned long                     flags;
 	struct cam_tpg_ver_1_4_reg_offset *tpg_reg = NULL;
 	bool                              rup_done = false;
+	bool                              tpg_done = false;
 
 	if (!hw || !hw->hw_info || !hw->hw_info->hw_data || !hw->soc_info) {
 		CAM_ERR(CAM_TPG, "Invalid Params");
@@ -786,10 +845,13 @@ irqreturn_t tpg_hw_v_1_4_handle_irq(struct tpg_hw *hw)
 		(1 << tpg_reg->tpg_done_status_shift))) {
 		CAM_DBG(CAM_TPG, "Got TPG Interrupt val = 0x%x", val);
 
+		if (val & (1 << tpg_reg->tpg_done_status_shift))
+			tpg_done = true;
+
 		if (val & (1 << tpg_reg->rup_done_status_shift)) {
 			rup_done = true;
 			spin_lock_irqsave(&hw->hw_state_lock, flags);
-			hw->state = TPG_HW_STATE_READY;
+			hw->state = TPG_HW_STATE_STREAMING;
 			spin_unlock_irqrestore(&hw->hw_state_lock, flags);
 		}
 
@@ -799,6 +861,8 @@ irqreturn_t tpg_hw_v_1_4_handle_irq(struct tpg_hw *hw)
 
 		if (rup_done)
 			complete(&hw->complete_rup);
+		if (tpg_done)
+			complete(&hw->complete_tpg);
 	} else {
 		CAM_ERR(CAM_TPG, "Not a valid event 0x%x", val);
 	}

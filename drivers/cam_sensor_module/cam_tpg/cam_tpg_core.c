@@ -16,6 +16,7 @@ int cam_tpg_shutdown(struct cam_tpg_device *tpg_dev)
 				tpg_dev->soc_info.index);
 		tpg_hw_reset(&tpg_dev->tpg_hw);
 		tpg_dev->state = CAM_TPG_STATE_INIT;
+		tpg_dev->resume_notified = false;
 	}
 	return 0;
 }
@@ -42,6 +43,7 @@ static int cam_tpg_publish_dev_info(
 	/* Hard code for now */
 	info->p_delay = 1;
 	info->trigger = CAM_TRIGGER_POINT_SOF;
+	info->resume_sync_on = true;
 
 	return rc;
 }
@@ -85,6 +87,36 @@ void cam_tpg_trigger_memdump(struct cam_tpg_device *tpg_dev)
 	CAM_INFO(CAM_TPG, "TPG[%d] Full memory dump triggered",
 		tpg_dev->tpg_hw.soc_info->index);
 	cam_tpg_mem_dmp(tpg_dev->tpg_hw.soc_info, true);
+}
+
+static int cam_tpg_notify_msg_req_mgr(
+	enum cam_req_mgr_msg_type msg_type,
+	struct cam_tpg_device *tpg_dev)
+{
+	int    rc                         = 0;
+	struct cam_req_mgr_notify_msg msg = {0};
+
+	if (tpg_dev->crm_intf.crm_cb &&
+		tpg_dev->crm_intf.crm_cb->notify_msg) {
+		msg.link_hdl = tpg_dev->crm_intf.link_hdl;
+		msg.dev_hdl  = tpg_dev->crm_intf.device_hdl;
+		msg.msg_type = msg_type;
+
+		rc = tpg_dev->crm_intf.crm_cb->notify_msg(&msg);
+
+		if (rc)
+			CAM_ERR(CAM_TPG,
+				"TPG[%d] Notifying CRM failed, message: %u, rc: %d",
+				tpg_dev->soc_info.index,
+				msg_type,
+				rc);
+		else
+			CAM_DBG(CAM_TPG,
+				"TPG[%d] Successfully notified message : %u to crm",
+				tpg_dev->soc_info.index, msg_type);
+	}
+
+	return rc;
 }
 
 static int cam_tpg_notify_frame_skip(
@@ -153,18 +185,63 @@ static int cam_tpg_flush_req(
 		CAM_ERR(CAM_TPG, "Invalid TPG handle encountered during flush req");
 		return -EINVAL;
 	}
-	CAM_DBG(CAM_TPG, "Got flush request from crm. Flush Type: %d Req: %lld",
-		flush_req->type, flush_req->req_id);
+
+	if ((flush_req->type != CAM_REQ_MGR_FLUSH_TYPE_ALL) &&
+		(flush_req->type != CAM_REQ_MGR_FLUSH_TYPE_CANCEL_REQ)) {
+		CAM_ERR(CAM_TPG, "TPG[%d] Got invalid flush type: %d from CRM",
+			tpg_dev->soc_info.index, flush_req->type);
+		return -EINVAL;
+	}
+
+	CAM_DBG(CAM_TPG, "TPG[%d] Flush triggered from crm. Type: %s Req: %lld enable_standby: %d ",
+		tpg_dev->soc_info.index,
+		(flush_req->type == CAM_REQ_MGR_FLUSH_TYPE_ALL) ?
+		"FLUSH_TYPE_ALL" : "FLUSH_TYPE_CANCEL_REQ",
+		flush_req->req_id,
+		flush_req->enable_sensor_standby);
 
 	mutex_lock(&tpg_dev->mutex);
-	switch (flush_req->type) {
-	case CAM_REQ_MGR_FLUSH_TYPE_ALL:
-		rc = tpg_hw_flush_requests(&tpg_dev->tpg_hw, flush_req->req_id, true);
-		break;
 
-	case CAM_REQ_MGR_FLUSH_TYPE_CANCEL_REQ:
+	if ((tpg_dev->state != CAM_TPG_STATE_START) &&
+		(tpg_dev->state != CAM_TPG_STATE_STANDBY)) {
+		CAM_ERR(CAM_TPG, "TPG[%d] Received flush in incorrect state: %d",
+			tpg_dev->soc_info.index,
+			tpg_dev->state);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	switch (flush_req->type) {
+	case CAM_REQ_MGR_FLUSH_TYPE_ALL: {
+		rc = tpg_hw_flush_requests(&tpg_dev->tpg_hw, flush_req->req_id, true);
+		if (!rc) {
+			if (flush_req->enable_sensor_standby) {
+				if (tpg_dev->state != CAM_TPG_STATE_STANDBY) {
+					rc = tpg_hw_stream_op(&tpg_dev->tpg_hw, STREAM_OFF);
+					if (rc) {
+						CAM_ERR(CAM_TPG, "TPG[%d] stream_off failed.",
+							tpg_dev->soc_info.index);
+					} else {
+						CAM_INFO(CAM_TPG, "TPG[%d] STOP_DEV post flush",
+							tpg_dev->soc_info.index);
+						tpg_dev->state = CAM_TPG_STATE_STANDBY;
+					}
+				} else {
+					CAM_DBG(CAM_TPG, "TPG[%d] Skip STREAM_OFF",
+						tpg_dev->soc_info.index);
+				}
+			}
+		} else {
+			CAM_ERR(CAM_TPG, "TPG[%d] Flush requests failed.",
+				tpg_dev->soc_info.index);
+		}
+		break;
+	}
+
+	case CAM_REQ_MGR_FLUSH_TYPE_CANCEL_REQ: {
 		rc = tpg_hw_flush_requests(&tpg_dev->tpg_hw, flush_req->req_id, false);
 		break;
+	}
 
 	default:
 		CAM_ERR(CAM_TPG, "Invalid TPG flush type [%d] rcvd", flush_req->type);
@@ -173,6 +250,7 @@ static int cam_tpg_flush_req(
 	if (rc != 0)
 		CAM_ERR(CAM_TPG, "Flushing active/waiting queue failed");
 
+end:
 	mutex_unlock(&tpg_dev->mutex);
 	return rc;
 }
@@ -180,6 +258,7 @@ static int cam_tpg_flush_req(
 static int cam_tpg_process_crm_evt(
 	struct cam_req_mgr_link_evt_data *event)
 {
+	int rc = 0;
 
 	struct cam_tpg_device *tpg_dev = NULL;
 	if (!event) {
@@ -193,15 +272,45 @@ static int cam_tpg_process_crm_evt(
 		return -EINVAL;
 	}
 
-	switch(event->evt_type) {
+	mutex_lock(&tpg_dev->mutex);
+
+	switch (event->evt_type) {
 	case CAM_REQ_MGR_LINK_EVT_SOF_FREEZE:
 		tpg_hw_dump_status(&tpg_dev->tpg_hw);
 		break;
+
+	case CAM_REQ_MGR_LINK_EVT_RESUME_HW:
+		/* Start the TPG HW post flush */
+		if ((tpg_dev->state == CAM_TPG_STATE_STANDBY) &&
+			(tpg_dev->resume_notified == TRUE)) {
+			rc = tpg_hw_stream_op(&tpg_dev->tpg_hw, STREAM_ON);
+			if (rc) {
+				CAM_ERR(CAM_TPG, "TPG[%d] Cannot Start TPG HW. State: %d",
+					tpg_dev->soc_info.index,
+					tpg_dev->state);
+				goto end;
+			} else {
+				tpg_dev->state = CAM_TPG_STATE_START;
+				tpg_dev->resume_notified = false;
+				CAM_INFO(CAM_TPG,
+					"TPG[%d] START_DEV post flush",
+					tpg_dev->soc_info.index);
+			}
+		} else {
+			CAM_ERR(CAM_TPG, "TPG[%d] Cannot Resume. state: %d resume: %d",
+				tpg_dev->soc_info.index, tpg_dev->state,
+				tpg_dev->resume_notified);
+
+		}
+		break;
+
 	default:
 		CAM_DBG(CAM_TPG, "Got crm event notification: %d", event->evt_type);
 		break;
 	}
-	return 0;
+end:
+	mutex_unlock(&tpg_dev->mutex);
+	return rc;
 }
 
 static int cam_tpg_dump_req(
@@ -277,6 +386,7 @@ static int __cam_tpg_handle_acquire_dev(
 		rc = -EINVAL;
 		goto exit;
 	}
+	tpg_dev->resume_notified = false;
 
 	crm_intf_params.session_hdl = acquire->session_handle;
 	crm_intf_params.ops = &tpg_dev->crm_intf.ops;
@@ -333,7 +443,7 @@ static int __cam_tpg_handle_release_dev(
 		CAM_DBG(CAM_TPG, "TPG[%d] release from start state",
 						tpg_dev->soc_info.index);
 		rc = tpg_hw_stop(&tpg_dev->tpg_hw);
-		if (rc < 0) {
+		if (rc) {
 			CAM_ERR(CAM_TPG, "TPG[%d] unable to stop tpg",
 						tpg_dev->soc_info.index);
 			return rc;
@@ -347,8 +457,10 @@ static int __cam_tpg_handle_release_dev(
 		cam_destroy_device_hdl(tpg_dev->crm_intf.device_hdl);
 		tpg_dev->crm_intf.device_hdl  = -1;
 		tpg_dev->crm_intf.session_hdl = -1;
-		CAM_INFO(CAM_TPG, "TPG[%d] Release Done.", tpg_dev->soc_info.index);
 		tpg_dev->state = CAM_TPG_STATE_INIT;
+		tpg_dev->resume_notified = false;
+
+		CAM_INFO(CAM_TPG, "TPG[%d] CAM_RELEASE_DEV Success", tpg_dev->soc_info.index);
 	}
 
 	return rc;
@@ -359,6 +471,7 @@ static int __cam_tpg_handle_start_dev(
 	struct cam_start_stop_dev_cmd *start)
 {
 	int rc = 0;
+
 	if (!start || !tpg_dev)
 		return -EINVAL;
 
@@ -381,7 +494,9 @@ static int __cam_tpg_handle_start_dev(
 		CAM_ERR(CAM_TPG, "TPG[%d] START_DEV failed", tpg_dev->soc_info.index);
 	} else {
 		tpg_dev->state = CAM_TPG_STATE_START;
-		CAM_INFO(CAM_TPG, "TPG[%d] START_DEV done.", tpg_dev->soc_info.index);
+
+		CAM_INFO(CAM_TPG, "TPG[%d] START_DEV Success",
+			tpg_dev->soc_info.index);
 	}
 
 	return rc;
@@ -392,6 +507,7 @@ static int __cam_tpg_handle_stop_dev(
 	struct cam_start_stop_dev_cmd *stop)
 {
 	int rc = 0;
+
 	if (!stop || !tpg_dev)
 		return -EINVAL;
 
@@ -404,7 +520,8 @@ static int __cam_tpg_handle_stop_dev(
 		CAM_ERR(CAM_TPG, "Invalid session handle for context");
 		return -EINVAL;
 	}
-	if (tpg_dev->state != CAM_TPG_STATE_START) {
+	if ((tpg_dev->state != CAM_TPG_STATE_START) &&
+		(tpg_dev->state != CAM_TPG_STATE_STANDBY)) {
 		CAM_ERR(CAM_TPG, "TPG[%d] not in right state[%d] to stop",
 				tpg_dev->soc_info.index, tpg_dev->state);
 		rc = -EINVAL;
@@ -628,7 +745,9 @@ static int cam_tpg_cmd_buf_parse(
 	if (rc < 0)
 		goto free_request;
 
-	CAM_DBG(CAM_TPG, "Queue TPG requests for request id %lld", req->request_id);
+	CAM_DBG(CAM_TPG, "TPG[%d] Queue TPG requests for request id %lld",
+			tpg_dev->soc_info.index,
+			req->request_id);
 
 	for (i = 0; i < packet->num_cmd_buf; i++) {
 		uint32_t cmd_type = TPG_CMD_TYPE_INVALID;
@@ -705,6 +824,20 @@ free_request:
 	return rc;
 }
 
+static char *cam_tpg_opcode_string_return(uint opcode)
+{
+	switch (opcode) {
+	case CAM_TPG_PACKET_OPCODE_INITIAL_CONFIG:
+		return "INIT_CFG";
+	case CAM_TPG_PACKET_OPCODE_NOP:
+		return "NOP";
+	case CAM_TPG_PACKET_OPCODE_UPDATE:
+		return "UPDATE";
+	default:
+		return "INVALID";
+	}
+}
+
 static int cam_tpg_packet_parse(
 	struct cam_tpg_device *tpg_dev,
 	struct cam_config_dev_cmd *config)
@@ -741,13 +874,15 @@ static int cam_tpg_packet_parse(
 		goto end;
 	}
 
-	CAM_DBG(CAM_TPG, "TPG[%d] "
-			"CONFIG_DEV, Packet opcode = %d num_cmds: %d num_ios: %d num_patch: %d",
-			tpg_dev->soc_info.index,
-			(csl_packet->header.op_code & 0xFF),
-			csl_packet->num_cmd_buf,
-			csl_packet->num_io_configs,
-			csl_packet->num_patches);
+	CAM_DBG(CAM_TPG,
+		"TPG[%d] CONFIG_DEV, Req: %d Packet opcode: %s num_cmds: %d num_ios: %d num_patch: %d",
+		tpg_dev->soc_info.index,
+		csl_packet->header.request_id,
+		cam_tpg_opcode_string_return((csl_packet->header.op_code & 0xFF)),
+		csl_packet->num_cmd_buf,
+		csl_packet->num_io_configs,
+		csl_packet->num_patches);
+
 	switch ((csl_packet->header.op_code & 0xFF)) {
 	case CAM_TPG_PACKET_OPCODE_INITIAL_CONFIG: {
 		if (csl_packet->num_cmd_buf <= 0) {
@@ -767,15 +902,38 @@ static int cam_tpg_packet_parse(
 	case CAM_TPG_PACKET_OPCODE_UPDATE:
 	{
 		struct cam_req_mgr_add_request add_req = {0};
+
+		if ((tpg_dev->state == CAM_TPG_STATE_ACQUIRE) ||
+			(tpg_dev->state == CAM_TPG_STATE_INIT)) {
+			CAM_ERR(CAM_TPG,
+				"Received Update packets in invalid state :%d",
+				tpg_dev->state);
+			goto free_kdup;
+		}
 		rc = cam_tpg_cmd_buf_parse(tpg_dev, csl_packet);
 		if (rc < 0) {
 			CAM_ERR(CAM_TPG, "CMD buffer parse failed");
 			goto free_kdup;
 		}
 
-		CAM_DBG(CAM_TPG, "TPG[%d] packet request id : %llu",
-				tpg_dev->soc_info.index,
-				csl_packet->header.request_id);
+		/*
+		 * We notify crm about the resume capability upon the
+		 * first update/nop packet from UMD post standby.
+		 */
+		if (tpg_dev->state == CAM_TPG_STATE_STANDBY &&
+			!tpg_dev->resume_notified) {
+			rc = cam_tpg_notify_msg_req_mgr(
+				CAM_REQ_MGR_MSG_NOTIFY_FOR_SYNCED_RESUME, tpg_dev);
+
+			if (rc) {
+				CAM_ERR(CAM_TPG, "TPG[%d] Notify for sync resume failed. rc %d",
+					tpg_dev->soc_info.index,
+					rc);
+				goto free_kdup;
+			}
+			tpg_dev->resume_notified = true;
+		}
+
 		if ((tpg_dev->crm_intf.link_hdl != -1) &&
 			(tpg_dev->crm_intf.device_hdl != -1) &&
 			(tpg_dev->crm_intf.crm_cb != NULL)) {
@@ -829,7 +987,9 @@ static int __cam_tpg_handle_config_dev(
 	if (tpg_dev->state < CAM_TPG_STATE_ACQUIRE) {
 		CAM_ERR(CAM_TPG, "TPG[%d] not in right state[%d] to configure",
 				tpg_dev->soc_info.index, tpg_dev->state);
+		return -EINVAL;
 	}
+
 	// Handle Config Dev
 	rc = cam_tpg_packet_parse(tpg_dev, config);
 	return rc;
