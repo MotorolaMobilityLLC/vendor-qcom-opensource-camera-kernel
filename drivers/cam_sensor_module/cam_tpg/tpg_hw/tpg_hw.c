@@ -119,12 +119,6 @@ int dump_global_configs(int idx,
 	CAM_DBG(CAM_TPG, "TPG[%d] shutter_type        : %s",
 			idx,
 			tpg_shutter_type_strings[global->shutter_type]);
-	CAM_DBG(CAM_TPG, "TPG[%d] skip pattern        : 0x%x",
-			idx,
-			global->skip_pattern);
-	CAM_DBG(CAM_TPG, "TPG[%d] tpg clock           : %d",
-			idx,
-			global->tpg_clock);
 #endif
 	return 0;
 }
@@ -266,6 +260,61 @@ int dump_stream_configs_v3(int hw_idx,
 #endif
 	return 0;
 }
+
+static uint32_t tpg_hw_build_throttle_mask(uint16_t throttle_bit_count)
+{
+	uint32_t new_throttle = 0;
+	uint16_t count;
+
+	if (throttle_bit_count >= 16)
+		return 0xFFFFu;
+
+	/*
+	 * Evenly distribute the set bits.
+	 * Place each active bit at the midpoint of its equal-width interval
+	 * across the 16-bit mask, ensuring uniform spacing.
+	 *
+	 * E.g. throttle_bit_count=4: pos = 2,6,10,14 -> mask = 0x2222
+	 * (binary: 0010 0010 0010 0010, 4 of 16 cycles active)
+	 */
+	for (count = 0; count < throttle_bit_count; count++) {
+		int pos = ((2 * count + 1) * 8) / throttle_bit_count;
+
+		if (pos >= 16)
+			pos = 15;
+		new_throttle |= (1u << (15 - pos));
+	}
+
+	return new_throttle;
+}
+
+static int tpg_hw_auto_compute_throttle(uint32_t *req_throttle,
+	uint64_t user_requested_clk, uint64_t hw_configured_clk)
+{
+	uint16_t curr_throttle_bit_count = 0, new_throttle_bit_count = 0;
+	uint32_t new_throttle_mask = 0, curr_throttle = 0;
+
+	if (!req_throttle) {
+		CAM_ERR(CAM_TPG, "Invalid params. req_throttle: %p",
+			req_throttle);
+		return -EINVAL;
+	}
+
+	curr_throttle = *req_throttle;
+	curr_throttle_bit_count = hweight16(curr_throttle & 0xFFFF);
+	new_throttle_bit_count =
+		(uint16_t)((user_requested_clk * curr_throttle_bit_count) / hw_configured_clk);
+
+	new_throttle_bit_count = (new_throttle_bit_count == 0) ? 1 : new_throttle_bit_count;
+	new_throttle_bit_count = (new_throttle_bit_count >= 16) ? 16 : new_throttle_bit_count;
+
+	new_throttle_mask = tpg_hw_build_throttle_mask(new_throttle_bit_count);
+
+	*req_throttle = new_throttle_mask;
+
+	return 0;
+}
+
 static int tpg_hw_release_vc_slots_locked(struct tpg_hw *hw,
 		struct tpg_hw_request *req)
 {
@@ -446,30 +495,40 @@ end:
 static int tpg_hw_apply_settings_to_hw_locked(struct tpg_hw *hw,
 	struct tpg_hw_request *req)
 {
-	int i = 0;
-	uint32_t stream_idx = 0;
-	int num_vcs = 0;
+	int i = 0, rc = 0, num_vcs = 0, src_clk_idx = 0;
+	uint32_t stream_idx = 0, effective_skip_pattern = 0;
+	uint64_t user_requested_clk = 0, hw_configured_clk = 0;
 	struct global_config_args globalargs = {0};
-	if (!hw ||
-		!hw->hw_info ||
-		!hw->hw_info->ops ||
-		!hw->hw_info->ops->process_cmd ||
-		!hw->soc_info ||
-		!req) {
+
+	if (!hw || !hw->hw_info || !hw->hw_info->ops || !hw->hw_info->ops->process_cmd ||
+		!hw->soc_info || !req) {
 		CAM_ERR(CAM_TPG, "Invalid argument");
 		return -EINVAL;
 	}
+
 	/* If nop then skip applying and return success*/
 	if (req->request_type == TPG_HW_REQ_TYPE_NOP)
 		goto end;
 
+	user_requested_clk = hw->tpg_clock;
+	src_clk_idx = hw->soc_info->src_clk_idx;
+	hw_configured_clk = cam_wrapper_clk_get_rate(
+		hw->soc_info->clk[src_clk_idx],
+		hw->soc_info->clk_name[src_clk_idx]);
+
 	dump_global_configs(hw->hw_idx, &req->global_config);
+
+	CAM_INFO(CAM_TPG, "TPG[%d] TPG Clock [%s]:[%d]",
+		hw->hw_idx, hw->soc_info->clk_name[src_clk_idx],
+		hw_configured_clk);
+
 	if (hw->stream_version == 1) {
 		for (i = 0; i < hw->hw_info->max_vc_channels; i++) {
 			int dt_slot = 0;
 			struct vc_config_args vc_config = {0};
 			struct list_head *pos = NULL, *pos_next = NULL;
 			struct tpg_hw_stream *entry = NULL, *vc_stream_entry = NULL;
+			struct tpg_stream_config_t vc_stream_hw;
 
 			if (req->vc_slots[i].vc == -1)
 				break;
@@ -479,6 +538,27 @@ static int tpg_hw_apply_settings_to_hw_locked(struct tpg_hw *hw,
 			vc_stream_entry = list_first_entry(&req->vc_slots[i].head,
 				struct tpg_hw_stream, list);
 			vc_config.stream  = &vc_stream_entry->stream;
+
+			/* Tune throttle as per selected tpg clock corner */
+			effective_skip_pattern = vc_config.stream->skip_pattern;
+			if ((user_requested_clk > 0 && hw_configured_clk > 0) &&
+				(user_requested_clk < hw_configured_clk))
+				rc = tpg_hw_auto_compute_throttle(&effective_skip_pattern,
+					user_requested_clk, hw_configured_clk);
+
+			if (rc) {
+				CAM_ERR(CAM_TPG, "TPG[%d] tpg throttle auto compute failed: %d",
+					hw->hw_idx, rc);
+				goto end;
+			}
+
+			CAM_INFO(CAM_TPG, "TPG[%d] TPG Throttle: 0x%X",
+					hw->hw_idx, effective_skip_pattern);
+
+			vc_stream_hw = *vc_config.stream;
+			vc_stream_hw.skip_pattern = effective_skip_pattern;
+			vc_config.stream = &vc_stream_hw;
+
 			hw->hw_info->ops->process_cmd(hw,
 					TPG_CONFIG_VC, &vc_config);
 
@@ -501,6 +581,7 @@ static int tpg_hw_apply_settings_to_hw_locked(struct tpg_hw *hw,
 			struct vc_config_args_v3 vc_config = {0};
 			struct list_head *pos = NULL, *pos_next = NULL;
 			struct tpg_hw_stream_v3 *entry = NULL, *vc_stream_entry = NULL;
+			struct tpg_stream_config_v3_t vc_stream_hw;
 
 			if (req->vc_slots[i].vc == -1)
 				break;
@@ -510,6 +591,29 @@ static int tpg_hw_apply_settings_to_hw_locked(struct tpg_hw *hw,
 			vc_stream_entry = list_first_entry(&req->vc_slots[i].head,
 				struct tpg_hw_stream_v3, list);
 			vc_config.stream  = &vc_stream_entry->stream;
+
+			/* Tune throttle as per selected tpg clock corner */
+			effective_skip_pattern = vc_config.stream->skip_pattern;
+			if ((user_requested_clk > 0 && hw_configured_clk > 0) &&
+				(user_requested_clk < hw_configured_clk))
+				rc = tpg_hw_auto_compute_throttle(&effective_skip_pattern,
+					user_requested_clk, hw_configured_clk);
+
+			if (rc) {
+				CAM_ERR(CAM_TPG, "TPG[%d] tpg throttle auto compute failed: %d",
+					hw->hw_idx,
+					rc);
+				goto end;
+			}
+
+			CAM_INFO(CAM_TPG, "TPG[%d] TPG Throttle : 0x%X",
+					hw->hw_idx,
+					effective_skip_pattern);
+
+			vc_stream_hw = *vc_config.stream;
+			vc_stream_hw.skip_pattern = effective_skip_pattern;
+			vc_config.stream = &vc_stream_hw;
+
 			hw->hw_info->ops->process_cmd(hw,
 					TPG_CONFIG_VC, &vc_config);
 
@@ -534,7 +638,7 @@ static int tpg_hw_apply_settings_to_hw_locked(struct tpg_hw *hw,
 	if (!cam_presil_mode_enabled())
 		cam_tpg_mem_dmp(hw->soc_info, false);
 end:
-	return 0;
+	return rc;
 }
 
 int tpg_hw_dump_status(struct tpg_hw *hw)
@@ -987,8 +1091,8 @@ static enum cam_vote_level get_tpg_clk_level(
 
 		if (soc_info->clk_rate[cam_vote_level]
 			[soc_info->src_clk_idx] >= clk) {
-			CAM_INFO(CAM_TPG,
-				"match detected %s : %llu:%d level : %d",
+			CAM_DBG(CAM_TPG,
+				"Match detected %s : User Requested Clk:%llu, Closest Clk Corner :%d, Corner Level : %d",
 				soc_info->clk_name[soc_info->src_clk_idx],
 				clk,
 				soc_info->clk_rate[cam_vote_level]
