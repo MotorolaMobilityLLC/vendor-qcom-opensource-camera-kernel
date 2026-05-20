@@ -251,7 +251,9 @@ static bool cam_ife_csid_ver2_disable_sof_retime(
 	if (path_data->path_cfg.sfe_shdr || path_data->path_cfg.lcr_en)
 		return true;
 
-	if (csid_hw->flags.rdi_lcr_en && res->res_id == CAM_IFE_PIX_PATH_RES_PPP)
+	if (csid_hw->flags.rdi_lcr_en &&
+		((res->res_id == CAM_IFE_PIX_PATH_RES_PPP) ||
+		(res->res_id == CAM_IFE_PIX_PATH_RES_PPP_1)))
 		return true;
 
 	return false;
@@ -464,6 +466,8 @@ static int cam_ife_csid_ver2_set_debug(
 	csid_hw->debug_info.set_domain_id_enabled = debug_args->set_domain_id_enabled;
 	csid_hw->debug_info.domain_id_value = debug_args->domain_id_value;
 	csid_hw->debug_info.cdr_sweep_debug_enabled = debug_args->enable_cdr_sweep_debug;
+	csid_hw->debug_info.enable_csid_sa_profile_mode = debug_args->enable_csid_sa_profile_mode;
+	csid_hw->debug_info.csid_sa_line_offset_cnt = debug_args->csid_sa_line_offset_cnt;
 
 	evt_bitmap = csid_reg->rx_debug_mask->evt_bitmap;
 	dbg_bit_pos = csid_reg->rx_debug_mask->bit_pos;
@@ -610,6 +614,18 @@ static int cam_ife_csid_ver2_set_debug(
 
 		debug_val >>= 1;
 		bit_pos++;
+	}
+
+	if (csid_hw->debug_info.enable_csid_sa_profile_mode) {
+		evt_bitmap = csid_reg->top_debug_mask->evt_bitmap;
+		dbg_bit_pos = csid_reg->top_debug_mask->bit_pos;
+
+		for (i = 0; i < csid_reg->num_top_regs; i++) {
+			if (evt_bitmap[i] & BIT_ULL(CAM_IFE_CSID_TOP_INFO_SA_WRITE_DONE)) {
+				csid_hw->debug_info.top_mask[i] |=
+					BIT(dbg_bit_pos[CAM_IFE_CSID_TOP_INFO_SA_WRITE_DONE]);
+			}
+		}
 	}
 
 	return 0;
@@ -2071,6 +2087,83 @@ static void cam_ife_csid_ver2_read_debug_err_vectors(
 		csid_reg->cmn_reg->debug_err_vec_cfg);
 }
 
+static int cam_ife_csid_ver2_print_sensor_analyzer_info(
+	struct cam_ife_csid_ver2_hw  *csid_hw)
+{
+	int i;
+	struct cam_hw_soc_info              *soc_info;
+	struct cam_ife_csid_ver2_reg_info *csid_reg;
+	uint32_t last_wptr, sensor_analyzer_cfg0, wr_data;
+
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
+		csid_hw->core_info->csid_reg;
+	soc_info = &csid_hw->hw_info->soc_info;
+
+	if (!(csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_SENSOR_ANALYZER))
+		return 0;
+
+	if (csid_hw->hw_info->hw_state != CAM_HW_STATE_POWER_UP) {
+		CAM_ERR(CAM_ISP, "CSID[%u] Invalid dev state :%d",
+			csid_hw->hw_intf->hw_idx,
+			csid_hw->hw_info->hw_state);
+		return -EINVAL;
+	}
+
+	CAM_INFO(CAM_ISP,
+		"CSID[%u] The VBI of the most recent frame: %d, previous frame: %d",
+		csid_hw->hw_intf->hw_idx,
+		cam_io_r_mb(soc_info->reg_map[0].mem_base +
+			csid_reg->cmn_reg->sensor_analyzer_status0_addr),
+		cam_io_r_mb(soc_info->reg_map[0].mem_base +
+			csid_reg->cmn_reg->sensor_analyzer_status1_addr));
+
+	sensor_analyzer_cfg0 = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+		csid_reg->cmn_reg->sensor_analyzer_cfg0_addr);
+	last_wptr = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+		csid_reg->cmn_reg->sensor_analyzer_status2_addr);
+	CAM_INFO(CAM_ISP, "CSID[%u] last_wptr: %d Capture mode: %s",
+		csid_hw->hw_intf->hw_idx,
+		(last_wptr & csid_reg->cmn_reg->last_wptr_mask),
+		(((sensor_analyzer_cfg0 & csid_reg->cmn_reg->capture_mode_mask) >>
+			csid_reg->cmn_reg->capture_mode_shift) ? "Profile" : "Continuous"));
+
+	/* Program DMI_LUT_CFG__LUT_SEL to 0x2 to select the Sensor Analyzer LUT */
+	cam_io_w_mb(csid_reg->cmn_reg->sensor_analyzer_lut_sel,
+		soc_info->reg_map[0].mem_base + csid_reg->cmn_reg->dmi_lut_cfg_addr);
+
+	for (i = 0; i < CAM_IFE_CSID_SA_LUT_ENTRY_MAX; i++) {
+		wr_data = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+			csid_reg->cmn_reg->dmi_lut_data_addr);
+		CAM_INFO(CAM_ISP,
+			"CSID[%u] offset=0x%x i=%d value=0x%x, WR data[type:%d, vc:%d, dt: %d data_value: %d]",
+			csid_hw->hw_intf->hw_idx,
+			csid_reg->cmn_reg->dmi_lut_data_addr, i, wr_data,
+			((wr_data & csid_reg->cmn_reg->wr_data_type_mask) >>
+				csid_reg->cmn_reg->wr_data_type_shift),
+			((wr_data & csid_reg->cmn_reg->wr_data_vc_mask) >>
+				csid_reg->cmn_reg->wr_data_vc_shift),
+			((wr_data & csid_reg->cmn_reg->wr_data_dt_mask) >>
+				csid_reg->cmn_reg->wr_data_dt_shift),
+			(wr_data & csid_reg->cmn_reg->wr_data_value_mask));
+	}
+
+	/* Re-initialize the Sensor Analyzer LUT by writing 0 to all addresses */
+	/* Configure DMI_CFG__ADDR AUTO_LOAD_EN */
+	cam_io_w_mb(0x100000,
+		soc_info->reg_map[0].mem_base + csid_reg->cmn_reg->dmi_cfg_addr);
+
+	/* Re-trigger capturing */
+	sensor_analyzer_cfg0 |= 0x1;
+	cam_io_w_mb(sensor_analyzer_cfg0,
+		soc_info->reg_map[0].mem_base + csid_reg->cmn_reg->sensor_analyzer_cfg0_addr);
+	CAM_DBG(CAM_ISP,
+		"CSID[%u] sensor_analyzer_cfg0:0x%x addr:0x%x",
+		csid_hw->hw_intf->hw_idx, sensor_analyzer_cfg0,
+		csid_reg->cmn_reg->sensor_analyzer_cfg0_addr);
+
+	return 0;
+}
+
 static int cam_ife_csid_ver2_handle_event_err(
 	struct cam_ife_csid_ver2_hw  *csid_hw,
 	uint32_t                      irq_status,
@@ -2611,18 +2704,77 @@ void cam_ife_csid_hw_ver2_rdi_line_buffer_conflict_handler(
 
 }
 
-void cam_ife_csid_hw_ver2_drv_err_handler(void *csid)
+void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(
+	void *csid)
 {
 	struct cam_ife_csid_ver2_hw       *csid_hw  = csid;
 	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
 	struct cam_hw_soc_info            *soc_info = &csid_hw->hw_info->soc_info;
 	void __iomem                      *base =
 		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
-	uint32_t cfg0_val = 0, cfg1_val = 0, cfg2_val = 0, debug_drv_0_val = 0, debug_drv_1_val = 0;
+	struct cam_ife_csid_ver2_path_reg_info *path_reg;
+	uint32_t i = 0, value = 0;
+	uint8_t *log_buf = csid_hw->log_buf;
+	size_t len = 0;
+	struct cam_ife_csid_ver2_path_data *path_data = NULL;
+	struct cam_isp_resource_node *res = NULL;
+
+	if (csid_reg->cmn_reg->num_ppp == 1) {
+		CAM_ERR(CAM_ISP, "num ppp is 1, this error cannot happen");
+		return;
+	}
+
+	memset(log_buf, 0x0, sizeof(uint8_t) * CAM_IFE_CSID_LOG_BUF_LEN);
+
+	value = cam_io_r_mb(base + csid_reg->cmn_reg->ppp_output_sel_cfg0_addr);
+
+	CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len, "PPP output sel %d", value);
+
+	for (i = 0; i < csid_reg->cmn_reg->num_ppp; i++) {
+		if (i == 0) {
+			res  = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP];
+			path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP];
+		} else {
+			res  = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1];
+			path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP_1];
+		}
+
+		path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+		if (!path_data)
+			continue;
+
+		value = cam_io_r_mb(base + path_reg->pix_store_cfg0_addr);
+
+		if (value & BIT(path_reg->pix_store_en_shift_val))
+			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+				"Line Buffer enabled for PPP%d", i);
+	}
+
+	if (len)
+		CAM_ERR(CAM_ISP, "CSID[%u] %s", csid_hw->hw_intf->hw_idx, log_buf);
+
+}
+
+void cam_ife_csid_hw_ver2_drv_err_handler(void *csid)
+{
+	struct cam_ife_csid_ver2_hw            *csid_hw  = csid;
+	struct cam_ife_csid_ver2_reg_info      *csid_reg = csid_hw->core_info->csid_reg;
+	struct cam_hw_soc_info                 *soc_info = &csid_hw->hw_info->soc_info;
+	void __iomem                           *base =
+		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
+	struct cam_isp_resource_node           *res = NULL;
+	struct cam_ife_csid_ver2_path_reg_info *path_reg = NULL;
+	struct cam_ife_csid_ver2_path_data     *path_data = NULL;
+	uint32_t cfg0_val = 0, cfg1_val = 0, cfg2_val = 0, cfg3_val = 0;
+	uint32_t debug_drv_0_val = 0, debug_drv_1_val = 0;
+	uint32_t debug_drv_2_val = 0, debug_drv_3_val = 0;
+	uint32_t ipp0_fll = 0, ipp1_fll = 0, ipp2_fll = 0;
+	uint64_t vbi_ns = 0;
 
 	cfg0_val = cam_io_r_mb(base + csid_reg->cmn_reg->drv_cfg0_addr);
 	cfg1_val = cam_io_r_mb(base + csid_reg->cmn_reg->drv_cfg1_addr);
 	cfg2_val = cam_io_r_mb(base + csid_reg->cmn_reg->drv_cfg2_addr);
+
 	debug_drv_0_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_drv_0_addr);
 	debug_drv_1_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_drv_1_addr);
 
@@ -2630,13 +2782,77 @@ void cam_ife_csid_hw_ver2_drv_err_handler(void *csid)
 		"CSID[%u] DRV cfg0:0x%x cfg1:0x%x cfg2:0x%x qtimer_val [start:end] [0x%x : 0x%x]",
 		csid_hw->hw_intf->hw_idx, cfg0_val, cfg1_val, cfg2_val, debug_drv_0_val,
 		debug_drv_1_val);
+
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP) {
+		cfg3_val = cam_io_r_mb(base + csid_reg->cmn_reg->drv_cfg3_addr);
+
+		debug_drv_2_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_drv_2_addr);
+		debug_drv_3_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_drv_3_addr);
+		vbi_ns = debug_drv_3_val >> 8;
+		vbi_ns = vbi_ns * CAM_COMMON_NS_PER_MS / GC_FREQUENCY_IN_KHZ;
+		CAM_INFO(CAM_ISP,
+			"CSID[%u] DRV auto vote up debug, cfg3:0x%x MIN_LINE_TIME_VAL:%u HW_CALCULATED_VBI:%llu ns, HW_VBI_LESS_THAN_THRESHOLD:%s HW_VBI_NEGATIVE:%s",
+			csid_hw->hw_intf->hw_idx, cfg3_val, debug_drv_2_val,
+			vbi_ns, CAM_BOOL_TO_YESNO((debug_drv_3_val >> 1) & 0x1),
+			CAM_BOOL_TO_YESNO(debug_drv_3_val & 0x1));
+
+		res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP];
+		if (res->res_state == CAM_ISP_RESOURCE_STATE_STREAMING) {
+			path_reg = csid_reg->path_reg[res->res_id];
+			path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+			ipp0_fll = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				path_reg->base + path_data->reg_offsets->debug_fll_capture_addr);
+		}
+
+		res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP_1];
+		if (res->res_state == CAM_ISP_RESOURCE_STATE_STREAMING) {
+			path_reg = csid_reg->path_reg[res->res_id];
+			path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+			ipp1_fll = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				path_reg->base + path_data->reg_offsets->debug_fll_capture_addr);
+		}
+
+		res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP_2];
+		if (res->res_state == CAM_ISP_RESOURCE_STATE_STREAMING) {
+			path_reg = csid_reg->path_reg[res->res_id];
+			path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+			ipp2_fll = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				path_reg->base + path_data->reg_offsets->debug_fll_capture_addr);
+		}
+
+		CAM_INFO(CAM_ISP, "CSID[%u] DEBUG_FLL_CAPTURE: IPP0_FLL:%u IPP1_FLL:%u IPP2_FLL:%u",
+			csid_hw->hw_intf->hw_idx, ipp0_fll, ipp1_fll, ipp2_fll);
+	}
+
+}
+
+void cam_ife_csid_hw_ver2_master_slave_sof_checker_handler(void *csid)
+{
+	struct cam_ife_csid_ver2_hw       *csid_hw  = csid;
+	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
+	struct cam_hw_soc_info            *soc_info = &csid_hw->hw_info->soc_info;
+	void __iomem                      *base =
+		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
+	uint32_t sof_status0 = 0, sof_status1 = 0;
+
+	if (!(csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_SENSOR_ANALYZER))
+		return;
+
+	sof_status0 = cam_io_r_mb(base + csid_reg->cmn_reg->master_slave_sof_status0_addr);
+	sof_status1 = cam_io_r_mb(base + csid_reg->cmn_reg->master_slave_sof_status1_addr);
+
+	CAM_INFO(CAM_ISP,
+		"CSID[%u] Master slave sof checker sof_status0:0x%x sof_status1:0x%x",
+		csid_hw->hw_intf->hw_idx, sof_status0, sof_status1);
 }
 
 void cam_ife_csid_hw_ver2_mup_mismatch_handler(
 	void *csid, void *resource)
 {
 	int                                 i;
-	uint32_t                            idx = 0;
+	uint32_t                            idx = 0, path_shift = 0;
+	uint32_t                            debug_mup_val = 0, path_mup = 0;
+	uint32_t                            latched_dt = 0, dt_mask = 0;
 	struct timespec64                   current_ts;
 	struct cam_ife_csid_ver2_hw        *csid_hw = csid;
 	struct cam_isp_resource_node       *res = resource;
@@ -2653,6 +2869,7 @@ void cam_ife_csid_hw_ver2_mup_mismatch_handler(
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
 			csid_hw->core_info->csid_reg;
 	path_reg = csid_reg->path_reg[res->res_id];
+	dt_mask = csid_reg->csi2_reg->dt_mask;
 
 	if (cid_data->vc_dt[CAM_IFE_CSID_MULTI_VC_DT_GRP_1].valid) {
 		for (i = 0; i < CAM_IFE_CSID_MULTI_VC_DT_GRP_MAX; i++) {
@@ -2663,9 +2880,29 @@ void cam_ife_csid_hw_ver2_mup_mismatch_handler(
 				cid_data->vc_dt[i].dt);
 		}
 
-		if (path_data->path_cfg.ts_comb_vcdt_en) {
-			ktime_get_boottime_ts64(&current_ts);
+		ktime_get_boottime_ts64(&current_ts);
 
+		if (csid_reg->cmn_reg->capabilities &
+			CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH) {
+			debug_mup_val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				csid_reg->cmn_reg->debug_mup_addr);
+
+			path_shift = csid_reg->cmn_reg->debug_mup_path_shift_map[res->res_id];
+			path_mup = !!(debug_mup_val & path_shift);
+			CAM_INFO(CAM_ISP,
+				"CSID[%d] Received frame on VC: %u [id: %d name: %s], debug_mup:0x%x timestamp: [%llu:%09llu]",
+				csid_hw->hw_intf->hw_idx, path_mup, res->res_id, res->res_name,
+				debug_mup_val, current_ts.tv_sec, current_ts.tv_nsec);
+
+			latched_dt = cam_io_r_mb(soc_info->reg_map[0].mem_base + path_reg->base +
+				path_data->reg_offsets->debug_illegal_dt_switch_addr);
+			CAM_INFO(CAM_ISP, "CSID[%u] latched dt, prev: %u, curr: %u",
+				csid_hw->hw_intf->hw_idx,
+				(latched_dt >> csid_reg->cmn_reg->dt_latch_prev_shift) & dt_mask,
+				(latched_dt >> csid_reg->cmn_reg->dt_latch_curr_shift) & dt_mask);
+		}
+
+		if (path_data->path_cfg.ts_comb_vcdt_en) {
 			idx = cam_io_r_mb(soc_info->reg_map[0].mem_base + path_reg->base +
 				path_data->reg_offsets->timestamp_curr0_sof_addr) &
 				csid_reg->cmn_reg->ts_comb_vcdt_mask;
@@ -3117,6 +3354,29 @@ static int cam_ife_csid_ver2_top2_err_irq_bottom_half(
 	return 0;
 }
 
+static int cam_ife_csid_ver2_handle_sa_done(
+	struct cam_ife_csid_ver2_hw  *csid_hw)
+{
+	struct cam_isp_hw_event_info evt = {0};
+	struct cam_isp_hw_secondary_event_data sec_evt_data = {0};
+
+	if (!csid_hw->event_cb) {
+		CAM_ERR_RATE_LIMIT(CAM_ISP, "CSID[%u] event cb not registered",
+			csid_hw->hw_intf->hw_idx);
+		return 0;
+	}
+
+	evt.hw_idx   = csid_hw->hw_intf->hw_idx;
+	evt.reg_idx = 0;
+	evt.hw_type  = CAM_ISP_HW_TYPE_CSID;
+	sec_evt_data.evt_type = CAM_ISP_HW_SEC_EVENT_SA_DONE;
+	evt.event_data = (void *)&sec_evt_data;
+
+	csid_hw->event_cb(csid_hw->token, CAM_ISP_HW_SECONDARY_EVENT, (void *)&evt);
+
+	return 0;
+}
+
 static int cam_ife_csid_ver2_process_top_info(
 	struct cam_ife_csid_ver2_hw           *csid_hw,
 	uint32_t                               irq_reg_val,
@@ -3164,6 +3424,15 @@ static int cam_ife_csid_ver2_process_top_info(
 
 		cam_ife_csid_hw_ver2_drv_err_handler(csid_hw);
 	}
+
+	if ((evt_bitmap[top_idx] & BIT_ULL(CAM_IFE_CSID_TOP_INFO_SA_WRITE_DONE)) &&
+		(irq_status & BIT(bit_pos[CAM_IFE_CSID_TOP_INFO_SA_WRITE_DONE]))) {
+		cam_ife_csid_ver2_handle_sa_done(csid_hw);
+		CAM_INFO(CAM_ISP, "CSID:%d INFO_SA_WRITE_DONE timestamp:(%lld.%09lld)",
+			csid_hw->hw_intf->hw_idx, timestamp.tv_sec,
+			timestamp.tv_nsec);
+	}
+
 	return 0;
 }
 
@@ -3348,13 +3617,22 @@ static int cam_ife_csid_hw_ver2_check_for_illegal_dt(
 	struct cam_isp_resource_node *res,
 	struct cam_ife_csid_ver2_hw *csid_hw)
 {
-	uint32_t val, dt, irq_mask;
-	struct cam_hw_soc_info *soc_info = &csid_hw->hw_info->soc_info;
-	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
+	uint32_t                                val, dt, irq_mask;
+	struct cam_hw_soc_info                 *soc_info = &csid_hw->hw_info->soc_info;
+	struct cam_ife_csid_ver2_reg_info      *csid_reg = csid_hw->core_info->csid_reg;
+	struct cam_ife_csid_ver2_path_reg_info *path_reg = csid_reg->path_reg[res->res_id];
 
-	val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-		csid_reg->csi2_reg->captured_long_pkt_0_addr);
-	dt = (val & csid_reg->csi2_reg->dt_mask) >> csid_reg->csi2_reg->dt_shift;
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH) {
+		val = cam_io_r_mb(soc_info->reg_map[0].mem_base + path_reg->base +
+			path_data->reg_offsets->debug_illegal_dt_switch_addr);
+		dt = (val >> csid_reg->cmn_reg->dt_latch_curr_shift) &
+			csid_reg->csi2_reg->dt_mask;
+	} else {
+		val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+			csid_reg->csi2_reg->captured_long_pkt_0_addr);
+		dt = (val & csid_reg->csi2_reg->dt_mask) >> csid_reg->csi2_reg->dt_shift;
+	}
+
 	if (csid_hw->expected_leading_dt != dt) {
 		CAM_ERR(CAM_ISP, "CSID[%u] %s expected_dt: %u actual_dt: %u capture_cfg: 0x%x",
 			csid_hw->hw_intf->hw_idx, res->res_name, csid_hw->expected_leading_dt, dt,
@@ -3363,7 +3641,8 @@ static int cam_ife_csid_hw_ver2_check_for_illegal_dt(
 			cam_ife_csid_ver2_notify_illegal_dt(
 				path_data->reg_offsets->illegal_dt_irq_mask,
 				path_data, res, csid_hw);
-	} else {
+	} else if (!(csid_reg->cmn_reg->capabilities &
+		CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH)) {
 		irq_mask = path_data->reg_offsets->illegal_dt_irq_mask;
 		cam_irq_controller_update_irq(
 			csid_hw->path_irq_controller[res->res_id],
@@ -3372,7 +3651,7 @@ static int cam_ife_csid_hw_ver2_check_for_illegal_dt(
 			csid_hw->hw_intf->hw_idx, res->res_name);
 	}
 
-	csid_hw->pkt_capture_chk_en = false;
+	csid_hw->frm_dt_chk_en = false;
 	return 0;
 }
 
@@ -3551,7 +3830,7 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 			 * If the match is successful enable illegal_dt_irq for primary
 			 * path
 			 */
-			if (csid_hw->pkt_capture_chk_en)
+			if (csid_hw->frm_dt_chk_en)
 				cam_ife_csid_hw_ver2_check_for_illegal_dt(path_data, res, csid_hw);
 
 			cam_ife_csid_ver2_update_event_ts(&path_data->path_cfg.epoch_ts,
@@ -3846,7 +4125,7 @@ static int cam_ife_csid_ver2_rdi_bottom_half(
 			 * If the match is successful enable illegal_dt_irq for primary
 			 * path
 			 */
-			if (!evt_info.is_secondary_evt && csid_hw->pkt_capture_chk_en)
+			if (!evt_info.is_secondary_evt && csid_hw->frm_dt_chk_en)
 				cam_ife_csid_hw_ver2_check_for_illegal_dt(path_data, res, csid_hw);
 
 			cam_ife_csid_ver2_update_event_ts(&path_data->path_cfg.epoch_ts,
@@ -4522,6 +4801,7 @@ static int cam_ife_csid_hw_ver2_prepare_config_path_data(
 	case CAM_IFE_PIX_PATH_RES_IPP_1:
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 	case CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 
 		for (i = 0; i < CAM_ISP_VC_DT_CFG; i++) {
 			if (cid_data->vc_dt[i].valid &&
@@ -4982,6 +5262,7 @@ static bool cam_ife_csid_hw_ver2_use_master_slave_cfg(
 			ret = true;
 		break;
 	case CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 		if (csid_hw->flags.rdi_lcr_en || path_reg->use_master_slave_default)
 			ret = true;
 		break;
@@ -5033,6 +5314,9 @@ static void cam_ife_csid_ver2_res_master_slave_cfg(struct cam_ife_csid_ver2_hw *
 		break;
 	case CAM_IFE_PIX_PATH_RES_PPP:
 		val |= BIT(csid_reg->cmn_reg->shdr_slave_ppp_shift);
+		break;
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
+		val |= BIT(csid_reg->cmn_reg->shdr_slave_ppp1_shift);
 		break;
 	default:
 		break;
@@ -5428,7 +5712,9 @@ static int cam_ife_csid_ver2_init_config_pxl_path(
 		if (!(csid_hw->debug_info.debug_val &
 				CAM_IFE_CSID_DEBUG_DISABLE_EARLY_EOF) &&
 			cmn_reg->early_eof_supported && path_cfg->crop_enable &&
-			!(csid_hw->flags.rdi_lcr_en && res->res_id == CAM_IFE_PIX_PATH_RES_PPP))
+			!(csid_hw->flags.rdi_lcr_en &&
+			((res->res_id == CAM_IFE_PIX_PATH_RES_PPP) ||
+			(res->res_id == CAM_IFE_PIX_PATH_RES_PPP_1))))
 			cfg1 |= (1 << path_reg->early_eof_en_shift_val);
 
 		if (csid_hw->debug_info.debug_val &
@@ -5494,6 +5780,7 @@ cam_ife_csid_ver2_get_path_bh(int res_id)
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 		return cam_ife_csid_ver2_ipp_bottom_half;
 	case CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 		return cam_ife_csid_ver2_ppp_bottom_half;
 	default:
 		return NULL;
@@ -6096,6 +6383,7 @@ static int cam_ife_csid_ver2_enable_path(
 	case CAM_IFE_PIX_PATH_RES_IPP_1:
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 	case CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 		if (path_data->path_cfg.sync_mode == CAM_ISP_HW_SYNC_SLAVE)
 			return 0;
 		break;
@@ -6126,6 +6414,73 @@ static int cam_ife_csid_ver2_enable_path(
 end:
 	/* Change state even if we don't configure start cmd */
 	res->res_state = CAM_ISP_RESOURCE_STATE_STREAMING;
+	return 0;
+}
+
+static int cam_ife_csid_ver2_set_ppp_switch(
+	struct cam_ife_csid_ver2_hw         *csid_hw,
+	struct cam_csid_ppp_switch_args     *ppp_args)
+{
+	struct cam_ife_csid_ver2_reg_info   *csid_reg;
+	struct cam_cdm_utils_ops            *cdm_util_ops;
+	struct cam_isp_resource_node        *ppp_res;
+	uint32_t                             reg_val_pair[2];
+	uint32_t                             size;
+	uint32_t                             ppp_output_sel;
+
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
+
+	if (!csid_reg->cmn_reg->ppp_output_sel_cfg0_addr) {
+		CAM_ERR(CAM_ISP, "CSID:%u PPP switch not supported",
+			csid_hw->hw_intf->hw_idx);
+		return -EINVAL;
+	}
+
+	if (ppp_args->ppp_output_sel_mask & BIT(0)) {
+		ppp_res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP];
+		ppp_output_sel = 0;
+	} else if (ppp_args->ppp_output_sel_mask & BIT(1)) {
+		ppp_res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1];
+		ppp_output_sel = 1;
+	} else {
+		CAM_ERR(CAM_ISP, "CSID:%u invalid sel mask 0x%x",
+			csid_hw->hw_intf->hw_idx, ppp_args->ppp_output_sel_mask);
+		return -EINVAL;
+	}
+
+	if (ppp_res->res_state < CAM_ISP_RESOURCE_STATE_RESERVED) {
+		CAM_ERR(CAM_ISP, "CSID:%u PPP state %d incorrect",
+			csid_hw->hw_intf->hw_idx, ppp_res->res_state);
+		return -EINVAL;
+	}
+
+	cdm_util_ops = (struct cam_cdm_utils_ops *)ppp_res->cdm_ops;
+	if (!cdm_util_ops) {
+		CAM_ERR(CAM_ISP, "CSID:%u Invalid cdm_ops for PPP switch",
+			csid_hw->hw_intf->hw_idx);
+		return -EINVAL;
+	}
+
+	size = cdm_util_ops->cdm_required_size_reg_random(1);
+	/* cdm_required_size_reg_random returns dwords; convert to bytes */
+	if ((size * 4) > ppp_args->cmd.size) {
+		CAM_ERR(CAM_ISP,
+			"CSID:%u buf size:%d not sufficient for PPP switch, expected:%d",
+			csid_hw->hw_intf->hw_idx,
+			ppp_args->cmd.size, (size * 4));
+		return -EINVAL;
+	}
+
+	reg_val_pair[0] = csid_reg->cmn_reg->ppp_output_sel_cfg0_addr;
+	reg_val_pair[1] = ppp_output_sel;
+
+	cdm_util_ops->cdm_write_regrandom(ppp_args->cmd.cmd_buf_addr, 1, reg_val_pair);
+	ppp_args->cmd.used_bytes = size * 4;
+
+	CAM_DBG(CAM_ISP, "CSID:%u PPP switch CDM: ppp_output_sel=%u offset=0x%x",
+		csid_hw->hw_intf->hw_idx, ppp_output_sel,
+		csid_reg->cmn_reg->ppp_output_sel_cfg0_addr);
+
 	return 0;
 }
 
@@ -6316,6 +6671,9 @@ static int cam_ife_csid_ver2_top2_irq_subscribe(struct cam_ife_csid_ver2_hw *csi
 		goto unreg_top2;
 	}
 
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_SENSOR_ANALYZER)
+		csid_hw->debug_info.top_mask[CAM_IFE_CSID_TOP2_IRQ_STATUS_REG1] |=
+			csid_reg->cmn_reg->error_master_slave_sof_mask;
 	if (csid_hw->debug_info.top_mask[CAM_IFE_CSID_TOP2_IRQ_STATUS_REG1]) {
 		top_info_irq_mask = csid_hw->debug_info.top_mask[CAM_IFE_CSID_TOP2_IRQ_STATUS_REG1];
 		csid_hw->top_info_irq_handle[CAM_IFE_CSID_TOP2_IRQ_STATUS_REG1]
@@ -6950,10 +7308,26 @@ static int cam_ife_csid_ver2_enable_hw(
 			csid_reg->csi2_reg->irq_clear_addr[CAM_IFE_CSID_RX2_IRQ_STATUS_REG1]);
 	}
 
-	path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP];
-	if (csid_reg->cmn_reg->num_ppp)
+	for (i = 0; i < csid_reg->cmn_reg->num_ppp; i++) {
+		switch (i) {
+		case 0:
+			path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP];
+			break;
+		case 1:
+			path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP_1];
+			break;
+		default:
+			path_reg = NULL;
+			break;
+		}
+
+		if (!path_reg) {
+			CAM_ERR(CAM_ISP, "Unsupported num_pix:%d", i);
+			return -EINVAL;
+		}
 		cam_io_w_mb(csid_reg->cmn_reg->ppp_irq_mask_all,
 			(mem_base + path_reg->irq_clear_addr));
+	}
 
 	for (i = 0; i < csid_reg->cmn_reg->num_rdis; i++) {
 		path_reg = csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_RDI_0 + i];
@@ -7285,6 +7659,7 @@ static int cam_ife_csid_ver2_deinit_hw(void *hw_priv,
 	case CAM_IFE_PIX_PATH_RES_IPP_1:
 	case CAM_IFE_PIX_PATH_RES_IPP_2:
 	case  CAM_IFE_PIX_PATH_RES_PPP:
+	case CAM_IFE_PIX_PATH_RES_PPP_1:
 	case CAM_IFE_PIX_PATH_RES_RDI_0:
 	case CAM_IFE_PIX_PATH_RES_RDI_1:
 	case CAM_IFE_PIX_PATH_RES_RDI_2:
@@ -7355,6 +7730,169 @@ static void cam_ife_csid_ver2_send_secure_info(
 
 }
 
+static void cam_ife_csid_ver2_enable_sensor_analyzer(
+	struct cam_csid_hw_start_args *start_args,
+	struct cam_ife_csid_ver2_hw    *csid_hw,
+	uint32_t                        capture_mode)
+{
+	struct cam_hw_soc_info                *soc_info;
+	void __iomem                          *csid_clc_membase = NULL;
+	struct cam_isp_resource_node          *res;
+	struct cam_ife_csid_ver2_reg_info     *csid_reg;
+	struct cam_ife_csid_ver2_path_cfg     *path_cfg;
+	struct cam_ife_csid_cid_data          *cid_data;
+	uint32_t                               reg_val;
+	uint32_t                               slave_vc0_cnt = 0, slave_vc1_cnt = 0;
+	int                                    vc0 = -1, master_vc0 = -1;
+	int                                    vc1 = -1, master_vc1 = -1;
+	bool                                   master_vc_found = false;
+	bool                                   multi_vc_enable = false;
+	int slave_vc0[4] = {-1, -1, -1, -1};
+	int slave_vc1[4] = {-1, -1, -1, -1};
+	int                                    i, j;
+
+	soc_info = &csid_hw->hw_info->soc_info;
+	csid_clc_membase = soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *) csid_hw->core_info->csid_reg;
+
+	for (i = 0; i < start_args->num_res; i++) {
+		res = start_args->node_res[i];
+		if (res->res_id >= CAM_IFE_PIX_PATH_RES_MAX) {
+			CAM_ERR(CAM_ISP, "CSID[%u] Invalid res tpe:%d res id:%d",
+				csid_hw->hw_intf->hw_idx, res->res_type,
+				res->res_id);
+			return;
+		}
+
+		path_cfg = (struct cam_ife_csid_ver2_path_cfg *)res->res_priv;
+		cid_data = &csid_hw->cid_data[path_cfg->cid];
+
+		/* Find out the vc value of this csid path matched with mup value */
+		for (j = 0; j < CAM_IFE_CSID_MULTI_VC_DT_GRP_2; j++) {
+			if (!cid_data->vc_dt[j].valid)
+				continue;
+
+			if (j == CAM_IFE_CSID_MULTI_VC_DT_GRP_1)
+				multi_vc_enable = true;
+
+			if (csid_hw->rx_cfg.mup == (cid_data->vc_dt[j].vc & 0x1))
+				vc0 = cid_data->vc_dt[j].vc;
+			else
+				vc1 = cid_data->vc_dt[j].vc;
+		}
+
+		/* Decide it's a master vc or slave vc, IPP0/RDI0 always used as master */
+		if (!master_vc_found &&
+			((res->res_id == CAM_IFE_PIX_PATH_RES_IPP) ||
+			(res->res_id == CAM_IFE_PIX_PATH_RES_RDI_0))) {
+			master_vc0 = vc0;
+			master_vc1 = vc1;
+			master_vc_found = true;
+		} else {
+			/* Decide all slave vc0 which is different with master vc0 */
+			for (j = 0; j < slave_vc0_cnt; j++) {
+				if (vc0 == slave_vc0[j])
+					break;
+			}
+
+			if ((j < csid_reg->cmn_reg->num_slave_vc_cnt_supported)  &&
+				(j == slave_vc0_cnt) && (vc0 != master_vc0)) {
+				slave_vc0[slave_vc0_cnt] = vc0;
+				slave_vc0_cnt++;
+			}
+
+			/* Decide all slave vc1 which is different with master vc1 */
+			for (j = 0; j < slave_vc1_cnt; j++) {
+				if (vc1 == slave_vc1[j])
+					break;
+			}
+
+			if ((j < csid_reg->cmn_reg->num_slave_vc_cnt_supported)  &&
+				(j == slave_vc1_cnt) && (vc1 != master_vc1)) {
+				slave_vc1[slave_vc1_cnt] = vc1;
+				slave_vc1_cnt++;
+			}
+		}
+	}
+
+	CAM_DBG(CAM_ISP,
+		"CSID[%u] Enable profile mode:%d master_vc0:%d slave_vc0_cnt:%d slave_vc0[%d %d %d %d]",
+		csid_hw->hw_intf->hw_idx,
+		csid_hw->debug_info.enable_csid_sa_profile_mode,
+		master_vc0, slave_vc0_cnt, slave_vc0[0], slave_vc0[1],
+		slave_vc0[2], slave_vc0[3]);
+	CAM_DBG(CAM_ISP,
+		"CSID[%u] Master_vc1:%d slave_vc1_cnt:%d slave_vc1[%d %d %d %d]",
+		csid_hw->hw_intf->hw_idx,
+		master_vc1, slave_vc1_cnt, slave_vc1[0], slave_vc1[1],
+		slave_vc1[2], slave_vc1[3]);
+
+	/* Re-initialize the Sensor Analyzer LUT by writing 0 to all addresses */
+	/* Program DMI_LUT_CFG__LUT_SEL to 0x2 to select the Sensor Analyzer LUT */
+	cam_io_w_mb(csid_reg->cmn_reg->sensor_analyzer_lut_sel,
+		csid_clc_membase + csid_reg->cmn_reg->dmi_lut_cfg_addr);
+	/* Configure DMI_CFG__ADDR AUTO_LOAD_EN */
+	cam_io_w_mb(0x100000,
+		csid_clc_membase + csid_reg->cmn_reg->dmi_cfg_addr);
+
+	/* Set master slave vc0 for sof protocol checker */
+	if (slave_vc0_cnt <= csid_reg->cmn_reg->num_slave_vc_cnt_supported) {
+		reg_val = master_vc0;
+		for (i = 0; i < slave_vc0_cnt; i++) {
+			reg_val |= slave_vc0[i] << (csid_reg->cmn_reg->slave_vc_cfg_shift * (i + 1));
+		}
+		cam_io_w_mb(reg_val,
+			csid_clc_membase + csid_reg->cmn_reg->master_slave_sof_checker_cfg0_addr);
+		CAM_DBG(CAM_ISP,
+			"CSID[%u] Sof checker cfg0 reg_val:0x%x addr:0x%x ",
+			csid_hw->hw_intf->hw_idx, reg_val,
+			csid_reg->cmn_reg->master_slave_sof_checker_cfg0_addr);
+	}
+
+	/* Set master slave vc1 for sof protocol checker */
+	if (slave_vc1_cnt <= csid_reg->cmn_reg->num_slave_vc_cnt_supported) {
+		reg_val = master_vc1;
+		for (i = 0; i < slave_vc1_cnt; i++) {
+			reg_val |= slave_vc1[i] << (csid_reg->cmn_reg->slave_vc_cfg_shift * (i + 1));
+		}
+		cam_io_w_mb(reg_val,
+			csid_clc_membase + csid_reg->cmn_reg->master_slave_sof_checker_cfg1_addr);
+		CAM_DBG(CAM_ISP,
+			"CSID[%u] Sof checker cfg1 reg_val:0x%x addr:0x%x ",
+			csid_hw->hw_intf->hw_idx, reg_val,
+			csid_reg->cmn_reg->master_slave_sof_checker_cfg1_addr);
+	}
+
+	if (capture_mode == CAM_IFE_CSID_SA_MODE_PROFILE) {
+		/* Set line offset cnt for sensor analyzer profile mode */
+		cam_io_w_mb(csid_hw->debug_info.csid_sa_line_offset_cnt,
+			csid_clc_membase + csid_reg->cmn_reg->sensor_analyzer_cfg1_addr);
+	}
+
+	/* Config and enable sensor analyzer */
+	cam_io_w_mb(csid_reg->cmn_reg->sa_data_freeze_error_mask,
+		csid_clc_membase + csid_reg->cmn_reg->sensor_analyzer_error_mask);
+
+	reg_val = master_vc0 << csid_reg->cmn_reg->master_vc_cfg_shift;
+	if (multi_vc_enable) {
+		reg_val |= 0x1 << csid_reg->cmn_reg->multi_vc_en_shift;
+		reg_val |= master_vc1 << csid_reg->cmn_reg->master_vc1_cfg_shift;
+	}
+
+	if (capture_mode == CAM_IFE_CSID_SA_MODE_PROFILE)
+		reg_val |= 0x1 << csid_reg->cmn_reg->capture_mode_shift;
+	else
+		reg_val |= 0x0 << csid_reg->cmn_reg->capture_mode_shift;
+
+	reg_val |= 0x1;
+	cam_io_w_mb(reg_val,
+		csid_clc_membase + csid_reg->cmn_reg->sensor_analyzer_cfg0_addr);
+	CAM_DBG(CAM_ISP,
+		"CSID[%u] Master_vc:%d capture_mode:%d reg_val:0x%x addr:0x%x",
+		csid_hw->hw_intf->hw_idx, master_vc0, capture_mode, reg_val,
+		csid_reg->cmn_reg->sensor_analyzer_cfg0_addr);
+}
+
 static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 			uint32_t arg_size)
 {
@@ -7396,7 +7934,7 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 	mutex_lock(&csid_hw->hw_info->hw_mutex);
 	csid_hw->flags.sof_irq_triggered = false;
 	csid_hw->counters.irq_debug_cnt = 0;
-	csid_hw->pkt_capture_chk_en = false;
+	csid_hw->frm_dt_chk_en = false;
 	csid_hw->is_drv_config_en = start_args->is_drv_config_en;
 
 	/*
@@ -7486,6 +8024,7 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 
 			break;
 		case  CAM_IFE_PIX_PATH_RES_PPP:
+		case CAM_IFE_PIX_PATH_RES_PPP_1:
 			rc = cam_ife_csid_ver2_program_ppp_path(csid_hw, res, &rup_aup_mask);
 			if (rc)
 				goto end;
@@ -7507,6 +8046,33 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 			break;
 		}
 	}
+
+	if (!start_args->is_internal_start) {
+		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_SENSOR_ANALYZER) {
+			CAM_DBG(CAM_ISP,
+				"CSID:%u profile_mode %d line_offset_cnt %d top_mask 0x%x",
+				csid_hw->hw_intf->hw_idx,
+				csid_hw->debug_info.enable_csid_sa_profile_mode,
+				csid_hw->debug_info.csid_sa_line_offset_cnt,
+				csid_hw->debug_info.top_mask[1]);
+
+			if (csid_hw->debug_info.enable_csid_sa_profile_mode)
+				cam_ife_csid_ver2_enable_sensor_analyzer(start_args,
+					csid_hw, CAM_IFE_CSID_SA_MODE_PROFILE);
+			else
+				cam_ife_csid_ver2_enable_sensor_analyzer(start_args,
+					csid_hw, CAM_IFE_CSID_SA_MODE_CONTINUOUS);
+		}
+	}
+
+	/*
+	 * Dynamic PPP Switch: reset MUX_SEL to 0 (PPP0 active) at every stream start.
+	 * Guard on num_ppp > 1 since ppp_output_sel_cfg0_addr is also defined on
+	 * pre-1290 chipsets via common_reg_v1.h.
+	 */
+	if ((csid_reg->cmn_reg->num_ppp > 1) && !start_args->is_internal_start)
+		cam_io_w_mb(0, csid_clc_membase +
+			csid_reg->cmn_reg->ppp_output_sel_cfg0_addr);
 
 	/*
 	 * For targets with MINK based API support, hand over relevant parameters
@@ -7594,8 +8160,8 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 			CAM_SUBDEV_MESSAGE_DRV_INFO, (void *)&drv_info);
 	}
 
-	if (start_args->pkt_capture_chk_en) {
-		csid_hw->pkt_capture_chk_en = start_args->pkt_capture_chk_en;
+	if (start_args->frm_dt_chk_en) {
+		csid_hw->frm_dt_chk_en = start_args->frm_dt_chk_en;
 		csid_hw->expected_leading_dt = start_args->expected_leading_dt;
 	}
 
@@ -8468,8 +9034,15 @@ static int cam_ife_csid_ver2_set_dynamic_switch_config(
 		}
 	}
 
+	/*
+	 * CSID 1290 has fixed the illegal dt switch issue, so long packet capture doesn't
+	 * need to be enabled, here use CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH
+	 * capability for this checking.
+	 */
 	if ((csid_reg->cmn_reg->num_dt_supported > CAM_IFE_CSID_DEFAULT_NUM_DT) &&
-		!switch_update->mup_dt_info.skip_upd) {
+		!switch_update->mup_dt_info.skip_upd &&
+		!(csid_reg->cmn_reg->capabilities &
+			CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH)) {
 		int32_t vc = -1, i;
 		uint32_t reg_val_pair[4], size, num_pairs = 2;
 		struct cam_isp_resource_node *res;
@@ -9128,7 +9701,7 @@ static int cam_ife_csid_ver2_drv_config(
 	struct cam_hw_soc_info *soc_info;
 	struct cam_ife_csid_ver2_reg_info *csid_reg;
 	struct cam_ife_csid_drv_config_args *drv_config;
-	uint32_t cfg0_val = 0, cfg1_val = 0;
+	uint32_t cfg0_val = 0, cfg1_val = 0, cfg3_val = 0, fll_cfg = 0;
 	void __iomem *mem_base;
 	int i;
 
@@ -9146,21 +9719,65 @@ static int cam_ife_csid_ver2_drv_config(
 
 	/* Configure DRV RUP EN for init request, one time */
 	if (drv_config->is_init_config) {
-		if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_RDI_0].res_state >=
-			CAM_ISP_RESOURCE_STATE_RESERVED) {
-			cfg1_val =
-				csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_RDI_0];
-		} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP].res_state >=
-			CAM_ISP_RESOURCE_STATE_RESERVED) {
+		/*
+		 * Starting from CSID1290, the IPP group is supported, we always can use IPP
+		 * as RUP_SEL.
+		 */
+		if ((csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_IPP_GROUP) &&
+			(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP].res_state >=
+				CAM_ISP_RESOURCE_STATE_RESERVED)) {
 			cfg1_val =
 				csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_IPP];
-		} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_state >=
-			CAM_ISP_RESOURCE_STATE_RESERVED) {
-			cfg1_val = csid_reg->cmn_reg->drv_rup_en_val_map[CAM_IFE_PIX_PATH_RES_PPP];
 		} else {
-			CAM_ERR(CAM_ISP, "CSID:%u Failed to configure rup_en for drv",
-				csid_hw->hw_intf->hw_idx);
-			return -EINVAL;
+			if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_RDI_0].res_state >=
+				CAM_ISP_RESOURCE_STATE_RESERVED) {
+				cfg1_val =
+					csid_reg->cmn_reg->drv_rup_en_val_map[
+						CAM_IFE_PIX_PATH_RES_RDI_0];
+			} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP].res_state >=
+				CAM_ISP_RESOURCE_STATE_RESERVED) {
+				cfg1_val =
+					csid_reg->cmn_reg->drv_rup_en_val_map[
+						CAM_IFE_PIX_PATH_RES_IPP];
+			} else if (csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_state >=
+				CAM_ISP_RESOURCE_STATE_RESERVED) {
+				cfg1_val = csid_reg->cmn_reg->drv_rup_en_val_map[
+					CAM_IFE_PIX_PATH_RES_PPP];
+			} else {
+				CAM_ERR(CAM_ISP, "CSID:%u Failed to configure rup_en for drv",
+					csid_hw->hw_intf->hw_idx);
+				return -EINVAL;
+			}
+		}
+
+		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP) {
+			cfg3_val =  DEFAULT_DRV_VOTE_UP_LATENCY <<
+				csid_reg->cmn_reg->drv_vote_up_latency_shift;
+			cfg3_val |= DEFAULT_DRV_VBI_THRESHOLD <<
+				csid_reg->cmn_reg->drv_vbi_threshold_shift;
+			cam_io_w_mb(cfg3_val, mem_base + csid_reg->cmn_reg->drv_cfg3_addr);
+			CAM_DBG(CAM_ISP, "CSID:%u DRV CFG3:0x%x",
+				csid_hw->hw_intf->hw_idx, cfg3_val);
+
+			fll_cfg = ((drv_config->drv_fll_cfg_msb >>
+				CAM_IFE_DRV_EBD_FLL_HORIZONTAL_OFFSET) & 0xFF) <<
+				csid_reg->cmn_reg->drv_fll_cfg_x_shift;
+			fll_cfg |= ((drv_config->drv_fll_cfg_lsb >>
+				CAM_IFE_DRV_EBD_FLL_VERTICAL_OFFSET) & 0xFF) <<
+				csid_reg->cmn_reg->drv_fll_cfg_y_shift;
+			cam_io_w_mb(fll_cfg, mem_base + csid_reg->cmn_reg->drv_fll_cfg0_addr);
+			CAM_DBG(CAM_ISP, "CSID:%u DRV FLL CFG0:0x%x",
+				csid_hw->hw_intf->hw_idx, fll_cfg);
+
+			fll_cfg = ((drv_config->drv_fll_cfg_msb >>
+				CAM_IFE_DRV_EBD_FLL_HORIZONTAL_OFFSET) & 0xFF) <<
+				csid_reg->cmn_reg->drv_fll_cfg_x_shift;
+			fll_cfg |= ((drv_config->drv_fll_cfg_lsb >>
+				CAM_IFE_DRV_EBD_FLL_VERTICAL_OFFSET) & 0xFF) <<
+				csid_reg->cmn_reg->drv_fll_cfg_y_shift;
+			cam_io_w_mb(fll_cfg, mem_base + csid_reg->cmn_reg->drv_fll_cfg1_addr);
+			CAM_DBG(CAM_ISP, "CSID:%u DRV FLL CFG1:0x%x",
+				csid_hw->hw_intf->hw_idx, fll_cfg);
 		}
 
 		cam_io_w_mb(cfg1_val, mem_base + csid_reg->cmn_reg->drv_cfg1_addr);
@@ -9176,6 +9793,18 @@ static int cam_ife_csid_ver2_drv_config(
 	for (i = 0; i < CAM_ISP_MAX_PATHS; i++)
 		cfg0_val |= ((drv_config->path_idle_en & BIT(i)) ?
 			csid_reg->cmn_reg->drv_path_idle_en_val_map[i] : 0);
+
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_IPP_GROUP) {
+		if ((csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP) &&
+			drv_config->drv_auto_vote_up_en)
+			cfg0_val |= (1 << csid_reg->cmn_reg->drv_ipp_ungroup_shift);
+		else
+			cfg0_val |= (0 << csid_reg->cmn_reg->drv_ipp_ungroup_shift);
+	}
+
+	if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP)
+		cfg0_val |= (drv_config->drv_auto_vote_up_en <<
+			csid_reg->cmn_reg->drv_auto_vote_up_en_shift);
 
 	cam_io_w_mb(cfg0_val, mem_base + csid_reg->cmn_reg->drv_cfg0_addr);
 
@@ -9527,6 +10156,13 @@ static int cam_ife_csid_ver2_process_cmd(void *hw_priv,
 	case CAM_ISP_HW_CMD_TRIGGER_ERR_NO_FAULT_STREAM:
 		rc = cam_ife_csid_ver2_trigger_err_irq(csid_hw, cmd_args, arg_size);
 		break;
+	case CAM_IFE_CSID_SET_PPP_SWITCH:
+		rc = cam_ife_csid_ver2_set_ppp_switch(csid_hw,
+			(struct cam_csid_ppp_switch_args *)cmd_args);
+		break;
+	case CAM_IFE_CSID_PRINT_SA_LUT:
+		rc = cam_ife_csid_ver2_print_sensor_analyzer_info(csid_hw);
+		break;
 	default:
 		CAM_ERR(CAM_ISP, "CSID:%u unsupported cmd:%d",
 			csid_hw->hw_intf->hw_idx, cmd_type);
@@ -9583,6 +10219,8 @@ static void cam_ife_csid_ver2_free_res(struct cam_ife_csid_ver2_hw *csid_hw)
 	csid_hw->path_res[CAM_IFE_PIX_PATH_RES_IPP_2].res_priv = NULL;
 	CAM_MEM_FREE(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_priv);
 	csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_priv = NULL;
+	CAM_MEM_FREE(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1].res_priv);
+	csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1].res_priv = NULL;
 }
 
 static int cam_ife_ver2_hw_alloc_res(
@@ -9681,6 +10319,28 @@ static int cam_ife_csid_ver2_hw_init_path_res(
 
 		scnprintf(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP].res_name,
 			CAM_ISP_RES_NAME_LEN, "PPP");
+
+		/* Initialize PPP1 resource (Dynamic PPP Switch — 1290 only) */
+		if (csid_reg->cmn_reg->num_ppp > 1) {
+			res = &csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1];
+			rc = cam_ife_ver2_hw_alloc_res(
+				res,
+				CAM_ISP_RESOURCE_PIX_PATH,
+				csid_hw->hw_intf,
+				CAM_IFE_PIX_PATH_RES_PPP_1);
+			if (rc) {
+				CAM_ERR(CAM_ISP, "CSID: %u PPP1 res init fail",
+					csid_hw->hw_intf->hw_idx);
+				goto free_res;
+			}
+
+			path_data = res->res_priv;
+			path_data->reg_offsets =
+				csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_PPP_1];
+
+			scnprintf(csid_hw->path_res[CAM_IFE_PIX_PATH_RES_PPP_1].res_name,
+				CAM_ISP_RES_NAME_LEN, "PPP1");
+		}
 	}
 
 	/* Initialize the RDI resource */
@@ -9864,6 +10524,22 @@ static int cam_ife_csid_hw_init_irq(
 				"CSID:%u Failed to init CSID ppp irq controller rc = %d",
 				csid_hw->hw_intf->hw_idx, rc);
 			goto deinit_controller;
+		}
+
+		/* Initialize PPP1 IRQ controller (Dynamic PPP Switch — 1290 only) */
+		if (csid_reg->cmn_reg->num_ppp > 1) {
+			snprintf(name, CAM_CSID_IRQ_CTRL_NAME_LEN, "csid%d_ppp1",
+				csid_hw->hw_intf->hw_idx);
+			rc = cam_irq_controller_init(name, mem_base,
+				csid_reg->path_irq_reg_info[CAM_IFE_PIX_PATH_RES_PPP_1],
+				&csid_hw->path_irq_controller[CAM_IFE_PIX_PATH_RES_PPP_1]);
+
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"CSID:%u Failed to init CSID ppp1 irq controller rc = %d",
+					csid_hw->hw_intf->hw_idx, rc);
+				goto deinit_controller;
+			}
 		}
 	}
 

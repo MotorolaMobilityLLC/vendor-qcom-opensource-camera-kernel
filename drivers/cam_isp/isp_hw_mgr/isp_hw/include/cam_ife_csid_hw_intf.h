@@ -75,6 +75,7 @@ enum cam_ife_pix_path_res_id {
 	CAM_IFE_PIX_PATH_RES_UDI_2,
 	CAM_IFE_PIX_PATH_RES_IPP_1,
 	CAM_IFE_PIX_PATH_RES_IPP_2,
+	CAM_IFE_PIX_PATH_RES_PPP_1,
 	CAM_IFE_PIX_PATH_RES_MAX,
 };
 
@@ -352,7 +353,7 @@ struct cam_csid_hw_stop_args {
  * @is_drv_config_en:    If drv config is enabled
  * @aup_write:           Indicates if AUP needs to be programmed during starting CSID
  * @dyn_eof_enable:      Indicates if dynamic EOF feature is enabled
- * @pkt_capture_chk_en:  Pkt capture check is enabled
+ * @frm_dt_chk_en:       Indicate if DT check is enabled
  * @early_apply_enable:  Indicates if early apply is enabled under current usecase
  *
  */
@@ -367,7 +368,7 @@ struct cam_csid_hw_start_args {
 	bool                                      is_drv_config_en;
 	bool                                      aup_write;
 	bool                                      dyn_eof_enable;
-	bool                                      pkt_capture_chk_en;
+	bool                                      frm_dt_chk_en;
 	bool                                      early_apply_enable;
 };
 
@@ -401,6 +402,16 @@ struct cam_csid_reset_cfg_args {
  */
 struct cam_csid_reset_out_of_sync_count_args {
 	struct cam_isp_resource_node  *node_res;
+};
+
+/**
+ * struct cam_csid_ppp_switch_args - args for dynamic PPP output select
+ * @ppp_output_sel_mask: BIT(0) = route PPP0, BIT(1) = route PPP1
+ * @cmd:            CDM command buffer for the register write
+ */
+struct cam_csid_ppp_switch_args {
+	uint32_t ppp_output_sel_mask;
+	struct cam_isp_hw_cmd_buf_update cmd;
 };
 
 /**
@@ -611,17 +622,19 @@ struct cam_ife_csid_discard_init_frame_args {
 /*
  * struct cam_ife_csid_debug_cfg_args:
  *
- * @csid_debug:                CSID debug val
- * @csid_rx_capture_debug:     CSID rx capture debug val
- * @csid_testbus_debug:        CSID test bus val
- * @domain_id_value:           Value of domain id
- * @rx_capture_debug_set:      CSID rx capture debug set;
- * @set_domain_id_enabled:     Set domain id enabled
- * @enable_cdr_sweep_debug:    If CDR sweep for CSIPHY is enabled
- * @is_csid_perf_cnt_enabled: Flag to indicate if csid perf counter debug is enabled
- * @csid_perf_cnt_res_id:      res_id of csid res for which perf cnt is enabled
- * @csid_perf_counter_val0:    CSID perf counter values for cfg0
- * @csid_perf_counter_val1:    CSID perf counter values for cfg1
+ * @csid_debug:                  CSID debug val
+ * @csid_rx_capture_debug:       CSID rx capture debug val
+ * @csid_testbus_debug:          CSID test bus val
+ * @domain_id_value:             Value of domain id
+ * @rx_capture_debug_set:        CSID rx capture debug set;
+ * @set_domain_id_enabled:       Set domain id enabled
+ * @enable_cdr_sweep_debug:      If CDR sweep for CSIPHY is enabled
+ * @is_csid_perf_cnt_enabled:    Flag to indicate if csid perf counter debug is enabled
+ * @csid_perf_cnt_res_id:        res_id of csid res for which perf cnt is enabled
+ * @csid_perf_counter_val0:      CSID perf counter values for cfg0
+ * @csid_perf_counter_val1:      CSID perf counter values for cfg1
+ * @enable_csid_sa_profile_mode: Enable CSID sensor analyzer profile mode
+ * @csid_sa_line_offset_cnt:     Line offset count value for analyzer profile mode
  */
 struct cam_ife_csid_debug_cfg_args {
 	uint64_t                          csid_debug;
@@ -635,21 +648,29 @@ struct cam_ife_csid_debug_cfg_args {
 	uint32_t                          csid_perf_cnt_res_id;
 	uint32_t                          csid_perf_counter_val0[CAM_CSID_PERF_CNT_MAX];
 	uint32_t                          csid_perf_counter_val1[CAM_CSID_PERF_CNT_MAX];
+	bool                              enable_csid_sa_profile_mode;
+	uint32_t                          csid_sa_line_offset_cnt;
 };
 
 /*
  * struct cam_ife_csid_drv_config_args:
  *
- * @is_init_config: Indicator for init config
- * @drv_en:         Indicator for camera DRV enable
- * @timeout_val:    Timeout value from SOF to trigger up vote, given in number of GC cycles
- * @path_idle_en:   Mask for paths to be considered for consolidated IDLE
+ * @is_init_config:      Indicator for init config
+ * @drv_en:              Indicator for camera DRV enable
+ * @drv_auto_vote_up_en: Indicator for DRV auto vote up enable
+ * @timeout_val:         Timeout value from SOF to trigger up vote, given in number of GC cycles
+ * @path_idle_en:        Mask for paths to be considered for consolidated IDLE
+ * @drv_fll_cfg_msb:     X/Y offset of FLL msb byte location in horizontal direction within single EBD line, unit is byte
+ * @drv_fll_cfg_lsb:     X/Y offset of FLL lsb byte location in vertical direction within EBD line, unit is line
  */
 struct cam_ife_csid_drv_config_args {
 	bool                               is_init_config;
 	bool                               drv_en;
+	bool                               drv_auto_vote_up_en;
 	uint32_t                           timeout_val;
 	uint32_t                           path_idle_en;
+	uint32_t                           drv_fll_cfg_msb;
+	uint32_t                           drv_fll_cfg_lsb;
 };
 
 /*

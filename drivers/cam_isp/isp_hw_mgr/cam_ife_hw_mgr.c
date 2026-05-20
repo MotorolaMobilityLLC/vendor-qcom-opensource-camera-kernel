@@ -43,7 +43,7 @@
 	(CAM_ISP_PACKET_META_GENERIC_BLOB_COMMON + 1)
 
 #define CAM_ISP_GENERIC_BLOB_TYPE_MAX               \
-	(CAM_ISP_GENERIC_BLOB_TYPE_CSID_QCFA_CONFIG + 1)
+	(CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG + 1)
 
 #define MAX_INTERNAL_RECOVERY_ATTEMPTS    1
 
@@ -127,6 +127,8 @@ static int cam_ife_mgr_cmd_get_sof_timestamp(struct cam_ife_hw_mgr_ctx *ife_ctx,
 static int cam_convert_rdi_out_res_id_to_src(int res_id);
 
 static inline char *__cam_isp_irq_inject_hw_type_to_name(int32_t hw_type);
+
+static int cam_hw_mgr_print_csid_sa_lut( struct cam_ife_hw_mgr_ctx *ife_ctx);
 
 static bool cam_ife_hw_mgr_is_multi_context_port(uint32_t res_id,
 	bool *is_single_ctxt_except)
@@ -579,6 +581,7 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 	struct cam_isp_hw_drv_info          *prev_drv_info = NULL;
 	struct cam_isp_hw_drv_info          *drv_info = NULL;
 	struct cam_isp_hw_drv_info          *next_drv_info = NULL;
+	uint32_t                             drv_fll_msb_offset, drv_fll_lsb_offset;
 
 	ife_hw_mgr = ctx->hw_mgr;
 
@@ -647,17 +650,32 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 	 *      the path idle info is not changed from isp userland driver side,
 	 *      so get path idle info of current request from drv info of previous
 	 *      request.
+	 *      Also do the same for auto vote up en bit.
 	 *      The goal in this step is getting all the needed drv info for per
 	 *      request drv info structure.
 	 */
 	if (is_blob_config_valid) {
 		drv_config = &prepare_hw_data->isp_drv_config;
 		drv_info->path_idle_en = drv_config->path_idle_en;
-		if (drv_config->num_valid_params)
+
+		if (drv_config->num_valid_params) {
 			if (drv_config->valid_param_mask & CAM_IFE_DRV_BLANKING_THRESHOLD)
 				drv_info->drv_blanking_threshold =
 					drv_config->params[ffs(CAM_IFE_DRV_BLANKING_THRESHOLD) - 1] *
 					CAM_COMMON_NS_PER_MS;
+
+			if (drv_config->valid_param_mask & CAM_IFE_DRV_AUTO_VOTE_UP_EN)
+				drv_info->drv_auto_vote_up_en =
+					drv_config->params[ffs(CAM_IFE_DRV_AUTO_VOTE_UP_EN) - 1];
+
+			if (drv_config->valid_param_mask & CAM_IFE_DRV_EBD_FLL_MSB_OFFSET)
+				drv_fll_msb_offset =
+					drv_config->params[ffs(CAM_IFE_DRV_EBD_FLL_MSB_OFFSET) - 1];
+
+			if (drv_config->valid_param_mask & CAM_IFE_DRV_EBD_FLL_LSB_OFFSET)
+				drv_fll_lsb_offset =
+					drv_config->params[ffs(CAM_IFE_DRV_EBD_FLL_LSB_OFFSET) - 1];
+		}
 	} else {
 		/* Get path idle en from previous drv info if current req has no drv blob data */
 		if (request_id) {
@@ -665,6 +683,7 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 			prev_drv_info = &prev_req_info->drv_info;
 			if (prev_drv_info->req_id < request_id) {
 				drv_info->path_idle_en = prev_drv_info->path_idle_en;
+				drv_info->drv_auto_vote_up_en = prev_drv_info->drv_auto_vote_up_en;
 				drv_info->drv_blanking_threshold =
 					prev_drv_info->drv_blanking_threshold;
 			} else {
@@ -710,6 +729,8 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 	if (is_blob_config_valid &&
 		(prepare_hw_data->packet_opcode_type == CAM_ISP_PACKET_INIT_DEV)) {
 		drv_config_args.is_init_config = true;
+		drv_config_args.drv_fll_cfg_msb = drv_fll_msb_offset;
+		drv_config_args.drv_fll_cfg_lsb = drv_fll_lsb_offset;
 		ctx->is_init_drv_cfg_received = true;
 	}
 
@@ -791,7 +812,7 @@ static int cam_isp_mgr_drv_config(struct cam_ife_hw_mgr_ctx         *ctx,
 	}
 
 	drv_info->update_drv = update_drv;
-	drv_info->drv_en = drv_en;
+	drv_info->drv_en = drv_en || drv_info->drv_auto_vote_up_en;
 	drv_info->timeout_val = timeout_val;
 
 	if (force_disable_drv) {
@@ -817,6 +838,7 @@ set_drv:
 
 	/* 3. Pass the final drv parameters to CSID */
 	drv_config_args.drv_en = drv_en;
+	drv_config_args.drv_auto_vote_up_en = drv_info ? drv_info->drv_auto_vote_up_en : false;
 	drv_config_args.path_idle_en = path_idle_en;
 	drv_config_args.timeout_val = timeout_val;
 
@@ -1756,8 +1778,8 @@ static int cam_ife_mgr_csid_start_hw(
 				return -EINVAL;
 			}
 
-			if (hw_update_data && hw_update_data->pkt_capture_chk_en) {
-				start_args.pkt_capture_chk_en = true;
+			if (hw_update_data && hw_update_data->frm_dt_chk_en) {
+				start_args.frm_dt_chk_en = true;
 				start_args.expected_leading_dt =
 					hw_update_data->expected_leading_dt;
 			}
@@ -3559,7 +3581,10 @@ static int cam_convert_res_id_to_hw_path(int res_id, int csid_res_id)
 	if (res_id == CAM_ISP_HW_VFE_IN_LCR) {
 		return CAM_ISP_LCR_PATH;
 	} else if (res_id == CAM_ISP_HW_VFE_IN_PDLIB) {
-		return CAM_ISP_PPP_PATH;
+		if (csid_res_id == CAM_IFE_PIX_PATH_RES_PPP_1)
+			return CAM_ISP_PPP1_PATH;
+		else
+			return CAM_ISP_PPP_PATH;
 	} else if (res_id == CAM_ISP_HW_VFE_IN_CAMIF) {
 		if (csid_res_id == CAM_IFE_PIX_PATH_RES_IPP_1)
 			return CAM_ISP_PXL1_PATH;
@@ -3718,7 +3743,8 @@ static int cam_ife_hw_mgr_acquire_res_sfe_src(
 		if (csid_res->num_children)
 			continue;
 
-		if (csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP)
+		if ((csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP) ||
+			(csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP_1))
 			continue;
 
 		switch (csid_res->res_id) {
@@ -4217,7 +4243,8 @@ static int cam_ife_hw_mgr_acquire_res_ife_src(
 		if (acquire_lcr && csid_res->res_id != CAM_IFE_PIX_PATH_RES_IPP)
 			continue;
 
-		if (csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP && !acquire_ppp)
+		if (((csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP) ||
+			(csid_res->res_id == CAM_IFE_PIX_PATH_RES_PPP_1)) && !acquire_ppp)
 			continue;
 
 		/*
@@ -4285,6 +4312,7 @@ static int cam_ife_hw_mgr_acquire_res_ife_src(
 
 			break;
 		case CAM_IFE_PIX_PATH_RES_PPP:
+		case CAM_IFE_PIX_PATH_RES_PPP_1:
 			vfe_acquire.vfe_in.res_id = CAM_ISP_HW_VFE_IN_PDLIB;
 			vfe_acquire.vfe_in.sync_mode = CAM_ISP_HW_SYNC_NONE;
 
@@ -4594,6 +4622,9 @@ static int cam_ife_mgr_util_process_csid_path_res(
 	case CAM_ISP_PPP_PATH:
 		*path_res_id = CAM_IFE_PIX_PATH_RES_PPP;
 		break;
+	case CAM_ISP_PPP1_PATH:
+		*path_res_id = CAM_IFE_PIX_PATH_RES_PPP_1;
+		break;
 	default:
 		CAM_ERR(CAM_ISP, "Invalid csid path ID: 0x%x", path_id);
 		return -EINVAL;
@@ -4620,15 +4651,19 @@ static int cam_ife_hw_mgr_acquire_res_ife_csid_pxl(
 		if (in_port->major_ver == 3) {
 			rc = cam_ife_mgr_util_process_csid_path_res(in_port->path_id, &path_res_id);
 			if (rc) {
-				CAM_ERR(CAM_ISP, "Error in processing csid path resource rc:%d",
-					rc);
+				CAM_ERR(CAM_ISP,
+					"Error in processing csid path resource rc:%d, path_id:%d",
+					rc, in_port->path_id);
 				goto end;
 			}
 		} else {
 			path_res_id = CAM_IFE_PIX_PATH_RES_IPP;
 		}
 	} else {
-		path_res_id = CAM_IFE_PIX_PATH_RES_PPP;
+		if ((in_port->major_ver == 3) && (in_port->path_id == CAM_ISP_PPP1_PATH))
+			path_res_id = CAM_IFE_PIX_PATH_RES_PPP_1;
+		else
+			path_res_id = CAM_IFE_PIX_PATH_RES_PPP;
 	}
 
 	rc = cam_ife_hw_mgr_get_res(&ife_ctx->free_res_list, &csid_res);
@@ -6006,6 +6041,13 @@ static void cam_ife_cam_cdm_callback(uint32_t handle, void *userdata,
 		complete_all(&ctx->config_done_complete);
 		atomic_set(&ctx->cdm_done, 1);
 		ctx->last_cdm_done_req = req_id;
+		if (atomic_read(&ctx->sa_data_available)) {
+			atomic_set(&ctx->sa_read_in_progress, 1);
+			cam_hw_mgr_print_csid_sa_lut(ctx);
+			atomic_set(&ctx->sa_data_available, 0);
+			atomic_set(&ctx->sa_read_in_progress, 0);
+		}
+
 		CAM_DBG(CAM_ISP,
 			"CDM hdl=0x%x, udata=%pK, status=%d, cookie=%u ctx_index=%u cdm_req=%llu",
 			handle, userdata, status, req_id, ctx->ctx_index,
@@ -6795,6 +6837,8 @@ static int cam_ife_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 		ife_ctx->flags.internal_cdm = true;
 	atomic_set(&ife_ctx->cdm_done, 1);
 	ife_ctx->last_cdm_done_req = 0;
+	atomic_set(&ife_ctx->sa_data_available, 0);
+	atomic_set(&ife_ctx->sa_read_in_progress, 0);
 
 	if (g_ife_hw_mgr.isp_caps.support_consumed_addr)
 		acquire_args->op_flags |=
@@ -7168,6 +7212,8 @@ static int cam_ife_mgr_acquire_dev(void *hw_mgr_priv, void *acquire_hw_args)
 	ife_ctx->cdm_id = cdm_acquire.id;
 	atomic_set(&ife_ctx->cdm_done, 1);
 	ife_ctx->last_cdm_done_req = 0;
+	atomic_set(&ife_ctx->sa_data_available, 0);
+	atomic_set(&ife_ctx->sa_read_in_progress, 0);
 
 	acquire_args->ctxt_to_hw_map = ife_ctx;
 	ife_ctx->flags.ctx_in_use = true;
@@ -8284,6 +8330,17 @@ skip_bw_clk_update:
 		if (wait_for_cdm)
 			atomic_set(&ctx->cdm_done, 0);
 
+		if (atomic_read(&ctx->sa_read_in_progress)) {
+			rem_jiffies = cam_common_wait_for_completion_timeout(
+				&ctx->sa_read_complete,
+				msecs_to_jiffies(20));
+			if (rem_jiffies == 0) {
+				CAM_ERR(CAM_ISP,
+					"SA read completion timeout for req_id=%llu ctx_index %u",
+					cfg->request_id, ctx->ctx_index);
+				}
+		}
+
 		rc = cam_cdm_submit_bls(ctx->cdm_handle, cdm_cmd);
 		if (rc) {
 			CAM_ERR(CAM_ISP,
@@ -8941,6 +8998,8 @@ static void cam_ife_hw_mgr_set_hw_debug_config(
 	csid_debug_args.set_domain_id_enabled = hw_mgr->debug_cfg.enable_csid_set_domain_id;
 	csid_debug_args.domain_id_value = hw_mgr->debug_cfg.csid_domain_id_value;
 	csid_debug_args.enable_cdr_sweep_debug = hw_mgr->debug_cfg.enable_cdr_sweep_debug;
+	csid_debug_args.enable_csid_sa_profile_mode = hw_mgr->debug_cfg.enable_csid_sa_profile_mode;
+	csid_debug_args.csid_sa_line_offset_cnt = hw_mgr->debug_cfg.csid_sa_line_offset_cnt;
 
 	if (hw_mgr->debug_cfg.is_csid_perf_cnt_enabled) {
 		for (i = 0; i < hw_mgr->isp_caps.num_csid_perf_counters; i++) {
@@ -11049,7 +11108,7 @@ static int cam_isp_blob_csid_dynamic_switch_update_v2(
 			CAM_ISP_SB_CFG_BL, csid_mup_upd_args.mup_dt_info.cmd.used_bytes,
 			kmd_buf_info, prepare, blob_info->entry_added);
 		blob_info->entry_added = true;
-		prepare_hw_data->pkt_capture_chk_en = true;
+		prepare_hw_data->frm_dt_chk_en = true;
 		prepare_hw_data->expected_leading_dt = csid_mup_upd_args.mup_dt_info.expected_dt;
 	}
 
@@ -12769,7 +12828,7 @@ static int cam_isp_validate_fcg_configs(
 	return 0;
 }
 
-int cam_ife_hw_mgr_handle_common_wr_cfg_blob(struct cam_ife_hw_mgr_ctx *ctx,
+static int cam_ife_hw_mgr_handle_common_wr_cfg_blob(struct cam_ife_hw_mgr_ctx *ctx,
 	uint32_t blob_size, struct cam_isp_generic_blob_info *blob_info,
 	uint8_t *blob_data, uint32_t blob_type)
 {
@@ -12907,6 +12966,88 @@ int cam_ife_hw_mgr_handle_common_wr_cfg_blob(struct cam_ife_hw_mgr_ctx *ctx,
 
 end:
 	cam_common_mem_free(wr_cfg);
+	return rc;
+}
+
+static int cam_isp_blob_ppp_switch_update(
+	uint32_t                                    blob_type,
+	struct cam_isp_generic_blob_info           *blob_info,
+	struct cam_isp_dynamic_ppp_switch_cfg      *switch_cfg,
+	struct cam_hw_prepare_update_args          *prepare)
+{
+	struct cam_ife_hw_mgr_ctx               *ife_mgr_ctx;
+	struct cam_isp_hw_mgr_res               *hw_mgr_res;
+	struct cam_isp_resource_node            *isp_res;
+	struct cam_hw_intf                      *hw_intf;
+	struct cam_csid_ppp_switch_args          ppp_switch_args;
+	struct cam_kmd_buf_info                 *kmd_buf_info;
+	uint32_t                                 total_used_bytes = 0;
+	uint32_t                                 kmd_buf_remain_size;
+	int                                      rc = 0;
+
+	ife_mgr_ctx = (struct cam_ife_hw_mgr_ctx *)prepare->ctxt_to_hw_map;
+	if (!ife_mgr_ctx) {
+		CAM_ERR(CAM_ISP, "Invalid ctx");
+		return -EINVAL;
+	}
+
+	if ((switch_cfg->ppp_output_sel_mask != BIT(0)) &&
+		(switch_cfg->ppp_output_sel_mask != BIT(1))) {
+		CAM_ERR(CAM_ISP, "Invalid ppp_output_sel_mask %u, ctx_idx: %u",
+			switch_cfg->ppp_output_sel_mask, ife_mgr_ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	kmd_buf_info = blob_info->kmd_buf_info;
+	ppp_switch_args.ppp_output_sel_mask = switch_cfg->ppp_output_sel_mask;
+
+	list_for_each_entry(hw_mgr_res, &ife_mgr_ctx->res_list_ife_csid, list) {
+		isp_res = hw_mgr_res->hw_res[CAM_ISP_HW_SPLIT_LEFT];
+		if (!isp_res || !isp_res->hw_intf)
+			continue;
+
+		if ((kmd_buf_info->used_bytes + total_used_bytes) < kmd_buf_info->size) {
+			kmd_buf_remain_size = kmd_buf_info->size -
+				(kmd_buf_info->used_bytes + total_used_bytes);
+		} else {
+			CAM_ERR(CAM_ISP,
+				"No free kmd memory for PPP switch, used %u size %u ctx_idx: %u",
+				kmd_buf_info->used_bytes + total_used_bytes,
+				kmd_buf_info->size, ife_mgr_ctx->ctx_index);
+			return -ENOMEM;
+		}
+
+		ppp_switch_args.cmd.cmd_buf_addr = kmd_buf_info->cpu_addr +
+			kmd_buf_info->used_bytes / 4 + total_used_bytes / 4;
+		ppp_switch_args.cmd.size = kmd_buf_remain_size;
+		ppp_switch_args.cmd.used_bytes = 0;
+
+		hw_intf = isp_res->hw_intf;
+		if (hw_intf->hw_ops.process_cmd) {
+			rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+				CAM_IFE_CSID_SET_PPP_SWITCH,
+				&ppp_switch_args,
+				sizeof(ppp_switch_args));
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"PPP switch update failed rc %d ctx_idx: %u",
+					rc, ife_mgr_ctx->ctx_index);
+				return rc;
+			}
+		}
+
+		total_used_bytes += ppp_switch_args.cmd.used_bytes;
+		break;
+	}
+
+	if (total_used_bytes)
+		cam_ife_mgr_update_hw_entries_util(CAM_ISP_IQ_BL,
+			total_used_bytes, kmd_buf_info, prepare,
+			blob_info->entry_added);
+
+	CAM_DBG(CAM_ISP, "PPP switch CDM: ppp_output_sel_mask=0x%x used_bytes=%u ctx_idx: %u",
+		switch_cfg->ppp_output_sel_mask, total_used_bytes, ife_mgr_ctx->ctx_index);
+
 	return rc;
 }
 
@@ -13765,6 +13906,7 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 	case CAM_ISP_GENERIC_BLOB_TYPE_FPS_CONFIG:
 	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH:
 	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH_V2:
+	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG:
 		break;
 	case CAM_ISP_GENERIC_BLOB_TYPE_IRQ_COMP_CFG:
 		{
@@ -14017,7 +14159,6 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 	case CAM_COMMON_BUS_WR_CFG_BLOB: {
 		rc = cam_ife_hw_mgr_handle_common_wr_cfg_blob(ife_mgr_ctx, blob_size,
 			blob_info, blob_data, blob_type);
-
 	}
 		break;
 	default:
@@ -14271,6 +14412,28 @@ static int cam_csid_packet_generic_blob_handler(void *user_data,
 		if (rc)
 			CAM_ERR(CAM_ISP, "Dynamic switch blob update failed, ctx_idx: %u",
 				ife_mgr_ctx->ctx_index);
+	}
+		break;
+	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG: {
+		struct cam_isp_dynamic_ppp_switch_cfg *switch_cfg;
+
+		if (blob_size < sizeof(struct cam_isp_dynamic_ppp_switch_cfg)) {
+			CAM_ERR(CAM_ISP,
+				"Invalid PPP switch blob size %u expected %lu, ctx_idx: %u",
+				blob_size,
+				sizeof(struct cam_isp_dynamic_ppp_switch_cfg),
+				ife_mgr_ctx->ctx_index);
+			return -EINVAL;
+		}
+
+		switch_cfg = (struct cam_isp_dynamic_ppp_switch_cfg *)blob_data;
+
+		rc = cam_isp_blob_ppp_switch_update(blob_type, blob_info,
+			switch_cfg, prepare);
+		if (rc)
+			CAM_ERR(CAM_ISP,
+				"PPP switch update failed rc %d, ctx_idx: %u",
+				rc, ife_mgr_ctx->ctx_index);
 	}
 		break;
 	default:
@@ -14712,6 +14875,7 @@ static int cam_sfe_packet_generic_blob_handler(void *user_data,
 	case CAM_ISP_GENERIC_BLOB_TYPE_VFE_OUT_CONFIG_V2:
 	case CAM_ISP_GENERIC_BLOB_TYPE_EXP_ORDER_UPDATE:
 	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH_V2:
+	case CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG:
 		break;
 	default:
 		CAM_WARN(CAM_ISP, "Invalid blob type: %u, ctx_idx: %u",
@@ -17539,6 +17703,67 @@ static int cam_ife_hw_mgr_handle_csid_secondary_err_evts(
 	return rc;
 }
 
+static int cam_hw_mgr_print_csid_sa_lut(
+	struct cam_ife_hw_mgr_ctx *ife_ctx)
+{
+	int                                           rc = -EINVAL;
+	uint32_t                                      i;
+	struct cam_isp_hw_mgr_res                    *hw_mgr_res;
+	struct cam_hw_intf                           *hw_intf;
+	struct cam_hw_dump_args                       dump_args;
+
+	list_for_each_entry(hw_mgr_res,
+		&ife_ctx->res_list_ife_csid, list) {
+
+		for (i = 0; i < CAM_ISP_HW_SPLIT_MAX; i++) {
+			if (!hw_mgr_res->hw_res[i])
+				continue;
+
+			hw_intf = hw_mgr_res->hw_res[i]->hw_intf;
+			if (hw_intf->hw_ops.process_cmd) {
+				rc = hw_intf->hw_ops.process_cmd(
+					hw_intf->hw_priv,
+					CAM_IFE_CSID_PRINT_SA_LUT,
+					&dump_args,
+					sizeof(struct cam_hw_dump_args));
+				if (rc)
+					CAM_ERR(CAM_ISP, "Failed to print SA LUT rc:%d", rc);
+				else
+					CAM_DBG(CAM_ISP, "Print SA LUT successs");
+
+				goto end;
+			}
+		}
+	}
+
+end:
+	return rc;
+}
+
+static int cam_ife_hw_mgr_check_and_print_csid_sa_info(
+	struct cam_ife_hw_mgr_ctx            *ctx)
+{
+	int rc = 0;
+
+	atomic_set(&ctx->sa_data_available, 1);
+	if (!atomic_read(&ctx->cdm_done)) {
+		CAM_DBG(CAM_ISP, "Cdm in applying state on ctx: %u",
+			ctx->ctx_index);
+	} else {
+		reinit_completion(&ctx->sa_read_complete);
+
+		atomic_set(&ctx->sa_read_in_progress, 1);
+		rc = cam_hw_mgr_print_csid_sa_lut(ctx);
+		atomic_set(&ctx->sa_data_available, 0);
+		complete_all(&ctx->sa_read_complete);
+		atomic_set(&ctx->sa_read_in_progress, 0);
+		CAM_DBG(CAM_ISP, "Received csid sa done and dump sa info on ctx: %u",
+			ctx->ctx_index);
+	}
+
+	return rc;
+}
+
 static int cam_ife_hw_mgr_handle_rup_miss_evt(
 	struct cam_ife_hw_mgr_ctx            *ctx,
 	struct cam_isp_hw_event_info         *event_info,
@@ -17573,6 +17798,7 @@ static int cam_ife_hw_mgr_handle_csid_error(
 	struct cam_ife_hw_event_recovery_data    recovery_data = {0};
 	struct cam_ife_hw_mgr                   *hw_mgr;
 	bool                                     is_bus_overflow = false, force_recover = false;
+	unsigned long                            rem_jiffies = 0;
 
 	if (!event_info->event_data) {
 		CAM_ERR(CAM_ISP,
@@ -17654,6 +17880,25 @@ static int cam_ife_hw_mgr_handle_csid_error(
 			ctx->recovery_req_id, ctx->ctx_index);
 
 		recovery_data.error_type = err_type;
+	}
+
+	if (!(err_type & CAM_ISP_HW_ERROR_CSID_RUP_MISS)) {
+		if (!atomic_read(&ctx->cdm_done)) {
+			rem_jiffies = cam_common_wait_for_completion_timeout(
+				&ctx->config_done_complete, msecs_to_jiffies(10));
+			if (rem_jiffies == 0)
+				CAM_ERR(CAM_ISP,
+					"config done completion timeout, sa info will be unreliable ctx_index %u",
+					ctx->ctx_index);
+		}
+
+		rc = cam_hw_mgr_print_csid_sa_lut(ctx);
+		if (rc)
+			CAM_ERR(CAM_ISP, "Failed to print CSID[%u] sa info on ctx: %u",
+				event_info->hw_idx, ctx->ctx_index);
+		else
+			CAM_DBG(CAM_ISP, "Print CSID[%u] sa info success on ctx: %u",
+				event_info->hw_idx, ctx->ctx_index);
 	}
 
 	/* For out of sync continue to try recovery */
@@ -17945,6 +18190,47 @@ static int cam_ife_hw_mgr_handle_csid_camif_epoch(
 		break;
 	}
 end:
+	return rc;
+}
+
+static int cam_ife_hw_mgr_handle_csid_secondary_event(
+	struct cam_ife_hw_mgr_ctx      *ctx,
+	struct cam_isp_hw_event_info   *event_info)
+{
+	int rc = -EINVAL;
+	struct cam_isp_hw_secondary_event_data *sec_evt_data = {0};
+
+	if (!event_info->event_data) {
+		CAM_ERR(CAM_ISP,
+			"No additional sec event data failed to process for CSID[%u] ctx: %u",
+			event_info->hw_idx, ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	spin_lock(&g_ife_hw_mgr.ctx_lock);
+	/* Secondary event handling */
+	sec_evt_data = (struct cam_isp_hw_secondary_event_data *)event_info->event_data;
+
+	switch (sec_evt_data->evt_type) {
+	case CAM_ISP_HW_SEC_EVENT_SA_DONE:
+		rc = cam_ife_hw_mgr_check_and_print_csid_sa_info(ctx);
+		if (rc)
+			CAM_ERR(CAM_ISP,
+				"Failed to handle CSID[%u] sa done event on ctx: %u",
+				event_info->hw_idx, ctx->ctx_index);
+		else
+			CAM_DBG(CAM_ISP,
+				"Handle CSID[%u] sa done event success on ctx: %u",
+				event_info->hw_idx, ctx->ctx_index);
+		break;
+	default:
+		CAM_WARN(CAM_ISP,
+			"Handle CSID[%u] Unsupported sec event:%d on ctx: %u",
+			event_info->hw_idx, sec_evt_data->evt_type, ctx->ctx_index);
+		break;
+	}
+
+	spin_unlock(&g_ife_hw_mgr.ctx_lock);
 	return rc;
 }
 
@@ -18705,6 +18991,9 @@ static int cam_ife_hw_mgr_handle_csid_event(
 		break;
 	case CAM_ISP_HW_EVENT_EOF:
 		rc = cam_ife_hw_mgr_handle_csid_eof(ctx, event_info);
+		break;
+	case CAM_ISP_HW_SECONDARY_EVENT:
+		rc = cam_ife_hw_mgr_handle_csid_secondary_event(ctx, event_info);
 		break;
 	default:
 		CAM_ERR(CAM_ISP, "Event: %u not handled for CSID, ctx_idx: %u",
@@ -20126,6 +20415,12 @@ static int cam_ife_hw_mgr_debug_register(void)
 		&g_ife_hw_mgr.debug_cfg.force_acq_csid);
 	debugfs_create_file("toggle_no_fault_stream_err", 0644,
 		g_ife_hw_mgr.debug_cfg.dentry, NULL, &cam_ife_hw_mgr_toggle_no_fault_stream_err);
+	debugfs_create_bool("enable_csid_sa_profile_mode", 0644,
+		g_ife_hw_mgr.debug_cfg.dentry,
+		&g_ife_hw_mgr.debug_cfg.enable_csid_sa_profile_mode);
+	debugfs_create_u32("csid_sa_line_offset_cnt", 0644,
+		g_ife_hw_mgr.debug_cfg.dentry,
+		&g_ife_hw_mgr.debug_cfg.csid_sa_line_offset_cnt);
 
 end:
 	g_ife_hw_mgr.debug_cfg.enable_csid_recovery = 1;
@@ -20689,6 +20984,7 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 		g_ife_hw_mgr.ctx_pool[i].common.worker_ctx =
 			g_ife_hw_mgr.mgr_common.worker_pool[i];
 		init_completion(&g_ife_hw_mgr.ctx_pool[i].config_done_complete);
+		init_completion(&g_ife_hw_mgr.ctx_pool[i].sa_read_complete);
 		list_add_tail(&g_ife_hw_mgr.ctx_pool[i].list,
 			&g_ife_hw_mgr.free_ctx_list);
 	}

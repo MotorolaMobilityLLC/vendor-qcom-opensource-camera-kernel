@@ -16,37 +16,31 @@ extern struct sync_device *sync_dev;
 /**
  * struct cam_sync_check_for_dma_release -
  *                          Checks if the dma fence being released
- *                          was created with the sync obj
+ *                          is associated with the sync obj
  *
- * @dma_fence_row_idx     : Get DMA fence row idx that is associated with
- *                          the sync obj
+ * @dma_fence_row_idx     : DMA fence row idx associated with the sync obj;
+ *                          set to -1 if the dma_fence_fd does not match
  * @dma_fence_fd          : Check if DMA fence fd is associated with
  *                          sync obj
- * @sync_created_with_dma : Set if the dma fence fd was created
- *                          with sync obj
  */
 struct cam_sync_check_for_dma_release {
 	int32_t dma_fence_row_idx;
 	int32_t dma_fence_fd;
-	bool sync_created_with_dma;
 };
 
 /**
  * struct cam_sync_check_for_synx_release -
  *                          Checks if the synx obj being released
- *                          was created with the sync obj
+ *                          is associated with the sync obj
  *
  * @synx_obj               : Check if synx obj is associated with
  *                           sync obj
- * @synx_obj_row_idx       : Get synx obj row idx that is associated with
- *                           the sync obj
- * @sync_created_with_synx : Set if the dma fence fd was created
- *                           with sync obj
+ * @synx_obj_row_idx       : Synx obj row idx associated with the sync obj;
+ *                           set to -1 if the synx_obj does not match
  */
 struct cam_sync_check_for_synx_release {
 	int32_t synx_obj;
 	int32_t synx_obj_row_idx;
-	bool sync_created_with_synx;
 };
 
 /**

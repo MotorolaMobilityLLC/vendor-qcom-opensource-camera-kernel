@@ -66,6 +66,16 @@ enum cam_isp_bw_control_action {
 	CAM_ISP_BW_CONTROL_INCLUDE       = 1
 };
 
+/**
+ * enum cam_hw_fence_types - types of HW level fencing
+ *
+ */
+enum cam_hw_fence_types {
+	CAM_NO_FENCING,
+	CAM_HW_FENCING,
+	CAM_SYNX_FENCING,
+};
+
 enum cam_isp_multi_ctxt_idx {
 	CAM_ISP_MULTI_CTXT_0,
 	CAM_ISP_MULTI_CTXT_1,
@@ -264,6 +274,7 @@ enum cam_isp_hw_cmd_type {
 	CAM_IFE_CSID_PROGRAM_OFFLINE_CMD,
 	CAM_IFE_CSID_SET_DUAL_SYNC_CONFIG,
 	CAM_IFE_CSID_RESET_OUT_OF_SYNC_CNT,
+	CAM_IFE_CSID_PRINT_SA_LUT,
 	CAM_ISP_HW_CMD_CSID_DYNAMIC_SWITCH_UPDATE,
 	CAM_ISP_HW_CMD_CSID_DISCARD_INIT_FRAMES,
 	CAM_ISP_HW_CMD_BUF_UPDATE,
@@ -296,6 +307,7 @@ enum cam_isp_hw_cmd_type {
 	CAM_ISP_HW_CMD_EXP_INFO_UPDATE,
 	CAM_ISP_HW_CMD_READ_RST_PERF_CNTRS,
 	CAM_ISP_HW_CMD_TRIGGER_ERR_NO_FAULT_STREAM,
+	CAM_IFE_CSID_SET_PPP_SWITCH,
 	CAM_ISP_HW_CMD_MAX,
 };
 

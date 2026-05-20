@@ -969,7 +969,7 @@ static int cam_cpas_resolve_niu_qos_profiles(int camnoc_type, struct camnoc_niu_
 	return 0;
 }
 
-int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
+static int cam_cpas_parse_qos_nodes(struct cam_cpas *cpas_core,
 	struct device_node *of_node, struct cam_cpas_private_soc *soc_private)
 {
 	struct device_node *qos_niu_node = NULL;

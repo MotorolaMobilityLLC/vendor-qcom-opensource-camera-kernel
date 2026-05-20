@@ -610,14 +610,12 @@ int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
 
 	/* Decrement ref cnt for imported dma fence */
 	if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &row->ext_fence_mask)) {
-		cam_dma_fence_get_put_ref(false, row->dma_fence_info.dma_fence_row_idx);
+		cam_dma_fence_get_put_ref(false, row->dma_fence_info.dma_fence_row_idx, NULL);
 
 		/* Check if same dma fence is being released with the sync obj */
 		if (check_for_dma_release) {
 			if (row->dma_fence_info.dma_fence_fd ==
 				check_for_dma_release->dma_fence_fd) {
-				check_for_dma_release->sync_created_with_dma =
-					row->dma_fence_info.sync_created_with_dma;
 				check_for_dma_release->dma_fence_row_idx =
 					row->dma_fence_info.dma_fence_row_idx;
 			}
@@ -631,8 +629,6 @@ int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
 				check_for_synx_release->synx_obj) {
 				check_for_synx_release->synx_obj_row_idx =
 					row->synx_obj_info.synx_obj_row_idx;
-				check_for_synx_release->sync_created_with_synx =
-					row->synx_obj_info.sync_created_with_synx;
 			}
 		}
 	}

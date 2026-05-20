@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2024-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_IFE_CSID_LITE_COMMON_REG_V1_H_
@@ -604,6 +604,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.debug_err_vec_cfg                            = 0x2D0,
 	.debug_err_vec_ts_lb                          = 0x2E0,
 	.debug_err_vec_ts_mb                          = 0x2E4,
+	.debug_mup_addr                               = 0x2E8,
 
 	/*configurations */
 	.major_version                                = 10,
@@ -682,6 +683,22 @@ static struct cam_ife_csid_ver2_common_reg_info
 								CAM_IFE_CSID_CAP_RUP_MISS,
 
 	.top_top2_irq_mask                            = 0x80000000,
+	.debug_mup_path_shift_map = {
+		BIT(16), /* RDI0 */
+		BIT(17), /* RDI1 */
+		BIT(18), /* RDI2 */
+		BIT(19), /* RDI3 */
+		0,       /* RDI4 */
+		BIT(0),  /* IPP */
+		BIT(8),  /* PPP */
+		0,       /* UDI0 */
+		0,       /* UDI1 */
+		0,       /* UDI2 */
+		0,       /* IPP1 */
+		0,       /* IPP2 */
+	},
+	.dt_latch_curr_shift                     = 8,
+	.dt_latch_prev_shift                     = 0,
 };
 
 static struct cam_ife_csid_ver2_csi2_rx_reg_info
@@ -816,6 +833,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.timestamp_curr1_eof_addr             = 0x00F4,
 		.timestamp_perv0_eof_addr             = 0x00F8,
 		.timestamp_perv1_eof_addr             = 0x00FC,
+		.debug_illegal_dt_switch_addr         = 0x0170,
 
 		/* configurations */
 		.start_mode_internal                  = 0x0,
@@ -912,6 +930,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.timestamp_curr1_eof_addr            = 0x0138,
 		.timestamp_perv0_eof_addr            = 0x013C,
 		.timestamp_perv1_eof_addr            = 0x0140,
+		.debug_illegal_dt_switch_addr        = 0x0190,
 
 		/* configurations */
 		.resume_frame_boundary               = 1,

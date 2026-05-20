@@ -120,6 +120,7 @@ enum cam_isp_hw_secondary_event_type {
 	CAM_ISP_HW_SEC_EVENT_SOF,
 	CAM_ISP_HW_SEC_EVENT_EPOCH,
 	CAM_ISP_HW_SEC_EVENT_OUT_OF_SYNC_FRAME_DROP,
+	CAM_ISP_HW_SEC_EVENT_SA_DONE,
 	CAM_ISP_HW_SEC_EVENT_EVENT_MAX,
 };
 
@@ -151,6 +152,7 @@ enum cam_isp_hw_err_type {
 	CAM_ISP_HW_ERROR_CSID_ILLEGAL_DT_SWITCH       = 0x00100000,
 	CAM_ISP_HW_ERROR_DRV_VOTEUP_LATE              = 0x00200000,
 	CAM_ISP_HW_ERROR_CSID_RUP_MISS                = 0x00400000,
+	CAM_ISP_HW_ERROR_MASTER_SLAVE_SOF_CHECKER     = 0x00800000,
 };
 
 /**
@@ -383,7 +385,7 @@ struct cam_isp_path_exp_order_update_internal {
  * @mup_val:                MUP value if configured
  * @num_exp:                Num of exposures
  * @mup_en:                 Flag if dynamic sensor switch is enabled
- * @pkt_capture_chk_en:     Indicates if pkt capture is enabled for DT check
+ * @frm_dt_chk_en:          Indicates if DT check is enabled
  * @force_disable_drv:      Force to disable drv
  * @expected_leading_dt:    Expected leading DT
  * @fcg_info:               Track FCG config for further usage in config stage
@@ -410,7 +412,7 @@ struct cam_isp_prepare_hw_update_data {
 	uint32_t                                       mup_val;
 	uint32_t                                       num_exp;
 	bool                                           mup_en;
-	bool                                           pkt_capture_chk_en;
+	bool                                           frm_dt_chk_en;
 	bool                                           force_disable_drv;
 	uint32_t                                       expected_leading_dt;
 	struct cam_isp_fcg_config_info                 fcg_info;
@@ -565,6 +567,7 @@ enum cam_isp_ctx_type {
  * @timeout_val:            DRV timeout value
  * @update_drv:             This to tell DRV needs to be updated or not
  * @drv_en:                 DRV is enabled or not
+ * @drv_auto_vote_up_en:    DRV auto vote up is enabled or not
  * @is_blob_config_valid:   DV blob is valid or not
  *
  */
@@ -577,6 +580,7 @@ struct cam_isp_hw_drv_info {
 	uint32_t timeout_val;
 	bool     update_drv;
 	bool     drv_en;
+	bool     drv_auto_vote_up_en;
 	bool     is_blob_config_valid;
 };
 

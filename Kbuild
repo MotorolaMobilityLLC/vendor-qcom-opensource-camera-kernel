@@ -156,6 +156,8 @@ camera-y := \
 	drivers/cam_utils/cam_worker/cam_kthread/cam_kthread_util.o \
 	drivers/cam_utils/cam_worker/cam_worker_wrapper.o \
 	drivers/cam_utils/irq_controller/cam_irq_controller.o \
+	drivers/cam_utils/common_bus/bus_read/cam_common_rd_bus.o \
+	drivers/cam_utils/common_bus/bus_write/cam_common_wr_bus.o \
 	drivers/cam_core/cam_context.o \
 	drivers/cam_core/cam_context_utils.o \
 	drivers/cam_core/cam_node.o \

@@ -29,6 +29,9 @@
 #define CAM_CDM_WORKER_NUM_TASK           100
 
 #define CAM_CDM_CAP_PAUSE_CORE            BIT(0)
+#define CAM_CDM_CAP_NB_WAIT               BIT(1)
+#define CAM_CDM_CAP_EVENT_CNTR            BIT(2)
+#define CAM_CDM_CAP_CTX_FLUSH             BIT(3)
 
 /*
  * Macros to get prepare and get information
@@ -57,13 +60,11 @@
 #define CAM_PER_CDM_MAX_REGISTERED_CLIENTS (CAM_CDM_CLIENTS_ID_MASK + 1)
 #define CAM_CDM_INTF_MGR_MAX_SUPPORTED_CDM (CAM_CDM_HW_ID_MASK + 1)
 
-/* Number of FIFO supported on CDM */
-#define CAM_CDM_NUM_BL_FIFO 0x4
+/* Maximum number of FIFO supported across all CDM HW versions */
+#define CAM_CDM_NUM_BL_FIFO_MAX 0xa
 #define CAM_CDM_NUM_TEST_BUS 16
 
 /* Max number of register set for different CDM */
-#define CAM_CDM_BL_FIFO_REG_NUM 0x4
-#define CAM_CDM_BL_FIFO_IRQ_REG_NUM 0x4
 #define CAM_CDM_BL_FIFO_PENDING_REQ_REG_NUM 0x2
 #define CAM_CDM_SCRATCH_REG_NUM 0xc
 #define CAM_CDM_COMP_WAIT_STATUS_REG_NUM 0x2
@@ -290,6 +291,50 @@ struct cam_cdm_comp_wait_status {
 };
 
 /**
+ * struct cam_cdm_nb_wait_regs - CDM non-blocking wait status registers
+ *
+ * @nb_wait_status0: register offset for NB_WAIT status (waiting event bitmap)
+ * @nb_wait_status1: register offset for NB_WAIT status 1 (waiting event bitmap)
+ * @nb_wait_status2: register offset for NB_WAIT status 2 (settings ID info)
+ */
+struct cam_cdm_nb_wait_regs {
+	uint32_t nb_wait_status0;
+	uint32_t nb_wait_status1;
+	uint32_t nb_wait_status2;
+};
+
+/**
+ * struct cam_cdm_ctx_flush_regs - CDM per-context flush registers
+ *
+ * @ctx_flush_cfg:          register offset to configure context ID for flush
+ * @ctx_flush_en:           register offset to trigger context flush
+ * @last_ctx_flush_bl_base: register offset to read last flushed BL base address
+ * @last_ctx_flush_bl_len:  register offset to read last flushed BL length/tag
+ * @last_ctx_flush_bl_cid:  register offset to read last flushed BL context ID
+ *                          and active status
+ */
+struct cam_cdm_ctx_flush_regs {
+	uint32_t ctx_flush_cfg;
+	uint32_t ctx_flush_en;
+	uint32_t last_ctx_flush_bl_base;
+	uint32_t last_ctx_flush_bl_len;
+	uint32_t last_ctx_flush_bl_cid;
+};
+
+/**
+ * struct cam_cdm_arb_priority_regs - CDM arbitration priority config registers
+ *
+ * @arb_priority_cfg0: register offset to configure RR priority masks for
+ *                     contexts 0-7 (4 bits per context)
+ * @arb_priority_cfg1: register offset to configure RR priority masks for
+ *                     contexts 8-9 (4 bits per context)
+ */
+struct cam_cdm_arb_priority_regs {
+	uint32_t arb_priority_cfg0;
+	uint32_t arb_priority_cfg1;
+};
+
+/**
  * struct cam_cdm_common_reg_data - structure for register data
  *
  * @num_bl_fifo:            number of FIFO are there in CDM
@@ -297,6 +342,9 @@ struct cam_cdm_comp_wait_status {
  * @num_bl_pending_req_reg: number of pending_requests register in CDM
  * @num_scratch_reg:        number of scratch registers in CDM
  * @capabilities:           If some newer features are supported on target
+ * @reset_val:              value to write to rst_cmd for a full HW reset
+ * @fifo_id_shift:          bit shift in rst_cmd for per-FIFO reset bits
+ * @version:                CDM HW version (enum cam_cdm_hw_version value)
  */
 struct cam_cdm_common_reg_data {
 	uint32_t num_bl_fifo;
@@ -304,6 +352,9 @@ struct cam_cdm_common_reg_data {
 	uint32_t num_bl_pending_req_reg;
 	uint32_t num_scratch_reg;
 	uint32_t capabilities;
+	uint32_t reset_val;
+	uint32_t fifo_id_shift;
+	uint32_t version;
 };
 
 /**
@@ -344,10 +395,17 @@ struct cam_cdm_common_reg_data {
  * @bus_misr_cfg1:             Offset to select MISR for reading signature
  * @bus_misr_rd_val:           Offset to read MISR signature
  * @spare:                     Spare register
- * @priority_group_bit_offset: Offset to read priority group bits
+ * @priority_group_bit_offset: Offset to read priority group bits in CORE_CFG
+ *                             (set to 0 if priority is configured via arb_priority_reg)
  * @core_enable_mask:          Mask to enable CDM core
  * @pause_core_done_mask:      Mask to check if pause core operation is done
  * @pause_core_enable_mask:    Mask to enable pause core operation
+ * @current_bl_cid:            Offset to read current BL context ID (CDM 3.0+)
+ * @ctx_flush_reg:             Per-context flush registers (CDM 3.0+)
+ * @arb_priority_reg:          Arbitration priority config registers (CDM 3.0+)
+ * @err_status_nb_wait:        Offset to read NB_WAIT error status (CDM 3.0+)
+ * @err_status_event_cntr_overflow: Offset to read event counter overflow error
+ *                             status (CDM 3.0+)
  */
 struct cam_cdm_common_regs {
 	const struct cam_version_reg *cam_version;
@@ -391,6 +449,11 @@ struct cam_cdm_common_regs {
 	uint32_t core_enable_mask;
 	uint32_t pause_core_done_mask;
 	uint32_t pause_core_enable_mask;
+	uint32_t current_bl_cid;
+	const struct cam_cdm_ctx_flush_regs *ctx_flush_reg;
+	const struct cam_cdm_arb_priority_regs *arb_priority_reg;
+	uint32_t err_status_nb_wait;
+	uint32_t err_status_event_cntr_overflow;
 };
 
 /**
@@ -399,13 +462,15 @@ struct cam_cdm_common_regs {
  * @cmn_reg:             pointer to structure to get common registers of a CDM
  * @bl_fifo_reg:         pointer to structure to get BL_FIFO registers of a CDM
  * @irq_reg:             pointer to structure to get IRQ registers of a CDM
+ * @nb_wait:             per-FIFO NB_WAIT status registers (CDM 3.0+)
  * @reg_data:            pointer to structure to reg_data related to CDM
  *                       registers
  */
 struct cam_cdm_hw_reg_offset {
 	const struct cam_cdm_common_regs *cmn_reg;
-	const struct cam_cdm_bl_fifo_regs *bl_fifo_reg[CAM_CDM_BL_FIFO_REG_NUM];
-	const struct cam_cdm_irq_regs *irq_reg[CAM_CDM_BL_FIFO_IRQ_REG_NUM];
+	const struct cam_cdm_bl_fifo_regs *bl_fifo_reg[CAM_CDM_NUM_BL_FIFO_MAX];
+	const struct cam_cdm_irq_regs *irq_reg[CAM_CDM_NUM_BL_FIFO_MAX];
+	const struct cam_cdm_nb_wait_regs *nb_wait[CAM_CDM_NUM_BL_FIFO_MAX];
 	const struct cam_cdm_common_reg_data *reg_data;
 };
 
@@ -462,6 +527,7 @@ enum cam_cdm_hw_version {
 	CAM_CDM_VERSION_2_0 = 0x20000000,
 	CAM_CDM_VERSION_2_1 = 0x20010000,
 	CAM_CDM_VERSION_2_2 = 0x20020000,
+	CAM_CDM_VERSION_3_0 = 0x30000000,
 	CAM_CDM_VERSION_MAX,
 };
 
@@ -556,6 +622,8 @@ struct cam_cdm_bl_fifo {
  * @bl_tag:              slot value at which the next bl cmd will be written
  *                       in case of virtual CDM
  * @num_active_clients:  Number of currently active clients
+ * @active_fifo_mask:    Bitmask of active HW FIFO indices; bit N set means
+ *                       bl_fifo[N] is valid and its registers may be programmed
  */
 
 struct cam_cdm {
@@ -566,7 +634,7 @@ struct cam_cdm {
 	struct cam_cdm_hw_reg_offset   *offsets;
 	struct cam_cdm_utils_ops       *ops;
 	struct cam_cdm_client          *clients[CAM_PER_CDM_MAX_REGISTERED_CLIENTS];
-	struct cam_cdm_bl_fifo         bl_fifo[CAM_CDM_BL_FIFO_MAX];
+	struct cam_cdm_bl_fifo         *bl_fifo;
 	unsigned long                  cdm_status;
 	struct cam_hw_version          version;
 	struct cam_iommu_handle        iommu_hdl;
@@ -574,6 +642,7 @@ struct cam_cdm {
 	uint32_t                       hw_version;
 	uint32_t                       hw_family_version;
 	uint32_t                       cpas_handle;
+	uint32_t                       active_fifo_mask;
 	enum cam_cdm_id                id;
 	enum cam_cdm_flags             flags;
 	enum cam_cdm_arbitration       arbitration;
@@ -584,10 +653,11 @@ struct cam_cdm {
 /* struct cam_cdm_private_dt_data - CDM hw custom dt data */
 struct cam_cdm_private_dt_data {
 	const char  *dt_cdm_client_name[CAM_PER_CDM_MAX_REGISTERED_CLIENTS];
-	uint32_t    fifo_depth[CAM_CDM_BL_FIFO_MAX];
+	uint32_t    *fifo_depth;
 	uint32_t    dt_num_supported_clients;
 	uint32_t    pid;
 	uint32_t    mid;
+	uint32_t    num_bl_fifo;
 	bool        dt_cdm_shared;
 	bool        config_fifo;
 	bool        is_single_ctx_cdm;

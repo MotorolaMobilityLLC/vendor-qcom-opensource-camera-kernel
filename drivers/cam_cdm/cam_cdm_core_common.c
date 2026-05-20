@@ -697,7 +697,8 @@ int cam_cdm_process_cmd(void *hw_priv,
 		CAM_DBG(CAM_CDM, "Trying to acquire client=%s in hw idx=%d",
 			data->identifier, core->index);
 
-		if (data->priority >= CAM_CDM_BL_FIFO_MAX) {
+		if (core->id != CAM_CDM_VIRTUAL &&
+				!(core->active_fifo_mask & BIT(data->priority))) {
 			mutex_unlock(&cdm_hw->hw_mutex);
 			CAM_ERR(CAM_CDM,
 				"Invalid priority requested %d",

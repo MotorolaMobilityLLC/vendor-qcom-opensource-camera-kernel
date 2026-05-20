@@ -832,7 +832,7 @@ static int cam_common_wr_bus_syscache_update(uint32_t *bus_ctx_hdl,
 	return 0;
 }
 
-static int cam_common_bus_wr_get_mode(uint32_t mode,
+int cam_common_bus_wr_get_mode(uint32_t mode,
 	uint64_t log_type)
 {
 	switch (mode) {
@@ -847,6 +847,115 @@ static int cam_common_bus_wr_get_mode(uint32_t mode,
 			"Unsupported bus write mode %u, defaulting to frame based", mode);
 		return 1;
 	}
+}
+
+uint32_t cam_common_bus_wr_get_ubwc_cfa_format_val(
+	uint32_t fmt,
+	uint32_t *ubwc_cfa_format_val,
+	uint32_t num_entries,
+	uint64_t log_type)
+{
+	if (!ubwc_cfa_format_val) {
+		CAM_ERR(log_type,
+			"NULL ubwc_cfa_format_val array pointer, defaulting to 1x1");
+		return CAM_UBWC_CFA_FORMAT_1x1;
+	}
+
+	if (fmt >= num_entries) {
+		CAM_WARN(log_type,
+			"Unsupported UBWC CFA format %u, defaulting to 1x1", fmt);
+		return ubwc_cfa_format_val[CAM_UBWC_CFA_FORMAT_1x1];
+	}
+
+	return ubwc_cfa_format_val[fmt];
+}
+
+uint32_t cam_common_bus_wr_get_ubwc_bpp_indicator_val(
+	uint32_t bpp,
+	uint32_t *bpp_indicator_val,
+	uint32_t num_entries,
+	uint64_t log_type)
+{
+	if (!bpp_indicator_val) {
+		CAM_ERR(log_type,
+			"NULL bpp_indicator array pointer, defaulting to 10bpp");
+		return CAM_UBWC_BPP_10;
+	}
+
+	if (bpp >= num_entries) {
+		CAM_WARN(log_type,
+			"Unsupported UBWC BPP %u, defaulting to 10bpp", bpp);
+		return bpp_indicator_val[CAM_UBWC_BPP_10];
+	}
+
+	return bpp_indicator_val[bpp];
+}
+
+uint32_t cam_common_bus_wr_get_ubwc_lossy_mode_val(
+	uint32_t lossy_mode,
+	uint32_t *lossy_mode_val,
+	uint32_t num_entries,
+	uint64_t log_type)
+{
+	if (!lossy_mode_val) {
+		CAM_ERR(log_type,
+			"NULL lossy_mode_val array pointer, defaulting to lossless");
+		return CAM_UBWC_LOSSY_MODE_LOSSLESS;
+	}
+
+	if (lossy_mode >= num_entries) {
+		CAM_WARN(log_type,
+			"Unsupported UBWC lossy mode %u, defaulting to lossless",
+			lossy_mode);
+		return lossy_mode_val[CAM_UBWC_LOSSY_MODE_LOSSLESS];
+	}
+
+	return lossy_mode_val[lossy_mode];
+}
+
+uint32_t cam_common_bus_wr_get_ubwc_ver_val(
+	uint32_t ver,
+	const uint32_t *ubwc_ver_val,
+	uint32_t num_entries,
+	union cam_bus_wr_ubwc_ver ver_supported,
+	uint64_t log_type)
+{
+	if (!ubwc_ver_val) {
+		CAM_ERR(log_type,
+			"NULL ubwc_ver_val array pointer, defaulting to UBWC 3.0");
+		return CAM_UBWC_VER_3_0;
+	}
+
+	if (ver >= num_entries || !(ver_supported.dword & BIT(ver))) {
+		CAM_WARN(log_type,
+			"Unsupported UBWC version %u, defaulting to UBWC 3.0", ver);
+		return ubwc_ver_val[CAM_UBWC_VER_3_0];
+	}
+
+	return ubwc_ver_val[ver];
+}
+
+uint32_t cam_common_bus_wr_get_ubwc_format_val(
+	uint32_t fmt,
+	const uint32_t *ubwc_format_val,
+	uint32_t num_entries,
+	union cam_bus_wr_ubwc_format ubwc_format_supported,
+	uint64_t log_type)
+{
+	if (!ubwc_format_val) {
+		CAM_ERR(log_type,
+			"NULL ubwc_format_val array pointer, defaulting to NV12_Y");
+		return CAM_UBWC_FORMAT_NV12_Y;
+	}
+
+	if (fmt >= num_entries ||
+		!((ubwc_format_supported.dword >> fmt) & 1)) {
+		CAM_WARN(log_type,
+			"Unsupported UBWC format %u, defaulting to NV12_Y", fmt);
+		return ubwc_format_val[CAM_UBWC_FORMAT_NV12_Y];
+	}
+
+	return ubwc_format_val[fmt];
 }
 
 static int cam_common_wr_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
@@ -903,7 +1012,7 @@ static int cam_common_wr_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 		stream_plane_cfg = &stream_cfg->stream_cfg[i];
 		val = 0;
 
-		if (stream_plane_cfg->wm_enable)
+		if (stream_plane_cfg->wm_enable == CAM_IFACE_CTRL_ENABLE)
 			val |= BIT(shift_mask_info->client_en_bit);
 		if (stream_plane_cfg->feature_en_mask & CAM_COMMON_WR_VIRTUAL_FRAME_EN)
 			val |= BIT(shift_mask_info->virtual_frame_en_bit);
@@ -1125,8 +1234,10 @@ static int cam_common_wr_bus_ubwc_update(uint32_t *bus_ctx_hdl,
 
 		/* UBWC mode configuration */
 		val = 0;
-		val |= ubwc_planar_cfg->ubwc_en << shift_mask_info->ubwc_en_bit;
-		val |= ubwc_planar_cfg->compress_en << shift_mask_info->ubwc_compress_en_bit;
+		if (ubwc_planar_cfg->ubwc_en == CAM_IFACE_CTRL_ENABLE)
+			val |= BIT(shift_mask_info->ubwc_en_bit);
+		if (ubwc_planar_cfg->compress_en == CAM_IFACE_CTRL_ENABLE)
+			val |= BIT(shift_mask_info->ubwc_compress_en_bit);
 		val |= (ubwc_planar_cfg->format_desc & shift_mask_info->ubwc_format_desc_mask)
 			<< shift_mask_info->ubwc_format_desc_shift;
 		val |= (ubwc_planar_cfg->bpp_indicator & shift_mask_info->ubwc_bpp_indicator_mask)

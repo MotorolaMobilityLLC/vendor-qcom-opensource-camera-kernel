@@ -75,9 +75,6 @@ enum cam_ife_ctx_master_type {
 /* Maximum DRV request depth */
 #define MAX_DRV_REQUEST_DEPTH  8
 
-/* Global Counter has frequency 19.2 Mhz */
-#define GC_FREQUENCY_IN_KHZ  19200
-
 /* Trigger single out of sync debugfs */
 #define CAM_IFE_CTX_TRIGGER_SINGLE_OUT_OF_SYNC_CFG 1
 
@@ -151,6 +148,8 @@ struct cam_isp_reg_read_evt_param {
  * @is_csid_perf_cnt_enabled:    Flag to indicate if csid perf counter debug is enabled
  * @use_last_consumed_addr:      Use last consumed addr scheme to verify buf dones
  * @ignore_skip_reg_dump:        Flag to ignore skip regdump data
+ * @enable_csid_sa_profile_mode: Enable CSID sensor analyzer profile mode
+ * @csid_sa_line_offset_cnt:     Line offset count value for analyzer profile mode
  */
 struct cam_ife_hw_mgr_debug {
 	struct dentry  *dentry;
@@ -190,6 +189,8 @@ struct cam_ife_hw_mgr_debug {
 	bool           is_csid_perf_cnt_enabled;
 	bool           use_last_consumed_addr;
 	bool           ignore_skip_reg_dump;
+	bool           enable_csid_sa_profile_mode;
+	uint32_t       csid_sa_line_offset_cnt;
 };
 
 /**
@@ -467,6 +468,10 @@ struct cam_cmd_buf_desc_addr_len {
  *                          non-faulting.
  * @flags                   Flags pertainting to this ctx
  * @is_init_drv_cfg_received: Indicate if init drv config has received
+ * @sa_data_available       Flag to indicate sensor analyzer data is available
+ * @sa_read_in_progress     Flag to indicate sensor analyzer data reading in progress
+ * @sa_read_complete        Indicator for sensor analyzer data read complete
+ *
  */
 struct cam_ife_hw_mgr_ctx {
 	struct list_head                           list;
@@ -542,6 +547,9 @@ struct cam_ife_hw_mgr_ctx {
 	struct cam_ife_hw_mgr_ctx_flags            flags;
 	uint8_t                                    wr_per_req_index;
 	bool                                       is_init_drv_cfg_received;
+	atomic_t                                   sa_data_available;
+	atomic_t                                   sa_read_in_progress;
+	struct completion                          sa_read_complete;
 };
 
 /**

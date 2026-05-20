@@ -140,13 +140,23 @@ int cam_cdm_soc_load_dt_private(struct platform_device *pdev,
 		num_fifo_entries = of_property_count_u32_elems(
 			pdev->dev.of_node,
 			"fifo-depths");
-		if (num_fifo_entries != CAM_CDM_NUM_BL_FIFO) {
+		if (num_fifo_entries <= 0 ||
+			num_fifo_entries > CAM_CDM_BL_FIFO_MAX) {
 			CAM_ERR(CAM_CDM,
-				"Wrong number of configurable FIFOs %d",
-				num_fifo_entries);
+				"Invalid number of configurable FIFOs %d (max %d)",
+				num_fifo_entries, CAM_CDM_BL_FIFO_MAX);
 			rc = -EINVAL;
 			goto end;
 		}
+
+		cdm_pvt_data->num_bl_fifo = (uint32_t)num_fifo_entries;
+		cdm_pvt_data->fifo_depth = CAM_MEM_ZALLOC_ARRAY(cdm_pvt_data->num_bl_fifo,
+			sizeof(*cdm_pvt_data->fifo_depth), GFP_KERNEL);
+		if (!cdm_pvt_data->fifo_depth) {
+			rc = -ENOMEM;
+			goto end;
+		}
+
 		for (i = 0; i < num_fifo_entries; i++) {
 			rc = of_property_read_u32_index(pdev->dev.of_node,
 				"fifo-depths", i, &cdm_pvt_data->fifo_depth[i]);
@@ -154,18 +164,22 @@ int cam_cdm_soc_load_dt_private(struct platform_device *pdev,
 				CAM_ERR(CAM_CDM,
 					"Unable to read fifo-depth rc %d",
 					rc);
+				CAM_MEM_FREE(cdm_pvt_data->fifo_depth);
+				cdm_pvt_data->fifo_depth = NULL;
 				goto end;
 			}
 			CAM_DBG(CAM_CDM, "FIFO%d depth is %d",
 				i, cdm_pvt_data->fifo_depth[i]);
 		}
 	} else {
-		for (i = 0; i < CAM_CDM_BL_FIFO_MAX; i++) {
-			cdm_pvt_data->fifo_depth[i] =
-				CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT;
-			CAM_DBG(CAM_CDM, "FIFO%d depth is %d",
-				i, cdm_pvt_data->fifo_depth[i]);
-		}
+		/*
+		 * num_bl_fifo == 0 signals that the HW default should be used.
+		 * The actual count and fifo_depth allocation will be done in
+		 * cam_hw_cdm_soc_get_dt_properties() once the HW reg offsets
+		 * are known.
+		 */
+		cdm_pvt_data->num_bl_fifo = 0;
+		cdm_pvt_data->fifo_depth = NULL;
 	}
 end:
 	return rc;
@@ -178,6 +192,8 @@ int cam_hw_cdm_soc_get_dt_properties(struct cam_hw_info *cdm_hw,
 	struct cam_hw_soc_info *soc_ptr;
 	const struct of_device_id *id;
 	struct cam_cdm *cdm_core = NULL;
+	struct cam_cdm_private_dt_data *pvt = NULL;
+	uint32_t hw_num_fifo;
 
 	if (!cdm_hw  || (cdm_hw->soc_info.soc_private)
 		|| !(cdm_hw->soc_info.pdev))
@@ -220,10 +236,44 @@ int cam_hw_cdm_soc_get_dt_properties(struct cam_hw_info *cdm_hw,
 
 	CAM_DBG(CAM_CDM, "name %s", cdm_core->name);
 
+	/*
+	 * Finalize the number of BL FIFOs to configure.
+	 * Now that HW offsets are known, we can validate the DTSI-requested
+	 * count against the hardware capability.
+	 */
+	pvt = (struct cam_cdm_private_dt_data *)soc_ptr->soc_private;
+	hw_num_fifo = cdm_core->offsets->reg_data->num_bl_fifo;
+
+	if (pvt->num_bl_fifo == 0) {
+		/* Non-config-fifo: use all FIFOs the HW supports */
+		pvt->num_bl_fifo = hw_num_fifo;
+		pvt->fifo_depth = CAM_MEM_ZALLOC_ARRAY(pvt->num_bl_fifo,
+			sizeof(*pvt->fifo_depth), GFP_KERNEL);
+		if (!pvt->fifo_depth) {
+			rc = -ENOMEM;
+			goto error;
+		}
+	} else if (pvt->num_bl_fifo > hw_num_fifo) {
+		CAM_ERR(CAM_CDM,
+			"DTSI requests %u FIFOs but HW %s only supports %u",
+			pvt->num_bl_fifo, cdm_core->name, hw_num_fifo);
+		CAM_MEM_FREE(pvt->fifo_depth);
+		pvt->fifo_depth = NULL;
+		rc = -EINVAL;
+		goto error;
+	}
+
+	CAM_DBG(CAM_CDM, "%s: configuring %u of %u HW FIFOs",
+		cdm_core->name, pvt->num_bl_fifo, hw_num_fifo);
+
 	goto end;
 
 error:
-	rc = -EINVAL;
+	if (soc_ptr->soc_private) {
+		pvt = (struct cam_cdm_private_dt_data *)soc_ptr->soc_private;
+		CAM_MEM_FREE(pvt->fifo_depth);
+		pvt->fifo_depth = NULL;
+	}
 	CAM_MEM_FREE(soc_ptr->soc_private);
 	soc_ptr->soc_private = NULL;
 end:

@@ -96,6 +96,56 @@
 #define CAM_COMMON_BUS_WR_MODE_LINE_BASED      1
 #define CAM_COMMON_BUS_WR_MODE_INDEX_BASED     2
 
+/* cam_iface_ctrl - Generic interface control to enable or disable */
+#define CAM_IFACE_CTRL_DISABLE  0
+#define CAM_IFACE_CTRL_ENABLE   1
+
+/* cam_ubwc_cfa_format - UBWC CFA format descriptor for TBAYER10 formats */
+#define CAM_UBWC_CFA_FORMAT_1x1  0
+#define CAM_UBWC_CFA_FORMAT_2x2  1
+#define CAM_UBWC_CFA_FORMAT_3x3  2
+#define CAM_UBWC_CFA_FORMAT_4x4  3
+
+/* cam_ubwc_bpp - UBWC bits-per-pixel indicator */
+#define CAM_UBWC_BPP_10   0
+#define CAM_UBWC_BPP_12   1
+#define CAM_UBWC_BPP_14   2
+#define CAM_UBWC_BPP_16   3
+
+/* cam_ubwc_format - UBWC supported format */
+#define CAM_UBWC_FORMAT_NV12_Y      0
+#define CAM_UBWC_FORMAT_NV12_UV     1
+#define CAM_UBWC_FORMAT_TP10_Y      2
+#define CAM_UBWC_FORMAT_TP10_UV     3
+#define CAM_UBWC_FORMAT_NV12_4R_Y   4
+#define CAM_UBWC_FORMAT_NV12_4R_UV  5
+#define CAM_UBWC_FORMAT_P010_Y      6
+#define CAM_UBWC_FORMAT_P010_UV     7
+#define CAM_UBWC_FORMAT_P016_Y      8
+#define CAM_UBWC_FORMAT_P016_UV     9
+#define CAM_UBWC_FORMAT_BAYER_TP10  10
+#define CAM_UBWC_FORMAT_P012_Y      11
+#define CAM_UBWC_FORMAT_P012_UV     12
+#define CAM_UBWC_FORMAT_G016_Y      13
+#define CAM_UBWC_FORMAT_G016_UV     14
+#define CAM_UBWC_FORMAT_BAYER16     15
+
+/* cam_ubwc_ver - UBWC Versions */
+#define CAM_UBWC_VER_3_0  1
+#define CAM_UBWC_VER_4_0  2
+#define CAM_UBWC_VER_4_4  3
+#define CAM_UBWC_VER_5_0  4
+#define CAM_UBWC_VER_6_0  5
+#define CAM_UBWC_VER_7_0  6
+#define CAM_UBWC_VER_7_1  7
+
+/* cam_ubwc_lossy_mode - UBWC lossy mode.
+ * Selects between lossless and lossy compression. Lossy mode
+ * is only supported from UBWC 3.0 onwards.
+ */
+#define CAM_UBWC_LOSSY_MODE_LOSSLESS  0
+#define CAM_UBWC_LOSSY_MODE_LOSSY     1
+
 /* Definitions for CFG TYPE  START*/
 #define CAM_COMMON_INVALID_CFG_TYPE            0
 
@@ -351,6 +401,9 @@ struct cam_iommu_handle {
 #define CAM_FORMAT_GBR_LINEAR_PLAIN16_16        62
 #define CAM_FORMAT_GBR_UBWC_P016                63
 #define CAM_FORMAT_BAYER_UBWC_P016              64
+#define CAM_FORMAT_UBWC_G016_Y                  65
+#define CAM_FORMAT_UBWC_G016_UV                 66
+#define CAM_FORMAT_UBWC_BAYER16                 67
 
 /* This macro is deprecated and no longer needed */
 #define CAM_FORMAT_MAX                          51
@@ -433,6 +486,14 @@ struct cam_iommu_handle {
 /* synx test cmd types */
 #define CAM_SYNX_TEST_CMD_TYPE_CORE_CTRL       1
 #define CAM_SYNX_TEST_CMD_TYPE_SYNX_CMD        2
+
+/* Macros for populating fence info */
+#define CAM_NUM_HW_MAX     16
+#define CAM_NUM_ID_MAX     32
+
+/* Macros for populating supported fencing modes */
+#define CAM_HW_FENCE_FRAME_BASED    BIT(0)
+#define CAM_HW_FENCE_SLICE_BASED    BIT(1)
 
 /**
  * struct cam_plane_cfg - Plane configuration info
@@ -1409,20 +1470,17 @@ struct cam_common_wr_hfr_cfg {
  * Place holder for UBWC configuration
  *
  * @version:                     Struct version
- * @ubwc_ver:                    UBWC version
- * @ubwc_en:                     UBWC enable flag
- * @compress_en:                 Compression Enable Flag
- * @format_desc:                 Format Descriptor
- * @bpp_indicator:               BPP Indicator
- * @ubwc_format:                 UBWC Format of the data. It
- *                               is different from the packer_format
- *                               which is programmed to the HW.
- *                               Should have its value derived based
- *                               on the macro CAM_FORMAT_BASE.
+ * @ubwc_ver:                    UBWC version, see CAM_UBWC_VER_* macros
+ * @ubwc_en:                     UBWC enable/disable control, see CAM_IFACE_CTRL_* macros
+ * @compress_en:                 Compression enable/disable control, see CAM_IFACE_CTRL_* macros
+ * @format_desc:                 UBWC CFA format descriptor for TBAYER10 formats,
+ *                               see CAM_UBWC_CFA_FORMAT_* macros
+ * @bpp_indicator:               Bits-per-pixel indicator, see CAM_UBWC_BPP_* macros
+ * @ubwc_format:                 UBWC format, see CAM_UBWC_FORMAT_* macros
  * @meta_stride:                 Stride
  * @gen_stats_en:                General Stats Enable flag
  * @stats_reset:                 Stats reset
- * @lossy_mode:                  Lossy threshold
+ * @lossy_mode:                  Lossy mode select, see CAM_UBWC_LOSSY_MODE_* macros
  * @min_delta_dark:              Minimum dark delta
  * @bright_delta_dark:           Bright and dark delta
  * @count_thresh_min:            Counter for minimum threshold
@@ -1510,7 +1568,7 @@ struct cam_common_sys_cache_cfg {
  * Place holder for write ports for each plane
  *
  * @version:               Struct version
- * @wm_enable:             Enable/Disable WM
+ * @wm_enable:             Write master enable/disable control, see CAM_IFACE_CTRL_* macros
  * @mode:                  Mode in which the port works:
  *                              Frame Based: CAM_COMMON_BUS_WR_MODE_FRAME_BASED
  *                              Line Based:  CAM_COMMON_BUS_WR_MODE_LINE_BASED
@@ -1653,7 +1711,7 @@ struct cam_common_bus_wr_blob_config {
  * Place holder for Read ports UBWC configuration
  *
  * @version:                     Struct version
- * @ubwc_ver:                    UBWC version
+ * @ubwc_ver:                    UBWC version, see CAM_UBWC_VER_* macros
  * @ubwc_en:                     UBWC enable flag
  * @compress_en:                 Compression Enable Flag
  * @ubwc_format:                 UBWC Format of the data. It
@@ -1799,4 +1857,63 @@ struct cam_common_bus_rd_blob_config {
 	__u32                                num_ports;
 	struct cam_common_bus_rd_port_config port_cfg[];
 } __attribute__((__packed__));
+
+/*
+ * struct cam_hw_fence_session_info - Session hdl
+ *        pertaining to each session for respective
+ *        HW cores, for some cores certain fields hold
+ *        no meaning
+ *
+ * @dev_type:             Indicating the HW type CAM_ISP_IFE0_HW, CAM_ISP_TFE0_HW
+ *                        CAM_ICP_DEV_TYPE_ICP, CAM_ISP_IFE0_LITE_HW, etc.
+ * @client_ipcc_id:       Indicates client IPCC ID if applicable
+ * @supported_modes:      Frame/Slice or both
+ * @resource_type:        Indicates the port, referenced from the UAPI
+ * @session_cookie:       Fence session cookie pertaining to this HW and group
+ * @source_group:         source group info
+ * @plane:                Plane information
+ * @hw_context:           HW contxet
+ * @spare_params:         Spare params for future use
+ *
+ */
+struct cam_hw_fence_session_info {
+	__u32                               dev_type;
+	__u32                               client_ipcc_id;
+	__u32                               supported_modes;
+	__u32                               resource_type;
+	__u32                               session_cookie;
+	__u32                               source_group;
+	__u32                               plane;
+	__u32                               hw_context;
+	struct cam_spare_params             spare_params;
+};
+
+/**
+ * struct cam_hw_fence_device_info - HW fence info for each hw fence/synx
+ *        session for different camera HW blocks. This will help identify
+ *        the session for which a fence needs to be created
+ *
+ * @version:              Struct version
+ * @fencing_type:         If this HW supports HW level fencing or not, and
+ *                        the protocol it supports HW fencing/synx/..
+ * @num_valid_hws:        Number of HWs for which fence_info is populated
+ * @num_resources_per_hw: It indicates number of resources per HW for which
+ *                        fence_info is populated
+ * @reserved:             64 bit alignment padding
+ * @spare_params:         Spare params for future usage
+ * @fence_session_info:   This is a 2D table where the row indicates
+ *                        the HW type (CAM_ISP_IFE0_HW,
+ *                        CAM_ICP_DEV_TYPE_ICP, CAM_ISP_IFE0_LITE_HW, etc.).
+ *                        Each column here would represent the group, if any
+ *                        applicable to the type of HW
+ */
+struct cam_hw_fence_device_info {
+	__u32                               version;
+	__u32                               fencing_type;
+	__u32                               num_valid_hws;
+	__u32                               reserved;
+	__u32                               num_resources_per_hw[CAM_NUM_HW_MAX];
+	struct cam_spare_params             spare_params;
+	struct cam_hw_fence_session_info    fence_info[CAM_NUM_HW_MAX][CAM_NUM_ID_MAX];
+};
 #endif /* __UAPI_CAM_DEFS_H__ */

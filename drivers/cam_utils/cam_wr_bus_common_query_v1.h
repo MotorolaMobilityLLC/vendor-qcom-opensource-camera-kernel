@@ -420,6 +420,44 @@ union cam_bus_wr_ubwc_format {
 } __attribute((aligned(4)));
 
 /**
+ * struct cam_bus_wr_ubwc_ver_mask - Supported UBWC versions bitmask.
+ * Each bit position is indexed by the CAM_UBWC_VER_* UAPI identifier.
+ * Used only for capability checking; the HW register encoding is
+ * maintained separately in cam_ubwc_ver_to_hw_val[] (cam_common_wr_bus.c).
+ *
+ * @ver_3_0:   BIT(CAM_UBWC_VER_3_0)
+ * @ver_4_0:   BIT(CAM_UBWC_VER_4_0)
+ * @ver_4_4:   BIT(CAM_UBWC_VER_4_4)
+ * @ver_5_0:   BIT(CAM_UBWC_VER_5_0)
+ * @ver_6_0:   BIT(CAM_UBWC_VER_6_0)
+ * @ver_7_0:   BIT(CAM_UBWC_VER_7_0)
+ * @ver_7_1:   BIT(CAM_UBWC_VER_7_1)
+ * @reserved:  BIT_31:BIT_8
+ */
+struct cam_bus_wr_ubwc_ver_mask {
+	uint32_t reserved_0 : 1;
+	uint32_t ver_3_0    : 1;
+	uint32_t ver_4_0    : 1;
+	uint32_t ver_4_4    : 1;
+	uint32_t ver_5_0    : 1;
+	uint32_t ver_6_0    : 1;
+	uint32_t ver_7_0    : 1;
+	uint32_t ver_7_1    : 1;
+	uint32_t reserved   : 24;
+} __attribute((aligned(4)));
+
+/**
+ * union cam_bus_wr_ubwc_ver - Supported UBWC versions.
+ *
+ * @bits:  Bit fields for each supported version.
+ * @dword: Raw dword for bitmask operations.
+ */
+union cam_bus_wr_ubwc_ver {
+	struct cam_bus_wr_ubwc_ver_mask  bits;
+	uint32_t                         dword;
+} __attribute((aligned(4)));
+
+/**
  * struct cam_bus_wr_client - Place holder for Bus Clients.
  *
  * @info:                 Info about the client.

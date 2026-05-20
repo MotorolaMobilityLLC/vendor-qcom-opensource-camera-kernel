@@ -10,6 +10,46 @@
 #include "cam_vfe_bus_ver3.h"
 #include "cam_irq_controller.h"
 
+/*
+ * enum cam_tfe_common_v1_bus_client - Bus write client indices for TFE common_v1.
+ * These indices correspond to the bus_client_reg[] array order defined in
+ * tfe_common_reg_v1_bus_hw_info and are specific to the common_v1 layout.
+ */
+enum cam_tfe_common_v1_bus_client {
+	TFE_BUS_CLIENT_FULL_Y          = 0,
+	TFE_BUS_CLIENT_FULL_C          = 1,
+	TFE_BUS_CLIENT_DS4_Y           = 2,
+	TFE_BUS_CLIENT_DS4_C           = 3,
+	TFE_BUS_CLIENT_DS16_Y          = 4,
+	TFE_BUS_CLIENT_DS16_C          = 5,
+	TFE_BUS_CLIENT_FD_Y            = 6,
+	TFE_BUS_CLIENT_FD_C            = 7,
+	TFE_BUS_CLIENT_PIXEL_RAW       = 8,
+	TFE_BUS_CLIENT_STATS_AEC_BE    = 9,
+	TFE_BUS_CLIENT_STATS_AEC_BHIST = 10,
+	TFE_BUS_CLIENT_STATS_TL_BG     = 11,
+	TFE_BUS_CLIENT_STATS_AWB_BG    = 12,
+	TFE_BUS_CLIENT_STATS_AWB_BFW   = 13,
+	TFE_BUS_CLIENT_STATS_AF_BHIST  = 14,
+	TFE_BUS_CLIENT_STATS_ALSC      = 15,
+	TFE_BUS_CLIENT_STATS_BAYER_RS  = 16,
+	TFE_BUS_CLIENT_STATS_TMC_BHIST = 17,
+	TFE_BUS_CLIENT_PDAF_0          = 18,
+	TFE_BUS_CLIENT_PDAF_1          = 19,
+	TFE_BUS_CLIENT_PDAF_2          = 20,
+	TFE_BUS_CLIENT_PDAF_3          = 21,
+	TFE_BUS_CLIENT_PDAF_4          = 22,
+	TFE_BUS_CLIENT_RDI_0           = 23,
+	TFE_BUS_CLIENT_RDI_1           = 24,
+	TFE_BUS_CLIENT_RDI_2           = 25,
+	TFE_BUS_CLIENT_RDI_3           = 26,
+	TFE_BUS_CLIENT_RDI_4           = 27,
+	TFE_BUS_CLIENT_FD_SECURE_Y     = 28,
+	TFE_BUS_CLIENT_FD_SECURE_C     = 29,
+	TFE_BUS_CLIENT_MAX             = 30,
+};
+
+
 /* Below IDs unique CLC IDs used to determine the violating CLCs.
  * Violation status register is updated with one of the below values
  * in case of any CLCs having violations.
@@ -258,6 +298,10 @@ static struct cam_vfe_top_ver4_module_desc tfe_common_reg_v1_mod_desc[] = {
 	{
 		.id = 60,
 		.desc = "CLC_CROP_RND_CLAMP_FULL_OUT",
+	},
+	{
+		.id = 61,
+		.desc = "CLC_RCS_RAW_OUT",
 	},
 };
 
@@ -585,7 +629,7 @@ static struct cam_vfe_top_ver4_debug_reg_info tfe_common_reg_v1_top_dbg_reg_info
 	{
 		VFE_DBG_INFO_WITH_IDLE(0, "csid_tfe_ipp",
 			0x53C, (BIT(22) | BIT(23) | BIT(24))),
-		VFE_DBG_INFO(8, "reserved"),
+		VFE_DBG_INFO(4, "reserved"),
 		VFE_DBG_INFO(8, "reserved"),
 		VFE_DBG_INFO(12, "reserved"),
 		VFE_DBG_INFO(16, "reserved"),
@@ -741,13 +785,13 @@ static struct cam_vfe_top_ver4_debug_reg_info tfe_common_reg_v1_bayer_dbg_reg_in
 	{
 		VFE_DBG_INFO_WITH_IDLE(0, "clc_rcs_full_out",
 			0x524, (BIT(12) | BIT(13) | BIT(14))),
+		VFE_DBG_INFO(4, "reserved"),
+		VFE_DBG_INFO(8, "reserved"),
+		VFE_DBG_INFO(12, "reserved"),
 		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
-		VFE_DBG_INFO(16, "reserved"),
+		VFE_DBG_INFO(20, "reserved"),
+		VFE_DBG_INFO(24, "reserved"),
+		VFE_DBG_INFO(28, "reserved"),
 	},
 	/* debug_5 */
 	VFE_DBG_INFO_ARRAY_4bit(
@@ -1304,6 +1348,7 @@ static struct cam_vfe_bus_ver3_reg_offset_ubwc_client
 	.lossy_thresh2    = 0x5C,
 	.off_lossy_var    = 0x60,
 	.bw_limit         = 0x1C,
+	.ubwc_en_bit      = BIT(0),
 	.ubwc_comp_en_bit = BIT(1),
 };
 
@@ -1420,6 +1465,25 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 	 */
 	.client_base                              = 0x1000,
 	.client_reg_size                          = 0x200,
+	.ubwc_cfa_format_val                      = { 0x0, 0x1, 0x2, 0x3 },
+	.bpp_indicator_val                        = { 0x0, 0x1, 0x2, 0x3 },
+	.lossy_mode_val                           = { 0x0, 0x1 },
+	.ubwc_ver_supported.bits                  = {
+		.ver_3_0 = 1, .ver_4_0 = 1,
+		.ver_4_4 = 1, .ver_5_0 = 1,
+		.ver_6_0 = 1, .ver_7_0 = 1,
+		.ver_7_1 = 0,
+	},
+	.ubwc_format_supported.bits               = {
+		.nv12_y     = 1, .nv12_uv    = 1,
+		.tp10_y     = 1, .tp10_uv    = 1,
+		.nv12_4r_Y  = 1, .nv12_4r_UV = 1,
+		.p010_y     = 1, .p010_uv    = 1,
+		.p016_y     = 1, .p016_uv    = 1,
+		.bayer_tP10 = 1, .p012_y     = 1,
+		.p012_uv    = 1, .g016_y     = 1,
+		.g016_uv    = 1, .bayer16    = 1,
+	},
 	.ubwc_clients_mask                        = 0x3F,
 	.client_offsets = {
 			.cfg                      = 0x0,
@@ -1448,6 +1512,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.addr_status_1            = 0x90,
 			.addr_status_2            = 0x94,
 			.addr_status_3            = 0x98,
+			.addr_status_4            = 0x9c,
 			.bw_limiter_addr          = 0x1C,
 			.ubwc_regs                = &tfe_common_reg_v1_ubwc_regs,
 

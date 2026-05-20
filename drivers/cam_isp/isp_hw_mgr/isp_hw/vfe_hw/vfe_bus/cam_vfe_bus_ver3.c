@@ -29,6 +29,7 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_wr_bus_common_query_v1.h"
 #include "cam_vfe_top_ver4.h"
+#include "cam_common_wr_bus.h"
 
 static const char drv_name[] = "vfe_bus";
 
@@ -675,6 +676,10 @@ static enum cam_vfe_bus_ver3_packer_format
 	case CAM_FORMAT_BAYER_UBWC_P016:
 	case CAM_FORMAT_YUV422_PLAIN16:
 		return PACKER_FMT_VER3_PLAIN_16_16BPP;
+	case CAM_FORMAT_UBWC_G016_Y:
+	case CAM_FORMAT_UBWC_G016_UV:
+	case CAM_FORMAT_UBWC_BAYER16:
+		return PACKER_FMT_VER3_PLAIN_16_16BPP;
 	case CAM_FORMAT_PLAIN32:
 	case CAM_FORMAT_ARGB:
 		return PACKER_FMT_VER3_PLAIN_32;
@@ -1137,6 +1142,9 @@ static int cam_vfe_bus_ver3_config_ports_with_ubwc(
 	case CAM_FORMAT_YUV422_PLAIN16:
 	case CAM_FORMAT_UBWC_P210:
 	case CAM_FORMAT_YUV444_P010:
+	case CAM_FORMAT_UBWC_G016_Y:
+	case CAM_FORMAT_UBWC_G016_UV:
+	case CAM_FORMAT_UBWC_BAYER16:
 		switch (plane) {
 		case PLANE_C:
 			rsrc_data->cfg.height /= 2;
@@ -3123,7 +3131,7 @@ static void cam_vfe_bus_ver3_print_wm_info_util(
 	uint8_t *wm_name,
 	uint32_t ctxt)
 {
-	uint32_t addr_status0, addr_status1, addr_status2, addr_status3, limiter;
+	uint32_t addr_status0, addr_status1, addr_status2, addr_status3, addr_status4 = 0, limiter;
 
 	void __iomem                        *reg_base;
 	struct cam_vfe_bus_ver3_wm_cfg_data *cfg;
@@ -3155,6 +3163,11 @@ static void cam_vfe_bus_ver3_print_wm_info_util(
 		"VFE:%u WM:%u context:%u last consumed address:0x%x last frame addr:0x%x fifo cnt:0x%x current client address:0x%x limiter: 0x%x",
 		common_data->hw_intf->hw_idx, wm_data->index, ctxt,
 		addr_status0, addr_status1, addr_status2, addr_status3, limiter);
+	if (common_data->common_reg->capabilities & CAM_VFE_COMMON_CAP_LAST_FRMHDR_LOCALID) {
+		addr_status4 = cam_io_r_mb(reg_base + wm_data->hw_regs->addr_status_4);
+		CAM_INFO(CAM_ISP, "VFE:%u WM:%u last frmheader local id:0x%x",
+			common_data->hw_intf->hw_idx, wm_data->index, addr_status4);
+	}
 }
 
 static void cam_vfe_bus_ver3_print_wm_info(
@@ -3340,6 +3353,7 @@ static void *cam_vfe_bus_ver3_user_dump_info(
 	uint32_t                                  addr_status1;
 	uint32_t                                  addr_status2;
 	uint32_t                                  addr_status3;
+	uint32_t                                  addr_status4 = 0;
 	void __iomem                             *reg_base;
 
 	wm = (struct cam_vfe_bus_ver3_wm_resource_data *)dump_struct;
@@ -3354,6 +3368,8 @@ static void *cam_vfe_bus_ver3_user_dump_info(
 	addr_status1 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_1);
 	addr_status2 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_2);
 	addr_status3 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_3);
+	if (wm->common_data->common_reg->capabilities & CAM_VFE_COMMON_CAP_LAST_FRMHDR_LOCALID)
+		addr_status4 = cam_io_r_mb(reg_base + wm->hw_regs->addr_status_4);
 
 	addr = (uint32_t *)addr_ptr;
 
@@ -3410,6 +3426,7 @@ static void *cam_vfe_bus_ver3_user_dump_info(
 	*addr++ = addr_status1;
 	*addr++ = addr_status2;
 	*addr++ = addr_status3;
+	*addr++ = addr_status4;
 
 	return addr;
 }
@@ -5289,15 +5306,16 @@ static int cam_vfe_bus_ver3_common_update_wm_cfg(
 
 	wm_data = vfe_out_data->wm_res[plane_id]->res_priv;
 	wm_cfg->width = stream_cfg->image_width;
-
-	if (plane_id == PLANE_C)
-		wm_cfg->height = stream_cfg->image_height / 2;
-	else
-		wm_cfg->height = stream_cfg->image_height;
+	/*
+	 * The stream config blob provides per-plane data; UMD should
+	 * propagate the correct height for each plane (e.g. height / 2
+	 * for the chroma plane) for Common Blob.
+	 */
+	wm_cfg->height = stream_cfg->image_height;
 
 	wm_cfg->stride = stream_cfg->image_stride;
 	wm_cfg->format = stream_cfg->format;
-	wm_data->wm_mode = stream_cfg->mode;
+	wm_data->wm_mode = cam_common_bus_wr_get_mode(stream_cfg->mode, CAM_ISP);
 	wm_cfg->h_init = stream_cfg->h_init;
 	wm_cfg->bw_counter_limit = stream_cfg->bw_counter_limit;
 	virtual_frame_en = stream_cfg->feature_en_mask & CAM_COMMON_WR_VIRTUAL_FRAME_EN;
@@ -5477,15 +5495,44 @@ static int cam_vfe_bus_ver3_common_update_ubwc_cfg(
 						(stream_cfg->lossy_init << 8) |
 						(stream_cfg->thresh_pix_sum_depth << 16);
 
-	wm_cfg->ubwc_ctrl_2 = (stream_cfg->lossy_mode << 4) | stream_cfg->ubwc_ver;
+	wm_cfg->ubwc_ctrl_2 =
+		(cam_common_bus_wr_get_ubwc_lossy_mode_val(
+			stream_cfg->lossy_mode,
+			bus_priv->bus_hw_info->lossy_mode_val,
+			ARRAY_SIZE(bus_priv->bus_hw_info->lossy_mode_val),
+			CAM_ISP) << 4) |
+		cam_common_bus_wr_get_ubwc_ver_val(
+			stream_cfg->ubwc_ver,
+			cam_common_bus_wr_ubwc_ver,
+			ARRAY_SIZE(cam_common_bus_wr_ubwc_ver),
+			bus_priv->bus_hw_info->ubwc_ver_supported,
+			CAM_ISP);
 
 	wm_cfg->ubwc_offset_lossy_variance = stream_cfg->offset_table_var_option_id |
 		(stream_cfg->offset_table_var_th_luma << 8) |
 		(stream_cfg->offset_table_var_th_chroma << 16);
 
-	wm_cfg->ubwc_mode_cfg = (stream_cfg->format_desc << 16) |
-		(stream_cfg->bpp_indicator << 12) | (stream_cfg->ubwc_format << 4) |
-		(stream_cfg->compress_en << 1) | (stream_cfg->ubwc_en);
+	wm_cfg->ubwc_mode_cfg =
+		(cam_common_bus_wr_get_ubwc_cfa_format_val(
+			stream_cfg->format_desc,
+			bus_priv->bus_hw_info->ubwc_cfa_format_val,
+			ARRAY_SIZE(bus_priv->bus_hw_info->ubwc_cfa_format_val),
+			CAM_ISP) << 16) |
+		(cam_common_bus_wr_get_ubwc_bpp_indicator_val(
+			stream_cfg->bpp_indicator,
+			bus_priv->bus_hw_info->bpp_indicator_val,
+			ARRAY_SIZE(bus_priv->bus_hw_info->bpp_indicator_val),
+			CAM_ISP) << 12) |
+		(cam_common_bus_wr_get_ubwc_format_val(
+			stream_cfg->ubwc_format,
+			cam_common_bus_wr_ubwc_format,
+			ARRAY_SIZE(cam_common_bus_wr_ubwc_format),
+			bus_priv->bus_hw_info->ubwc_format_supported,
+			CAM_ISP) << 4) |
+		(stream_cfg->compress_en == CAM_IFACE_CTRL_ENABLE ?
+			ubwc_regs->ubwc_comp_en_bit : 0) |
+		(stream_cfg->ubwc_en == CAM_IFACE_CTRL_ENABLE ?
+			ubwc_regs->ubwc_en_bit : 0);
 
 	CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair,
 		MAX_REG_VAL_PAIR_SIZE, *reg_val_idx,

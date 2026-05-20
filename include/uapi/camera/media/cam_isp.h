@@ -145,6 +145,8 @@
 #define CAM_ISP_GENERIC_BLOB_TYPE_EXP_ORDER_UPDATE          35
 #define CAM_ISP_GENERIC_BLOB_TYPE_FRAMEHEADER_CFG           36
 #define CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_MODE_SWITCH_V2    37
+#define CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG    38
+#define CAM_ISP_GENERIC_BLOB_TYPE_HWFENCE_MODE_CONFIG       39
 
 #define CAM_ISP_VC_DT_CFG                4
 #define CAM_ISP_INVALID_VC_VALUE         0xFFFF
@@ -171,6 +173,7 @@
 #define CAM_ISP_RDI4_PATH         0x80
 #define CAM_ISP_PXL1_PATH         0x100
 #define CAM_ISP_PXL2_PATH         0x200
+#define CAM_ISP_PPP1_PATH         0x400
 
 /*
  * Multi Context Mask
@@ -236,6 +239,8 @@
 #define CAM_IFE_DECODE_FORMAT_MASK      0xFF
 #define CAM_IFE_DECODE_FORMAT_SHIFT_VAL 8
 
+#define CAM_IFE_GET_QUERY_CAP_V2        1
+
 /*
  * to indicate if EPD mode is to be enabled for CSI2 RX
  * in CSID. This reserves the input info param_mask for
@@ -293,8 +298,23 @@ struct cam_isp_irq_comp_cfg {
  *                                  vertical blanking is greater than this value,
  *                                  then DRV can be enabled, otherwises, DRV will
  *                                  be disabled. The unit of this value is millisecond.
+ * CAM_IFE_DRV_AUTO_VOTE_UP_EN    : Use this value to control the enablement of DRV
+ *                                  auto vote up
+ * CAM_IFE_DRV_EBD_FLL_MSB_OFFSET : MSB FLL offset in the embedded data
+ * CAM_IFE_DRV_EBD_FLL_LSB_OFFSET : LSB FLL offset in the embedded data
  */
 #define CAM_IFE_DRV_BLANKING_THRESHOLD       BIT(0)
+#define CAM_IFE_DRV_AUTO_VOTE_UP_EN          BIT(1)
+#define CAM_IFE_DRV_EBD_FLL_MSB_OFFSET       BIT(2)
+#define CAM_IFE_DRV_EBD_FLL_LSB_OFFSET       BIT(3)
+
+/**
+ * Below macro definition is for the bit offset for horizontal and vertical offset
+ * in CAM_IFE_DRV_EBD_FLL_MSB_OFFSET and CAM_IFE_DRV_EBD_FLL_LSB_OFFSET params,
+ * bits[15:0] is horizontal offset, bits[31:16] is vertical offset.
+ */
+#define CAM_IFE_DRV_EBD_FLL_HORIZONTAL_OFFSET       0
+#define CAM_IFE_DRV_EBD_FLL_VERTICAL_OFFSET         16
 
 /**
  * struct cam_isp_drv_config - CSID config for DRV
@@ -351,6 +371,25 @@ struct cam_isp_query_cap_cmd {
 	__s32                       num_dev;
 	__u32                       reserved;
 	struct cam_isp_dev_cap_info dev_caps[CAM_ISP_HW_MAX];
+};
+
+/**
+ * struct cam_isp_query_cap_cmd_v2 - ISP query device capability payload
+ *
+ * @version:                    version details
+ * @num_dev:                    returned number of device capabilities
+ * @device_iommu:               returned iommu handles for device
+ * @cdm_iommu:                  returned iommu handles for cdm
+ * @dev_caps:                   returned device capability array
+ * @hw_fence_device_info:       returned HW fence device info
+ */
+struct cam_isp_query_cap_cmd_v2 {
+	__u32                       version;
+	__s32                       num_dev;
+	struct cam_iommu_handle     device_iommu;
+	struct cam_iommu_handle     cdm_iommu;
+	struct cam_isp_dev_cap_info dev_caps[CAM_ISP_HW_MAX];
+	struct cam_hw_fence_device_info  hw_fence_device_info;
 };
 
 /* Acquire Device */
@@ -710,6 +749,44 @@ struct cam_isp_resource_hfr_config {
 		__DECLARE_FLEX_ARRAY(struct cam_isp_port_hfr_config, port_hfr_config_flex);
 	};
 } __attribute__((packed));
+
+
+/**
+ * struct cam_isp_port_hw_fence_config - To set the fencing mode
+ *      for a given group/client.
+ *
+ * @res_type          : output resource type defined in file cam_isp_ife.h
+ * @src_grp           : Optional param to provide src_grp, provided in query
+ *                      caps
+ * @fencing_mode      : Frame or slice
+ * @reserved          : reserved for alignment
+ */
+struct cam_isp_port_hw_fence_config {
+	__u32   res_type;
+	__u32   src_grp;
+	__u32   fencing_mode;
+	__u32   reserved;
+};
+
+
+/**
+ * struct cam_isp_resource_hw_fence_config - Resource HW Fence
+	configuration.
+ *
+ * @version:                 version info
+ * @num_res:                 Number of resources
+ * @port_hw_fence_config:    HW fence configuration for each resource
+ *			     This is a flexible array member. When allocating
+ *                           this structure, ensure sufficient memory is
+ *                           allocated for num_res elements:
+ *                           size = sizeof(struct cam_isp_resource_hw_fence_config) +
+ *                                  (num_res * sizeof(struct cam_isp_port_hw_fence_config))
+ */
+struct cam_isp_resource_hw_fence_config {
+	__u32                                   version;
+	__u32                                   num_res;
+	struct cam_isp_port_hw_fence_config port_hw_fence_config[];
+};
 
 /**
  * struct cam_isp_dual_split_params - dual isp spilt parameters
@@ -1636,6 +1713,26 @@ struct cam_isp_path_exp_order_update {
 	__u32                                   valid_params_mask;
 	__u32                                   params[4];
 	struct cam_isp_per_path_exp_info        exp_info[];
+};
+
+/**
+ * struct cam_isp_dynamic_ppp_switch_cfg - Dynamic PPP path switch config
+ *        Sent as blob type CAM_ISP_GENERIC_BLOB_TYPE_DYNAMIC_PPP_SWITCH_CFG.
+ *        Selects which PPP path feeds TFE; takes effect on next RDI0 RUP.
+ *        Only valid on platforms with num_ppp > 1 (Titan 1290+, set in 1290 override_cb).
+ *
+ * @ppp_output_sel_mask    : PPP output path selection mask
+ *                           BIT(0) = PPP0 path (default)
+ *                           BIT(1) = PPP1 path
+ * @num_valid_params       : Number of valid params being used
+ * @valid_param_mask       : Indicate the exact params being used
+ * @params                 : Params for future change
+ */
+struct cam_isp_dynamic_ppp_switch_cfg {
+	__u32 ppp_output_sel_mask;
+	__u32 num_valid_params;
+	__u32 valid_param_mask;
+	__u32 params[5];
 };
 
 #define CAM_ISP_ACQUIRE_COMMON_VER0         0x1000

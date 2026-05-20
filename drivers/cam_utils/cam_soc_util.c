@@ -3698,7 +3698,7 @@ int cam_soc_util_power_domain_tracking_add_user(struct cam_hw_soc_info *soc_info
 	if (!g_cam_power_domain_active) {
 
 #if CAM_MMRM_START_STOP_SUPPORTED
-		if (!skip_mmrm_start_stop) {
+		if (!skip_mmrm_start_stop && cam_is_mmrm_supported_on_current_chip()) {
 			int rc = mmrm_client_start(MMRM_CLIENT_DOMAIN_CAMERA, NULL);
 			if (rc) {
 				CAM_ERR(CAM_PWR,
@@ -3745,7 +3745,7 @@ void cam_soc_util_power_domain_tracking_remove_user(struct cam_hw_soc_info *soc_
 	g_cam_power_domain_num_users--;
 	if ((g_cam_power_domain_num_users == 0) && g_cam_power_domain_active) {
 #if CAM_MMRM_START_STOP_SUPPORTED
-		if (!skip_mmrm_start_stop) {
+		if (!skip_mmrm_start_stop && cam_is_mmrm_supported_on_current_chip()) {
 			int rc = mmrm_client_stop(MMRM_CLIENT_DOMAIN_CAMERA, NULL);
 			if (rc) {
 				CAM_ERR(CAM_PWR,
