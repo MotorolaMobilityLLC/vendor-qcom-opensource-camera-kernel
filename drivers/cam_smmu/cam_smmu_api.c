@@ -2718,6 +2718,7 @@ int cam_smmu_release_buf_region(enum cam_smmu_region_id region,
 static int cam_smmu_util_return_map_entry(struct cam_smmu_buffer_tracker *entry)
 {
 	spin_lock_bh(&iommu_cb_set.s_lock);
+	list_del_init(&entry->list);
 	list_add_tail(&entry->list, &iommu_cb_set.buf_tracker_free_list);
 	spin_unlock_bh(&iommu_cb_set.s_lock);
 
@@ -2749,10 +2750,7 @@ void cam_smmu_buffer_tracker_putref(struct list_head *track_list)
 				buffer_tracker->cb_name,
 				kref_read(buffer_tracker->ref_count));
 
-		list_del_init(&buffer_tracker->list);
-
 		cam_smmu_util_return_map_entry(buffer_tracker);
-
 	}
 }
 
@@ -3995,9 +3993,6 @@ void cam_smmu_buffer_tracker_buffer_putref(struct cam_smmu_buffer_tracker *entry
 		CAM_DBG(CAM_SMMU,
 			"[SMMU_BT] kref_count after put, [fd: 0x%x ino: 0x%x cb: %s], count: %d",
 			entry->ion_fd, entry->i_ino, entry->cb_name, kref_read(entry->ref_count));
-
-
-	list_del_init(&entry->list);
 
 	cam_smmu_util_return_map_entry(entry);
 
