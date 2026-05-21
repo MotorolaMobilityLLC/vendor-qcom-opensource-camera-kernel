@@ -3782,6 +3782,7 @@ static int __cam_isp_ctx_handle_buf_done(
 static void __cam_isp_ctx_buf_done_match_req(
 	struct cam_isp_context *ctx_isp,
 	struct cam_ctx_request *req,
+	struct cam_ctx_request *next_req,
 	struct cam_isp_hw_done_event_data *done,
 	bool *irq_delay_detected)
 {
@@ -3789,6 +3790,7 @@ static void __cam_isp_ctx_buf_done_match_req(
 	uint32_t match_count = 0;
 	struct cam_isp_ctx_req *req_isp;
 	struct cam_isp_context_comp_record *comp_grp = NULL;
+	struct cam_context *ctx = ctx_isp->base;
 
 	req_isp = (struct cam_isp_ctx_req *) req->req_priv;
 
@@ -3800,25 +3802,42 @@ static void __cam_isp_ctx_buf_done_match_req(
 	match_count += __cam_isp_ctx_check_buf_done_match_for_request(ctx_isp,
 		req_isp, done, ctx_isp->flags.frmhdr_verify_buf_done);
 
-	if (!match_count) {
-		rc = __cam_isp_context_try_match_buf_done_with_other_ports(ctx_isp,
-			comp_grp, done, req_isp, ctx_isp->flags.frmhdr_verify_buf_done);
-		match_count += (rc > 0);
-	}
-
-	if (match_count > 0)
-		*irq_delay_detected = true;
-	else
+	if (match_count) {
 		*irq_delay_detected = false;
 
-	CAM_DBG(CAM_ISP,
-		"buf done num handles %d [%s] match count %d for next req:%lld",
-		done->resource_handle,
-		__cam_isp_resource_handle_id_to_type(
+		CAM_DBG(CAM_ISP,
+			"buf done res handle 0x%x [%s] match count %d for current req:%lld, ctx_idx:%u link[0x%x]",
+			done->resource_handle,
+			__cam_isp_resource_handle_id_to_type(
 				ctx_isp->isp_device_type, done->resource_handle),
-		match_count, req->request_id);
-	CAM_DBG(CAM_ISP,
-		"irq_delay_detected %d", *irq_delay_detected);
+			match_count, req->request_id, ctx->ctx_id, ctx->link_hdl);
+
+	} else {
+		req_isp = (struct cam_isp_ctx_req *) next_req->req_priv;
+		match_count += __cam_isp_ctx_check_buf_done_match_for_request(ctx_isp,
+			req_isp, done, ctx_isp->flags.frmhdr_verify_buf_done);
+
+		if (!match_count) {
+			rc = __cam_isp_context_try_match_buf_done_with_other_ports(ctx_isp,
+				comp_grp, done, req_isp, ctx_isp->flags.frmhdr_verify_buf_done);
+			match_count += (rc > 0);
+		}
+
+		if (match_count > 0)
+			*irq_delay_detected = true;
+		else
+			*irq_delay_detected = false;
+
+		CAM_DBG(CAM_ISP,
+			"buf done res handle 0x%x [%s] match count %d for next req:%lld, ctx_idx:%u link[0x%x]",
+			done->resource_handle,
+			__cam_isp_resource_handle_id_to_type(
+				ctx_isp->isp_device_type, done->resource_handle),
+			match_count, next_req->request_id, ctx->ctx_id, ctx->link_hdl);
+	}
+
+	CAM_DBG(CAM_ISP, "irq_delay_detected %d, ctx_idx:%u link[0x%x]",
+		*irq_delay_detected, ctx->ctx_id, ctx->link_hdl);
 }
 
 static void __cam_isp_ctx_try_buf_done_process_for_active_request(
@@ -4022,7 +4041,7 @@ static int __cam_isp_ctx_handle_buf_done_verify_addr(
 		next_req = list_last_entry(&ctx->active_req_list, struct cam_ctx_request, list);
 		if (next_req->request_id != req->request_id)
 			__cam_isp_ctx_buf_done_match_req(
-					ctx_isp, next_req, done, &irq_delay_detected);
+				ctx_isp, req, next_req, done, &irq_delay_detected);
 		else
 			CAM_WARN(CAM_ISP,
 				"Req %lld only active request, spurious buf_done rxd, ctx: %u link: 0x%x",
