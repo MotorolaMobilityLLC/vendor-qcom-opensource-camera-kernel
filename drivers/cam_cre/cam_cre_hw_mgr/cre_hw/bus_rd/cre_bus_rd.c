@@ -261,7 +261,7 @@ static int cam_cre_bus_rd_prepare(struct cam_cre_hw *cam_cre_hw_info,
 	struct cre_io_buf *io_buf;
 	struct cam_cre_bus_rd_reg *rd_reg;
 	struct cam_cre_bus_rd_reg_val *rd_reg_val;
-	struct cre_reg_buffer *cre_reg_buf;
+	struct cre_reg_buffer *cre_reg_buf = NULL;
 
 	int val;
 
@@ -306,6 +306,11 @@ static int cam_cre_bus_rd_prepare(struct cam_cre_hw *cam_cre_hw_info,
 			val);
 		if (rc)
 			goto end;
+	}
+
+	if (!cre_reg_buf) {
+		CAM_DBG(CAM_CRE, "No batches to process");
+		goto end;
 	}
 
 	for (i = 0; i < cre_reg_buf->num_rd_reg_set; i++) {
@@ -386,9 +391,14 @@ static int cam_cre_bus_rd_reg_set_update(struct cam_cre_hw *cam_cre_hw_info,
 	int i;
 	uint32_t num_reg_set;
 	struct cre_reg_set *rd_reg_set;
-	struct cam_cre_dev_reg_set_update *reg_set_upd_cmd =
-		(struct cam_cre_dev_reg_set_update *)data;
+	struct cam_cre_dev_reg_set_update *reg_set_upd_cmd;
 
+	if (!data) {
+		CAM_ERR(CAM_CRE, "Invalid data parameter");
+		return -EINVAL;
+	}
+
+	reg_set_upd_cmd = (struct cam_cre_dev_reg_set_update *)data;
 	num_reg_set = reg_set_upd_cmd->cre_reg_buf.num_rd_reg_set;
 	rd_reg_set = reg_set_upd_cmd->cre_reg_buf.rd_reg_set;
 
