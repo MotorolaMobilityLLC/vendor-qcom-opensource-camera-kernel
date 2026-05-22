@@ -15,6 +15,7 @@
 #include "cam_hw_intf.h"
 #include "cam_cdm_intf_api.h"
 #include "cam_hw_mgr_intf.h"
+#include "cam_sync_api.h"
 
 /* Maximum length of tag while dumping */
 #define CAM_ISP_HW_DUMP_TAG_MAX_LEN 128
@@ -309,6 +310,11 @@ enum cam_isp_hw_cmd_type {
 	CAM_ISP_HW_CMD_READ_RST_PERF_CNTRS,
 	CAM_ISP_HW_CMD_TRIGGER_ERR_NO_FAULT_STREAM,
 	CAM_IFE_CSID_SET_PPP_SWITCH,
+	CAM_ISP_HW_CMD_IPCC_CONFIG,
+	CAM_ISP_HW_CMD_HWFENCE_CONFIG,
+	CAM_ISP_HW_CMD_GET_NUM_IPCC_CLIENTS,
+	CAM_ISP_HW_CMD_SET_HWFENCE_MODE,
+	CAM_ISP_HW_CMD_UPDATE_HWFENCE_INFO,
 	CAM_ISP_HW_CMD_MAX,
 };
 
@@ -716,6 +722,9 @@ struct cam_isp_hw_out_port_data {
  * @max_fcg_ch_ctx:         Maximum number of channels/contexts in FCG config provided by hw header
  * @max_fcg_predictions:    Maximum number of predictions in FCG config provided by hw header
  * @max_dt_supported:       Maximum number of DTs CSID can decode
+ * @num_src_groups:         Maximum number of source groups
+ * @num_ipcc_clients:       Maximum number of IFE Bus clients (each HW context is treated
+ *		            as a separate client) supporting HW Fencing
  * @fcg_supported:          Indicate whether FCG config is supported by the hw
  * @num_wr_perf_counters:   Number of perf counters for bus write
  * @num_csid_perf_counters:   Number of perf counters for csid
@@ -735,12 +744,15 @@ struct cam_isp_hw_cap {
 	uint32_t                             max_fcg_ch_ctx;
 	uint32_t                             max_fcg_predictions;
 	uint32_t                             max_dt_supported;
+	uint32_t                             num_src_groups;
+	uint32_t                             num_ipcc_clients;
 	bool                                 fcg_supported;
 	bool                                 support_consumed_addr;
 	struct cam_isp_hw_regiter_dump_data  skip_regdump_data;
 	bool                                 support_buf_done_with_framehdr;
 	struct cam_isp_hw_out_port_data      out_port_data;
 	bool                                 no_fault_stream_err_en;
+	bool                                 ipcc_en;
 };
 
 /**

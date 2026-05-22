@@ -22,6 +22,7 @@
 #define CAM_VFE_BUS_VER3_IRQ_REG1                1
 #define CAM_VFE_BUS_VER3_IRQ_MAX                 2
 
+#define CAM_VFE_BUS_VER3_MAX_SRC_GRPS 5
 /*
  * Max number of MIDs that a client can support.
  * Max value is determined considering the ports supporting
@@ -145,6 +146,7 @@ enum cam_vfe_bus_ver3_vfe_out_type {
 	CAM_VFE_BUS_VER3_VFE_OUT_FD2,
 	CAM_VFE_BUS_VER3_VFE_OUT_PDAF_PREPROCESSED2,
 	CAM_VFE_BUS_VER3_VFE_OUT_IDEAL_RAW,
+	CAM_VFE_BUS_VER3_VFE_OUT_GAMMA_DS,
 	CAM_VFE_BUS_VER3_VFE_OUT_MAX,
 };
 
@@ -328,6 +330,16 @@ struct cam_vfe_bus_ver3_reg_offset_bus_client {
 	bool      cntxt_cfg_except;
 };
 
+struct cam_vfe_bus_ver3_ipcc_out_info {
+	dma_addr_t  queue_addr;
+	uint32_t    signal_id;
+	uint32_t    hwfence_queue_size;
+	int32_t     session_cookie;
+	int32_t     wr_ptr;
+	bool        updated;
+	u8          reserved[7];
+};
+
 /*
  * struct cam_vfe_bus_ver3_vfe_out_hw_info:
  *
@@ -349,6 +361,10 @@ struct cam_vfe_bus_ver3_vfe_out_hw_info {
 	uint32_t                            early_done_mask;
 	bool                                mc_based;
 	bool                                cntxt_cfg_except;
+	uint32_t                            hwfence_cap;
+	uint32_t                            hwfence_mode_offset;
+	uint32_t                            hwfenceinfo_update;
+	uint32_t                            hwfencemode_set;
 };
 
 /*
@@ -455,6 +471,15 @@ struct cam_vfe_bus_ver3_hw_info {
 	uint32_t                                    hw_fence_base_offset;
 	uint32_t                                    hw_fence_client_offset;
 	uint32_t                                    hw_fence_ctx_offset;
+	uint32_t                                    num_ipcc_clients;
+	uint32_t                                    ipcc_client_send_offset;
+	uint32_t                                    ipcc_protocol_reg_block_size;
+	uint32_t                                    ipcc_client_reg_block_size;
+	uint32_t                                    ipcc_offset_shift;
+	uint32_t                                    fence_entry_size_shift;
+	uint32_t                                    fence_offset_shift;
+	uint32_t                                    ipcc_dest_client_shift;
+	uint32_t                                    ipcc_mode_config_shift;
 	bool                                        support_consumed_addr;
 	bool                                        support_buf_done_with_framehdr;
 	bool                                        comp_cfg_needed;

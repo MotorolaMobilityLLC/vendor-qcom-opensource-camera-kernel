@@ -2086,7 +2086,7 @@ int cam_smmu_map_phy_mem_in_fence_queue_region(
 	int smmu_hdl, phys_addr_t phy_addr,
 	size_t size, dma_addr_t *iova)
 {
-	int rc, idx, prot = IOMMU_READ | IOMMU_WRITE;
+	int rc, idx, prot = IOMMU_READ | IOMMU_WRITE | IOMMU_CACHE;
 	struct cam_context_bank_info *cb_info;
 	struct iommu_domain *domain = NULL;
 	unsigned long alloc_iova = 0;
@@ -2226,7 +2226,7 @@ int cam_smmu_map_phy_mem_region(int32_t smmu_hdl,
 	uint32_t region_id, uint32_t subregion_id,
 	dma_addr_t *iova, size_t *len)
 {
-	int rc, idx, prot = IOMMU_READ | IOMMU_WRITE;
+	int rc, idx, prot = IOMMU_READ | IOMMU_WRITE | IOMMU_CACHE;
 	int multi_client_device_idx = 0, nested_reg_idx = 0;
 	int32_t *ref_cnt;
 	unsigned long *map_client_mask;

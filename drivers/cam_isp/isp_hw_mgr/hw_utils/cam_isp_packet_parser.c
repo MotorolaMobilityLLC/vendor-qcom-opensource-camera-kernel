@@ -13,6 +13,8 @@
 #include "cam_isp_packet_parser.h"
 #include "cam_debug_util.h"
 #include "cam_isp_hw_mgr_intf.h"
+#include "cam_sync_api.h"
+#include "cam_sync_private.h"
 
 static void cam_isp_add_update_entry(
 	enum cam_isp_cdm_bl_type            cdm_bl_type,
@@ -901,6 +903,72 @@ static int cam_isp_io_buf_get_entries_util(
 	return 0;
 }
 
+int cam_isp_process_hw_fences(struct cam_hw_prepare_update_args *prepare,
+	struct cam_hw_intf    *hw_intf,
+	struct cam_buf_io_cfg *io_cfg)
+{
+	struct cam_isp_prepare_hw_update_data *prepare_hw_data = NULL;
+	int32_t                               *sync_out_arr = NULL;
+	int rc = 0;
+	uint32_t i, num_unique_objs;
+
+	if (prepare->packet->num_io_configs > prepare->max_hw_update_entries) {
+		CAM_ERR(CAM_ISP,
+			"num_io_configs %u exceeds max_hw_update_entries %u, req_id: %llu",
+			prepare->packet->num_io_configs, prepare->max_hw_update_entries,
+			prepare->packet->header.request_id);
+		return -EINVAL;
+	}
+
+	sync_out_arr = CAM_MEM_ZALLOC_ARRAY(prepare->max_hw_update_entries, sizeof(int32_t),
+			GFP_KERNEL);
+	if (!sync_out_arr) {
+		CAM_ERR(CAM_ISP, "Memory allocation failed for sync_out_arr");
+		rc = -ENOMEM;
+		return rc;
+	}
+
+	prepare_hw_data = (struct cam_isp_prepare_hw_update_data  *)
+			prepare->priv;
+
+	for (i = 0; i < prepare->packet->num_io_configs; i++) {
+		if (io_cfg[i].direction == CAM_BUF_OUTPUT)
+			sync_out_arr[i] = io_cfg[i].fence;
+	}
+
+	num_unique_objs = cam_common_util_remove_duplicate_arr(sync_out_arr, i);
+
+	for (i = 0; i < num_unique_objs; i++) {
+		prepare_hw_data->hwfence_info[i].sync_object = sync_out_arr[i];
+		rc = cam_sync_check_and_update_hw_fence_queue_pntrs(
+			&prepare_hw_data->hwfence_info[i]);
+
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Unable to update HW fence queue ptrs");
+			rc = -EINVAL;
+			goto err;
+		}
+
+		if (prepare_hw_data->hwfence_info[i].is_hwfence) {
+			if (hw_intf && hw_intf->hw_ops.process_cmd) {
+				rc = hw_intf->hw_ops.process_cmd(
+					hw_intf->hw_priv,
+					CAM_ISP_HW_CMD_UPDATE_HWFENCE_INFO,
+					&prepare_hw_data->hwfence_info[i],
+					sizeof(struct cam_sync_hwfence_info));
+				if (rc)
+					CAM_ERR(CAM_ISP,
+						"Failed to send HW fence info to IFE: %u rd %d",
+						hw_intf->hw_idx, rc);
+			}
+		}
+	}
+
+err:
+	CAM_MEM_KFREE(sync_out_arr);
+	return rc;
+}
+
 static int cam_isp_add_io_buffers_util(
 	struct cam_isp_io_buf_info       *buf_info,
 	struct cam_buf_io_cfg            *io_cfg,
@@ -952,7 +1020,6 @@ static int cam_isp_add_io_buffers_util(
 			res->res_id, io_cfg->resource_type);
 		return -EINVAL;
 	}
-
 	old_head_entry = list_first_entry_or_null(buf_info->prepare->buf_tracker,
 		struct cam_smmu_buffer_tracker, list);
 
@@ -1210,18 +1277,19 @@ static int cam_isp_add_io_buffers_mc(
 
 int cam_isp_add_io_buffers(struct cam_isp_io_buf_info   *io_info)
 {
-	int                                 rc = 0;
-	struct cam_buf_io_cfg              *io_cfg = NULL;
-	struct cam_isp_hw_mgr_res          *hw_mgr_res = NULL;
-	uint32_t                            i;
-	uint32_t                            curr_used_bytes = 0;
-	uint32_t                            bytes_updated = 0;
-	struct cam_isp_resource_node       *res = NULL;
-	int                                 ctxt_id = 0;
-	uint8_t                             num_ports[CAM_ISP_MULTI_CTXT_MAX] = {0};
-	uint8_t                             max_out_res = 0;
-	uint64_t                           *mc_cfg = NULL;
-	uint32_t                            major_version = 0;
+	int                                    rc = 0;
+	struct cam_buf_io_cfg                 *io_cfg = NULL;
+	struct cam_isp_hw_mgr_res             *hw_mgr_res = NULL;
+	uint32_t                               i;
+	uint32_t                               curr_used_bytes = 0;
+	uint32_t                               bytes_updated = 0;
+	struct cam_isp_resource_node          *res = NULL;
+	int                                    ctxt_id = 0;
+	uint8_t                                num_ports[CAM_ISP_MULTI_CTXT_MAX] = {0};
+	uint8_t                                max_out_res = 0;
+	uint64_t                              *mc_cfg = NULL;
+	uint32_t                               major_version = 0;
+	struct cam_isp_prepare_hw_update_data *prepare_hw_data = NULL;
 
 	io_cfg = (struct cam_buf_io_cfg *) ((uint8_t *)
 			&io_info->prepare->packet->payload_flex +
@@ -1239,7 +1307,7 @@ int cam_isp_add_io_buffers(struct cam_isp_io_buf_info   *io_info)
 
 	max_out_res = io_info->out_max & 0xFF;
 	major_version = io_info->major_version;
-
+	prepare_hw_data = (struct cam_isp_prepare_hw_update_data  *) io_info->prepare->priv;
 	if (major_version == 3) {
 		if (max_out_res == 0) {
 			CAM_ERR(CAM_ISP, "Invalid max_out_res: 0");
@@ -1251,6 +1319,14 @@ int cam_isp_add_io_buffers(struct cam_isp_io_buf_info   *io_info)
 			CAM_ERR(CAM_ISP, "Memory allocation failed for MC cases");
 			return -ENOMEM;
 		}
+	}
+
+	if (io_info->prepare->packet->num_io_configs && prepare_hw_data->hwfence_en) {
+		rc = cam_isp_process_hw_fences(io_info->prepare, io_info->hw_intf, io_cfg);
+		if (rc)
+			CAM_ERR(CAM_ISP, "HW Fences could not be processed, req_id: %llu",
+				io_info->prepare->packet->header.request_id);
+
 	}
 
 	for (i = 0; i < io_info->prepare->packet->num_io_configs; i++) {

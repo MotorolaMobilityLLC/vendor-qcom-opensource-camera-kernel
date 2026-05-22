@@ -312,7 +312,7 @@ struct cam_ife_hw_mgr_ctx_scratch_buf_info {
  * @dynamic_drv_supported: Indicate if the dynamic drv is supported
  * @skip_reg_dump_buf_put: Set if put_cpu_buf for reg dump buf is already called
  * @is_hw_ctx_acq:         If acquire for ife ctx is having hw ctx acquired
- *
+ * @hwfence_en:            Set if HW fence is enabled
  */
 struct cam_ife_hw_mgr_ctx_flags {
 	bool   ctx_in_use;
@@ -337,6 +337,7 @@ struct cam_ife_hw_mgr_ctx_flags {
 	bool   dynamic_drv_supported;
 	bool   skip_reg_dump_buf_put;
 	bool   is_hw_ctx_acq;
+	bool   hwfence_en;
 };
 
 /**
@@ -552,6 +553,7 @@ struct cam_ife_hw_mgr_ctx {
 	atomic_t                                   sa_data_available;
 	atomic_t                                   sa_read_in_progress;
 	struct completion                          sa_read_complete;
+	struct cam_sync_hwfence_info              *hwfence_info;
 };
 
 /**
@@ -576,19 +578,21 @@ struct cam_isp_fcg_caps {
 /**
  * struct cam_isp_hw_caps - IFE/SFE hw capabilities
  *
- * @max_vfe_out_res_type          :  max ife out res type value from hw
- * @max_sfe_out_res_type          :  max sfe out res type value from hw
- * @num_ife_perf_counters         :  max ife perf counters supported
- * @num_sfe_perf_counters         :  max sfe perf counters supported
- * @num_ife_bus_wr_perf_counters  :  max ife bus wr perf counters supported
- * @num_sfe_bus_wr_perf_counters  :  max sfe bus wr perf counters supported
- * @num_csid_perf_counters        :  max csid perf counters supported
- * @max_dt_supported              :  max DT CSID can decode
- * @support_consumed_addr         :  indicate whether hw supports last consumed address
+ * @max_vfe_out_res_type           :  max ife out res type value from hw
+ * @max_sfe_out_res_type           :  max sfe out res type value from hw
+ * @num_ife_perf_counters          :  max ife perf counters supported
+ * @num_sfe_perf_counters          :  max sfe perf counters supported
+ * @num_ife_bus_wr_perf_counters   :  max ife bus wr perf counters supported
+ * @num_sfe_bus_wr_perf_counters   :  max sfe bus wr perf counters supported
+ * @num_csid_perf_counters         :  max csid perf counters supported
+ * @max_dt_supported               :  max DT CSID can decode
+ * @support_consumed_addr          :  indicate whether hw supports last consumed address
+ * @num_src_groups                 :  Number of source groups supported in HW
  * @support_buf_done_with_framehdr :  if target supports this scheme
- * @no_fault_stream_err_en:          Indicates if an error on a stream triggers error on
- *                                   non-faulting streams
- * @out_port_data                  : Data specific to output ports for validating acquire
+ * @no_fault_stream_err_en         :  Indicates if an error on a stream triggers error on
+ *                                    non-faulting streams
+ * @ipcc_en                        :  Flag to indicate ipcc is enabled
+ * @out_port_data                  :  Data specific to output ports for validating acquire
 
  */
 struct cam_isp_hw_caps {
@@ -601,10 +605,12 @@ struct cam_isp_hw_caps {
 	uint32_t                num_sfe_bus_wr_perf_counters;
 	uint32_t                num_csid_perf_counters;
 	uint32_t                max_dt_supported;
+	uint32_t                num_src_groups;
 	bool                    support_consumed_addr;
 	struct cam_isp_hw_regiter_dump_data skip_regdump_data;
 	bool                    support_buf_done_with_framehdr;
 	bool                    no_fault_stream_err_en;
+	bool                    ipcc_en;
 	struct cam_isp_hw_out_port_data out_port_data;
 };
 /*

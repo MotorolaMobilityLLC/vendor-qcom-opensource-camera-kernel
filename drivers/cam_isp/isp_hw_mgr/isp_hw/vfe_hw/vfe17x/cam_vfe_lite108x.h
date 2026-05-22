@@ -458,6 +458,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite108x_bus_hw_info = {
 	.bus_err_irq_mask      = { 0xD0000000, 0x0},
 	.valid_wm_mask   = 0x1F,
 	.num_comp_grp    = 5,
+	.num_ipcc_clients = 0,
 	.support_consumed_addr = true,
 	.comp_done_mask = {
 		(BIT(0) | BIT(1) | BIT(2)), BIT(16), BIT(17), BIT(18), BIT(19),

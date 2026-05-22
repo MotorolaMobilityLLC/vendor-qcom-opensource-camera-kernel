@@ -3238,6 +3238,42 @@ static int cam_sync_soccp_ssr_notify(struct notifier_block *nb, unsigned long ac
 #endif
 
 #if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+int cam_sync_hw_fence_session_cleanup(void)
+{
+	int i, j, rc = 0, ret = 0;
+	uint32_t client_entry_idx;
+	struct cam_sync_hw_fence_client_entries *client_entry;
+
+	if (!sync_dev->hw_fencing_en)
+		return 0;
+
+	for (i = 0; i < CAM_SYNC_HW_FENCE_MAX_CLIENTS; i++) {
+		for (j = 0; j < CAM_SYNC_HW_FENCE_MAX_SUB_GRPS; j++) {
+			client_entry_idx = (i * CAM_SYNC_HW_FENCE_MAX_SUB_GRPS) + j;
+			spin_lock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+			client_entry = hw_fence_info.hw_fence_tbl[client_entry_idx];
+			if (client_entry && client_entry->active) {
+				spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+				mutex_lock(&hw_fence_info.client_bitmap_lock);
+				clear_bit(j, hw_fence_info.client_bitmaps[i]);
+				mutex_unlock(&hw_fence_info.client_bitmap_lock);
+				rc = cam_sync_deinitialize_hw_fence_session(
+					client_entry->cookie);
+				if (rc)
+				{
+					CAM_WARN(CAM_SYNC,
+						"Failed to deinit HW fence session for client[%d][%d] rc: %d, continuing cleanup",
+						i, j, rc);
+					ret = rc;
+				}
+			} else {
+				spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+			}
+		}
+	}
+	return ret;
+}
+
 int cam_sync_initialize_hw_fence_session(
 	struct cam_sync_hwfence_session_initialize_params *init_params)
 {
@@ -3408,7 +3444,17 @@ end:
 	return rc;
 }
 
+bool cam_sync_is_hw_fencing_enabled(void)
+{
+	return sync_dev->hw_fencing_en;
+}
+
 #else
+int cam_sync_hw_fence_session_cleanup(void)
+{
+	return -EOPNOTSUPP;
+}
+
 int cam_sync_initialize_hw_fence_session(
 	struct cam_sync_hwfence_session_initialize_params *init_params)
 {
@@ -3418,6 +3464,11 @@ int cam_sync_initialize_hw_fence_session(
 int cam_sync_deinitialize_hw_fence_session(int32_t session_hdl)
 {
 	return -EOPNOTSUPP;
+}
+
+bool cam_sync_is_hw_fencing_enabled(void)
+{
+	return false;
 }
 #endif
 

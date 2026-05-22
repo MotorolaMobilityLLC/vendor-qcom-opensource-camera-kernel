@@ -60,7 +60,7 @@ enum cam_sync_fencing_client_cores {
  * @param reserved: reserved bit added for padding
  */
 struct cam_sync_hwfence_session_initialize_params {
-	char *name;
+	char name[32];
 	phys_addr_t fenceq_dev_addr;
 	size_t len;
 	enum cam_sync_fencing_client_cores client_core;
@@ -248,6 +248,15 @@ int cam_sync_check_valid(int32_t sync_obj);
  */
 int cam_sync_synx_core_recovery(
 	enum cam_sync_fencing_client_cores core_id);
+
+int cam_sync_hw_fence_session_cleanup(void);
+
+/**
+ * @brief: Check if HW fencing is enabled (hw_fencing_en DT property present)
+ *
+ * @return true if HW fencing is enabled, false otherwise
+ */
+bool cam_sync_is_hw_fencing_enabled(void);
 
 /**
  * @brief: Initialize HW fence session for a given client
