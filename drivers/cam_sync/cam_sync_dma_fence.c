@@ -786,52 +786,6 @@ static int __cam_dma_fence_release_row(
 	return __cam_dma_fence_release(dma_fence_row_idx);
 }
 
-void cam_dma_fence_unlink_sync_obj(int32_t dma_fence_row_idx)
-{
-	bool                      had_ref = false;
-	struct dma_fence         *dma_fence = NULL;
-	struct cam_dma_fence_row *row;
-
-	if ((dma_fence_row_idx < 0) ||
-		(dma_fence_row_idx >= CAM_DMA_FENCE_MAX_FENCES)) {
-		CAM_ERR(CAM_DMA_FENCE, "dma fence idx: %d is invalid",
-			dma_fence_row_idx);
-		return;
-	}
-
-	spin_lock_bh(&g_cam_dma_fence_dev->row_spinlocks[dma_fence_row_idx]);
-	row = &g_cam_dma_fence_dev->rows[dma_fence_row_idx];
-
-	if (row->state == CAM_DMA_FENCE_STATE_INVALID) {
-		CAM_ERR(CAM_DMA_FENCE,
-			"dma fence at idx: %d is in invalid state: %d",
-			dma_fence_row_idx, row->state);
-		__cam_dma_fence_dump_monitor_array(dma_fence_row_idx);
-		spin_unlock_bh(&g_cam_dma_fence_dev->row_spinlocks[dma_fence_row_idx]);
-		return;
-	}
-
-	dma_fence = row->fence;
-	if (row->cb_registered_for_sync) {
-		row->sync_cb = NULL;
-		row->sync_obj = -1;
-		row->cb_registered_for_sync = false;
-		had_ref = true;
-	}
-	spin_unlock_bh(&g_cam_dma_fence_dev->row_spinlocks[dma_fence_row_idx]);
-
-	if (had_ref) {
-		dma_fence_put(dma_fence);
-		CAM_DBG(CAM_DMA_FENCE,
-			"Unlinked sync obj and put ref for dma fence row_idx: %d",
-			dma_fence_row_idx);
-	} else {
-		CAM_DBG(CAM_DMA_FENCE,
-			"Unlinked sync obj (no ref held) for dma fence row_idx: %d",
-			dma_fence_row_idx);
-	}
-}
-
 int cam_dma_fence_release(
 	struct cam_dma_fence_release_params *release_params)
 {

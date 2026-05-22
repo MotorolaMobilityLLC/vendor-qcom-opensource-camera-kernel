@@ -59,6 +59,7 @@ static int cam_sync_create_util(
 	long idx;
 	bool bit;
 	struct sync_table_row *row = NULL;
+	struct sync_ext_fence_info *ext_fence_info = NULL;
 
 	do {
 		idx = find_first_zero_bit(sync_dev->bitmap, CAM_SYNC_MAX_OBJS);
@@ -82,46 +83,63 @@ static int cam_sync_create_util(
 		CAM_ERR(CAM_SYNC, "Error: Unable to init row at idx = %ld",
 			idx);
 		clear_bit(idx, sync_dev->bitmap);
-		spin_unlock_bh(&sync_dev->row_spinlocks[idx]);
-		return -EINVAL;
+		goto end;
 	}
 
 	*sync_obj = idx;
+	row = sync_dev->sync_table + idx;
+
+	if (synx_obj_sync_create_info || dma_sync_create_info) {
+		rc = cam_sync_get_ext_fence_payload(&ext_fence_info);
+		if (rc) {
+			CAM_ERR(CAM_SYNC, "Failed to get external fence info");
+			clear_bit(idx, sync_dev->bitmap);
+			goto end;
+		}
+		list_add_tail(&ext_fence_info->list, &row->ext_fences);
+	}
 
 	/* Associate sync obj with synx if any holding sync lock */
 	if (synx_obj_sync_create_info) {
-		row = sync_dev->sync_table + idx;
-		row->synx_obj_info.synx_obj_row_idx =
+		ext_fence_info->synx_obj_info.synx_obj_row_idx =
 			synx_obj_sync_create_info->synx_obj_row_idx;
-		row->synx_obj_info.sync_created_with_synx =
+		ext_fence_info->synx_obj_info.sync_created_with_synx =
 			synx_obj_sync_create_info->sync_created_with_synx;
-		row->synx_obj_info.synx_obj = synx_obj_sync_create_info->synx_obj;
+		ext_fence_info->synx_obj_info.synx_obj = synx_obj_sync_create_info->synx_obj;
+		ext_fence_info->synx_obj_info.is_valid = true;
 
 		set_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask);
 
 		CAM_DBG(CAM_SYNC, "sync_obj: %s[%d] associated with synx_obj: %d",
-			name, *sync_obj, row->synx_obj_info.synx_obj);
+			name, *sync_obj, ext_fence_info->synx_obj_info.synx_obj);
 	}
 
 	/* Associate sync obj with dma fence if any holding sync lock */
 	if (dma_sync_create_info) {
-		row = sync_dev->sync_table + idx;
-		row->dma_fence_info.dma_fence_fd = dma_sync_create_info->fd;
-		row->dma_fence_info.dma_fence_row_idx = dma_sync_create_info->dma_fence_row_idx;
-		row->dma_fence_info.sync_created_with_dma =
+		ext_fence_info->dma_fence_info.dma_fence_fd = dma_sync_create_info->fd;
+		ext_fence_info->dma_fence_info.dma_fence_row_idx =
+			dma_sync_create_info->dma_fence_row_idx;
+		ext_fence_info->dma_fence_info.sync_created_with_dma =
 			dma_sync_create_info->sync_created_with_dma;
+		ext_fence_info->dma_fence_info.is_valid = true;
+
 		set_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &row->ext_fence_mask);
 
 		/* Association refcnt for non-import cases */
 		if (dma_sync_create_info->sync_created_with_dma) {
 			rc = cam_dma_fence_get_put_ref(true,
-				row->dma_fence_info.dma_fence_row_idx, NULL);
-			if (rc)
+				ext_fence_info->dma_fence_info.dma_fence_row_idx, NULL);
+			if (rc) {
 				CAM_ERR(CAM_SYNC,
 					"Failed to getref on dma fence idx: %u fd: %d sync_obj: %d rc: %d",
-					row->dma_fence_info.dma_fence_row_idx,
-					row->dma_fence_info.dma_fence_fd,
+					ext_fence_info->dma_fence_info.dma_fence_row_idx,
+					ext_fence_info->dma_fence_info.dma_fence_fd,
 					*sync_obj, rc);
+				/* Return payload to free list on error */
+				list_del_init(&ext_fence_info->list);
+				cam_sync_put_ext_fence_payload(&ext_fence_info);
+				clear_bit(idx, sync_dev->bitmap);
+			}
 			goto end;
 		}
 
@@ -299,12 +317,27 @@ monitor_dump:
 	return rc;
 }
 
+#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+static inline int cam_sync_signal_synx_fence_util(
+	struct sync_synx_obj_info *synx_obj_info, uint32_t status)
+{
+	struct cam_synx_obj_signal signal_synx_obj;
+	uint32_t synx_row_idx;
+
+	signal_synx_obj.status = status;
+	signal_synx_obj.synx_obj = synx_obj_info->synx_obj;
+	synx_row_idx = synx_obj_info->synx_obj_row_idx;
+
+	return cam_synx_obj_internal_signal(synx_row_idx, &signal_synx_obj);
+}
+#endif
+
 static inline int cam_sync_signal_dma_fence_util(
-	struct sync_table_row *row, uint32_t status)
+	struct sync_dma_fence_info *dma_fence_info, uint32_t status)
 {
 	struct cam_dma_fence_signal signal_dma_fence;
 
-	signal_dma_fence.dma_fence_fd = row->dma_fence_info.dma_fence_fd;
+	signal_dma_fence.dma_fence_fd = dma_fence_info->dma_fence_fd;
 
 	switch (status) {
 	case CAM_SYNC_STATE_SIGNALED_SUCCESS:
@@ -319,12 +352,12 @@ static inline int cam_sync_signal_dma_fence_util(
 		break;
 	default:
 		CAM_ERR(CAM_SYNC,
-			"Signaling undefined status: %d for sync obj: %d",
-			status, row->sync_id);
+			"Signaling undefined status: %d",
+			status);
 		return -EINVAL;
 	}
 
-	return cam_dma_fence_internal_signal(row->dma_fence_info.dma_fence_row_idx,
+	return cam_dma_fence_internal_signal(dma_fence_info->dma_fence_row_idx,
 		&signal_dma_fence);
 }
 
@@ -416,10 +449,7 @@ int cam_sync_signal(int32_t sync_obj, uint32_t status, uint32_t event_cause)
 	struct sync_table_row *row = NULL;
 	struct list_head parents_list;
 	int rc = 0;
-#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
-	uint32_t synx_row_idx;
-	struct cam_synx_obj_signal signal_synx_obj;
-#endif
+	struct sync_ext_fence_info *ext_fence_info, *tmp;
 
 	if ((sync_obj >= CAM_SYNC_MAX_OBJS) || (sync_obj <= 0)) {
 		CAM_ERR(CAM_SYNC, "Error: Out of range sync obj (0 <= %d < %d)",
@@ -444,41 +474,42 @@ int cam_sync_signal(int32_t sync_obj, uint32_t status, uint32_t event_cause)
 	}
 
 	row->state = status;
-	/*
-	 * Signal associated dma fence first - external entities
-	 * waiting on this fence can start processing
-	 */
-	if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &row->ext_fence_mask)) {
-		rc = cam_sync_signal_dma_fence_util(row, status);
-		if (rc) {
-			CAM_ERR(CAM_SYNC,
-				"Error: Failed to signal associated dma fencefd = %d for sync_obj = %s[%d]",
-				row->dma_fence_info.dma_fence_fd, row->name, sync_obj);
-			cam_sync_dump_monitor_array(row);
-		}
-	}
 
-#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
-	/*
-	 * Signal associated synx obj prior to sync
-	 */
-	if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask)) {
-		signal_synx_obj.status = status;
-		signal_synx_obj.synx_obj = row->synx_obj_info.synx_obj;
-		synx_row_idx = row->synx_obj_info.synx_obj_row_idx;
+	if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &row->ext_fence_mask) ||
+		test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask)) {
+		list_for_each_entry_safe(ext_fence_info, tmp, &row->ext_fences, list) {
+			if (ext_fence_info->dma_fence_info.is_valid) {
+				rc = cam_sync_signal_dma_fence_util(&ext_fence_info->dma_fence_info,
+					status);
+				if (rc) {
+					CAM_ERR(CAM_SYNC,
+						"Error: Failed to signal associated dma fencefd = %d for sync_obj = %s[%d]",
+						ext_fence_info->dma_fence_info.dma_fence_fd,
+						row->name, sync_obj);
+					if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNC_OBJ,
+						&cam_sync_monitor_mask))
+						cam_sync_dump_monitor_array(row);
+				}
+			}
 
-		/* Release & obtain the row lock after synx signal */
-		spin_unlock_bh(&sync_dev->row_spinlocks[sync_obj]);
-		rc = cam_synx_obj_internal_signal(synx_row_idx, &signal_synx_obj);
-		spin_lock_bh(&sync_dev->row_spinlocks[sync_obj]);
-		if (rc) {
-			CAM_ERR(CAM_SYNC,
-				"Error: Failed to signal associated synx obj = %d for sync_obj = %d",
-				signal_synx_obj.synx_obj, sync_obj);
-			cam_sync_dump_monitor_array(row);
-		}
-	}
+			if (ext_fence_info->synx_obj_info.is_valid) {
+#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+				spin_unlock_bh(&sync_dev->row_spinlocks[sync_obj]);
+				rc = cam_sync_signal_synx_fence_util(&ext_fence_info->synx_obj_info,
+					row->state);
+				spin_lock_bh(&sync_dev->row_spinlocks[sync_obj]);
+				if (rc) {
+					CAM_ERR(CAM_SYNC,
+						"Error: Failed to signal associated synx obj = %d for sync_obj = %d",
+						ext_fence_info->synx_obj_info.synx_obj, sync_obj);
+					if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNC_OBJ,
+						&cam_sync_monitor_mask))
+						cam_sync_dump_monitor_array(row);
+				}
 #endif
+			}
+		}
+	}
 
 	cam_sync_util_dispatch_signaled_cb(sync_obj, status, event_cause);
 
@@ -605,7 +636,7 @@ int cam_sync_put_obj_ref(int32_t sync_obj)
 
 int cam_sync_destroy(int32_t sync_obj)
 {
-	return cam_sync_deinit_object(sync_dev->sync_table, sync_obj, NULL, NULL);
+	return cam_sync_deinit_object(sync_dev->sync_table, sync_obj);
 }
 
 int cam_sync_check_valid(int32_t sync_obj)
@@ -1001,9 +1032,11 @@ static int cam_sync_dma_fence_cb(
 	int32_t sync_obj,
 	struct cam_dma_fence_signal_sync_obj *signal_sync_obj)
 {
-	int32_t                rc, status = CAM_SYNC_STATE_SIGNALED_SUCCESS;
+	int32_t                rc = 0, status = CAM_SYNC_STATE_SIGNALED_SUCCESS;
 	struct sync_table_row *row;
 	struct list_head       parents_list;
+	struct sync_ext_fence_info *ext_fence_info, *tmp;
+	bool found = false;
 
 	if (!signal_sync_obj) {
 		CAM_ERR(CAM_SYNC, "Invalid signal info args");
@@ -1028,11 +1061,19 @@ static int cam_sync_dma_fence_cb(
 		goto end;
 	}
 
+	/* Validate if we are signaling the right sync obj based on synx handle */
+	list_for_each_entry_safe(ext_fence_info, tmp, &row->ext_fences, list) {
+		if (ext_fence_info->dma_fence_info.dma_fence_fd == signal_sync_obj->fd) {
+			found = true;
+			break;
+		}
+	}
+
 	/* Validate if we are signaling the right sync obj based on dma fence fd */
-	if (row->dma_fence_info.dma_fence_fd != signal_sync_obj->fd) {
+	if (!found) {
 		CAM_ERR(CAM_SYNC,
-			"sync obj: %d[%s] is associated with a different fd: %d, signaling for fd: %d",
-			sync_obj, row->name, row->dma_fence_info.dma_fence_fd, signal_sync_obj->fd);
+			"sync obj: %d[%s] is not associated with dma fence fd: %d",
+			sync_obj, row->name, signal_sync_obj->fd);
 		rc = -EINVAL;
 		goto end;
 	}
@@ -1082,9 +1123,11 @@ end:
 static int cam_sync_synx_obj_cb(int32_t sync_obj,
 	struct cam_synx_obj_signal_sync_obj *signal_sync_obj)
 {
-	int32_t                rc;
+	int32_t                rc = 0;
 	struct sync_table_row *row;
 	struct list_head       parents_list;
+	struct sync_ext_fence_info *ext_fence_info, *tmp;
+	bool found = false;
 
 	if (!signal_sync_obj) {
 		CAM_ERR(CAM_SYNC, "Invalid signal info args");
@@ -1109,12 +1152,18 @@ static int cam_sync_synx_obj_cb(int32_t sync_obj,
 		goto end;
 	}
 
+	list_for_each_entry_safe(ext_fence_info, tmp, &row->ext_fences, list) {
+		if (ext_fence_info->synx_obj_info.synx_obj == signal_sync_obj->synx_obj) {
+			found = true;
+			break;
+		}
+	}
+
 	/* Validate if we are signaling the right sync obj based on synx handle */
-	if (row->synx_obj_info.synx_obj != signal_sync_obj->synx_obj) {
+	if (!found) {
 		CAM_ERR(CAM_SYNC,
-			"sync obj: %d[%s] is associated with a different synx obj: %d, signaling for synx obj: %d",
-			sync_obj, row->name, row->synx_obj_info.synx_obj,
-			signal_sync_obj->synx_obj);
+			"sync obj: %d[%s] is not associated synx obj: %d",
+			sync_obj, row->name, signal_sync_obj->synx_obj);
 		rc = -EINVAL;
 		goto end;
 	}
@@ -1384,8 +1433,7 @@ static int cam_generic_fence_handle_dma_import(
 			CAM_ERR(CAM_DMA_FENCE,
 				"Failed to register cb for dma fence fd: %d sync_obj: %d rc: %d",
 				fence_cfg->dma_fence_fd, fence_cfg->sync_obj, rc);
-			cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
-				NULL, NULL);
+			cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj);
 			fence_cfg->reason_code = rc;
 			goto out_copy;
 		}
@@ -1731,6 +1779,7 @@ static int cam_sync_synx_associate_obj(int32_t sync_obj, uint32_t synx_obj,
 	int                        rc;
 	struct sync_table_row     *row;
 	struct cam_synx_obj_signal signal_synx_obj;
+	struct sync_ext_fence_info *ext_fence_info;
 
 	rc = cam_sync_check_valid(sync_obj);
 	if (rc)
@@ -1746,26 +1795,34 @@ static int cam_sync_synx_associate_obj(int32_t sync_obj, uint32_t synx_obj,
 			row->name, sync_obj, row->synx_obj_info.synx_obj);
 		rc = -EINVAL;
 	} else {
+
+		rc = cam_sync_get_ext_fence_payload(&ext_fence_info);
+		if (rc) {
+			spin_unlock_bh(&sync_dev->row_spinlocks[sync_obj]);
+			return rc;
+		}
+
+		ext_fence_info->synx_obj_info.synx_obj_row_idx = synx_obj_row_idx;
+		ext_fence_info->synx_obj_info.sync_created_with_synx = true;
+		ext_fence_info->synx_obj_info.synx_obj = synx_obj;
+		ext_fence_info->synx_obj_info.is_valid = true;
+		set_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask);
+		list_add_tail(&ext_fence_info->list, &row->ext_fences);
+
 		/*
 		 * Record the association even when the sync obj is already
 		 * signaled so that release can resolve synx_obj_row_idx via
 		 * cam_sync_deinit_object() and tear down the synx obj alongside
 		 * the sync obj. Without this, release fails with "not associated".
 		 */
-		row->synx_obj_info.synx_obj_row_idx = synx_obj_row_idx;
-		row->synx_obj_info.sync_created_with_synx = true;
-		row->synx_obj_info.synx_obj = synx_obj;
-		set_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask);
-
 		if (row->state != CAM_SYNC_STATE_ACTIVE) {
 			signal_synx_obj.status = row->state;
 			signal_synx_obj.synx_obj = synx_obj;
 			*is_sync_obj_signaled = true;
 			goto signal_synx;
 		}
-
 		CAM_DBG(CAM_SYNX, "sync_obj: %s[%d] associated with synx_obj: %d",
-			row->name, sync_obj, row->synx_obj_info.synx_obj);
+			row->name, sync_obj, ext_fence_info->synx_obj_info.synx_obj);
 	}
 
 	spin_unlock(&sync_dev->row_spinlocks[sync_obj]);
@@ -1842,7 +1899,7 @@ static int cam_generic_fence_handle_synx_import(
 					fence_cfg->synx_obj, fence_cfg->sync_obj, rc);
 				if (is_sync_obj_created)
 					cam_sync_deinit_object(sync_dev->sync_table,
-						fence_cfg->sync_obj, NULL, NULL);
+						fence_cfg->sync_obj);
 				fence_cfg->reason_code = rc;
 				goto out_copy;
 			}
@@ -2082,8 +2139,7 @@ static int cam_generic_fence_handle_sync_create(
 
 				fence_cfg->reason_code = rc;
 				/* Destroy sync obj */
-				cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
-					NULL, NULL);
+				cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj);
 				/* Release dma fence */
 				if (dma_fence_created) {
 					release_params.use_row_idx = true;
@@ -2115,8 +2171,7 @@ static int cam_generic_fence_handle_sync_create(
 
 				fence_cfg->reason_code = rc;
 				/* Destroy sync obj */
-				cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
-					NULL, NULL);
+				cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj);
 				/* Release dma fence */
 				if (dma_fence_created) {
 					release_params.use_row_idx = true;
@@ -2161,15 +2216,8 @@ static int cam_generic_fence_handle_sync_release(
 {
 	bool failed = false;
 	int rc, i;
-	unsigned long fence_sel_mask;
-	struct cam_sync_check_for_dma_release check_for_dma_release;
-	struct cam_dma_fence_release_params release_params;
 	struct cam_generic_fence_input_info *fence_input_info = NULL;
 	struct cam_generic_fence_config *fence_cfg = NULL;
-	struct cam_sync_check_for_synx_release check_for_synx_release;
-#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
-	struct cam_synx_obj_release_params synx_release_params;
-#endif
 
 	rc = cam_generic_fence_alloc_validate_input_info_util(fence_cmd_args, &fence_input_info);
 	if (rc || !fence_input_info) {
@@ -2184,13 +2232,8 @@ static int cam_generic_fence_handle_sync_release(
 		fence_input_info->num_fences_processed++;
 		/* Reset fields */
 		fence_cfg->reason_code = 0;
-		check_for_dma_release.dma_fence_row_idx = -1;
-		check_for_dma_release.dma_fence_fd = fence_cfg->dma_fence_fd;
-		check_for_synx_release.synx_obj_row_idx = -1;
-		check_for_synx_release.synx_obj = fence_cfg->synx_obj;
 
-		rc = cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
-			&check_for_dma_release, &check_for_synx_release);
+		rc = cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj);
 		if (rc) {
 			fence_cfg->reason_code = rc;
 			failed = true;
@@ -2200,63 +2243,9 @@ static int cam_generic_fence_handle_sync_release(
 				fence_input_info->num_fences_processed);
 		}
 
-		fence_sel_mask = fence_cfg->fence_sel_mask;
-		if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &fence_sel_mask)) {
-			if (check_for_dma_release.dma_fence_row_idx < 0) {
-				CAM_ERR(CAM_SYNC,
-					"Failed to release dma fence fd: %d with sync_obj: %d, not associated",
-					fence_cfg->dma_fence_fd, fence_cfg->sync_obj);
-				failed = true;
-				fence_cfg->reason_code = -EPERM;
-				continue;
-			}
-
-			release_params.use_row_idx = true;
-			release_params.u.dma_row_idx = check_for_dma_release.dma_fence_row_idx;
-			rc = cam_dma_fence_release(&release_params);
-			if (rc) {
-				CAM_ERR(CAM_SYNC,
-					"Failed to destroy dma fence at index: %d rc: %d num fences [requested: %u processed: %u]",
-					i, rc, fence_input_info->num_fences_requested,
-					fence_input_info->num_fences_processed);
-				fence_cfg->reason_code = rc;
-				failed = true;
-				continue;
-			}
-		}
-
-#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
-		/* Release associated synx obj */
-		if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &fence_sel_mask)) {
-			if (check_for_synx_release.synx_obj_row_idx < 0) {
-				CAM_ERR(CAM_SYNC,
-					"Failed to release synx_obj: %d with sync_obj: %d, not associated",
-					fence_cfg->synx_obj, fence_cfg->sync_obj);
-				failed = true;
-				fence_cfg->reason_code = -EPERM;
-				continue;
-			}
-
-			synx_release_params.use_row_idx = true;
-			synx_release_params.u.synx_row_idx =
-				check_for_synx_release.synx_obj_row_idx;
-			rc = cam_synx_obj_release(&synx_release_params);
-			if (rc) {
-				CAM_ERR(CAM_SYNC,
-					"Failed to destroy synx_obj at index: %d rc: %d num fences [requested: %u processed: %u]",
-					i, rc, fence_input_info->num_fences_requested,
-					fence_input_info->num_fences_processed);
-				fence_cfg->reason_code = rc;
-				failed = true;
-				continue;
-			}
-		}
-#endif
-
 		CAM_DBG(CAM_SYNC,
-			"Released sync_obj = %d[%s] with fence_sel_mask: 0x%x dma_fence_fd: %d synx_obj: %d num fences [requested: %u processed: %u]",
+			"Released sync_obj = %d[%s] num fences [requested: %u processed: %u]",
 			fence_cfg->sync_obj, fence_cfg->name,
-			fence_cfg->fence_sel_mask, fence_cfg->dma_fence_fd, fence_cfg->synx_obj,
 			fence_input_info->num_fences_requested,
 			fence_input_info->num_fences_processed);
 	}
@@ -2798,7 +2787,7 @@ static void cam_sync_configure_synx_obj(struct synx_register_params *object)
 static int cam_sync_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
-	int rc, idx;
+	int rc, idx, i;
 	struct platform_device *pdev = to_platform_device(dev);
 	struct timespec64 ts_start, ts_end;
 	long microsec = 0;
@@ -2809,7 +2798,8 @@ static int cam_sync_component_bind(struct device *dev,
 	if (!sync_dev)
 		return -ENOMEM;
 
-	sync_dev->sync_table = vzalloc(sizeof(struct sync_table_row) * CAM_SYNC_MAX_OBJS);
+	sync_dev->sync_table = CAM_MEM_ZALLOC(sizeof(struct sync_table_row) * CAM_SYNC_MAX_OBJS,
+				GFP_KERNEL);
 	if (!sync_dev->sync_table) {
 		CAM_ERR(CAM_SYNC, "Mem Allocation failed for sync table");
 		CAM_MEM_FREE(sync_dev);
@@ -2895,6 +2885,22 @@ static int cam_sync_component_bind(struct device *dev,
 	trigger_cb_without_switch = false;
 	cam_sync_monitor_mask = 0;
 	cam_sync_create_debugfs();
+
+	INIT_LIST_HEAD(&sync_dev->free_ext_fence_list);
+	sync_dev->ext_fence_info = CAM_MEM_ZALLOC(
+		sizeof(struct sync_ext_fence_info) * CAM_SYNC_MAX_EXT_FENCE_PAYLOADS,
+		GFP_KERNEL);
+	if (!sync_dev->ext_fence_info) {
+		CAM_ERR(CAM_SYNC, "Failed to allocate ext_fence_info pool");
+		rc = -ENOMEM;
+		goto worker_destroy;
+	}
+	for (i = 0; i < CAM_SYNC_MAX_EXT_FENCE_PAYLOADS; i++) {
+		INIT_LIST_HEAD(&sync_dev->ext_fence_info[i].list);
+		list_add_tail(&sync_dev->ext_fence_info[i].list,
+			&sync_dev->free_ext_fence_list);
+	}
+
 #if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
 	/* Initialize synx obj driver */
 	rc = cam_synx_obj_driver_init();
@@ -2910,6 +2916,8 @@ static int cam_sync_component_bind(struct device *dev,
 	if (rc)
 		goto dma_driver_deinit;
 #endif
+	spin_lock_init(&sync_dev->payload_lock);
+
 	CAM_DBG(CAM_SYNC, "Component bound successfully");
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
@@ -2958,6 +2966,11 @@ static void cam_sync_component_unbind(struct device *dev,
 		spin_lock_init(&sync_dev->row_spinlocks[i]);
 
 	vfree(sync_dev->sync_table);
+
+	if (sync_dev->ext_fence_info) {
+		CAM_MEM_FREE(sync_dev->ext_fence_info);
+		sync_dev->ext_fence_info = NULL;
+	}
 	CAM_MEM_FREE(sync_dev);
 	sync_dev = NULL;
 }

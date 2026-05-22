@@ -25,6 +25,7 @@ def _define_module(target, variant):
             "//soc-repo:{}/drivers/leds/flash/leds-qcom-flash".format(tv),
             "//soc-repo:{}/drivers/soc/qcom/qcom_va_minidump".format(tv),
             "//soc-repo:{}/drivers/leds/leds-qti-flash".format(tv),
+            "//soc-repo:{}/drivers/remoteproc/rproc_qcom_common".format(tv),
         ],
         "//build/kernel/kleaf:socrepo_false": [
             ":camera_headers",

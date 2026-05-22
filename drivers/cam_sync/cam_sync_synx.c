@@ -779,41 +779,6 @@ static int __cam_synx_init_session(void)
 	return 0;
 }
 
-void cam_synx_obj_unlink_sync_obj(int32_t synx_obj_row_idx)
-{
-	struct cam_synx_obj_row *row;
-
-	if ((synx_obj_row_idx < 0) || (synx_obj_row_idx >= CAM_SYNX_MAX_OBJS)) {
-		CAM_ERR(CAM_SYNX, "synx row idx: %d is invalid", synx_obj_row_idx);
-		return;
-	}
-
-	spin_lock_bh(&g_cam_synx_obj_dev->row_spinlocks[synx_obj_row_idx]);
-	row = &g_cam_synx_obj_dev->rows[synx_obj_row_idx];
-
-	if (row->state == CAM_SYNX_OBJ_STATE_INVALID) {
-		CAM_ERR(CAM_SYNX,
-			"synx obj at idx: %d is in invalid state",
-			synx_obj_row_idx);
-		__cam_synx_obj_dump_monitor_array(synx_obj_row_idx);
-		spin_unlock_bh(&g_cam_synx_obj_dev->row_spinlocks[synx_obj_row_idx]);
-		return;
-	}
-
-	if (!row->cb_registered_for_sync) {
-		spin_unlock_bh(&g_cam_synx_obj_dev->row_spinlocks[synx_obj_row_idx]);
-		return;
-	}
-
-	row->sync_cb = NULL;
-	row->sync_obj = -1;
-	row->cb_registered_for_sync = false;
-	spin_unlock_bh(&g_cam_synx_obj_dev->row_spinlocks[synx_obj_row_idx]);
-
-	CAM_DBG(CAM_SYNX,
-		"Unlinked sync obj from synx obj row_idx: %d", synx_obj_row_idx);
-}
-
 void cam_synx_obj_open(void)
 {
 	mutex_lock(&g_cam_synx_obj_dev->dev_lock);

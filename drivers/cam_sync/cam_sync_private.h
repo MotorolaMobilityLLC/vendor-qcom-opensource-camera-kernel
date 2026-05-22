@@ -50,6 +50,9 @@
 #define CAM_SYNC_TYPE_INDV              0
 #define CAM_SYNC_TYPE_GROUP             1
 
+/* Maximum number of external fence payloads */
+#define CAM_SYNC_MAX_EXT_FENCE_PAYLOADS 256
+
 /* Number of monitor table elements */
 #define CAM_SYNC_MONITOR_TABLE_SIZE     16
 /* Number of monitored objects per table entry */
@@ -111,8 +114,8 @@ enum sync_list_clean_type {
  * @list     : List member used to append this node to a linked list
  */
 struct sync_parent_info {
-	int32_t sync_id;
 	struct list_head list;
+	int32_t sync_id;
 };
 
 /**
@@ -123,8 +126,8 @@ struct sync_parent_info {
  * @list     : List member used to append this node to a linked list
  */
 struct sync_child_info {
-	int32_t sync_id;
 	struct list_head list;
+	int32_t sync_id;
 };
 
 
@@ -143,10 +146,10 @@ struct sync_child_info {
 struct sync_callback_info {
 	sync_callback callback_func;
 	void *cb_data;
-	int status;
-	int32_t sync_obj;
 	ktime_t worker_scheduled_ts;
 	struct list_head list;
+	int32_t sync_obj;
+	int status;
 };
 
 /**
@@ -168,11 +171,13 @@ struct sync_user_payload {
  * @dma_fence_row_idx     : Index of the row corresponding to this dma fence
  *                          in the dma fence table
  * @sync_created_with_dma : If sync obj and dma fence are created together
+ * @is_valid              : set true when there is a DMA associated with sync
  */
 struct sync_dma_fence_info {
 	int32_t dma_fence_fd;
 	int32_t dma_fence_row_idx;
-	bool    sync_created_with_dma;
+	u32     sync_created_with_dma;
+	u32     is_valid;
 };
 
 /**
@@ -281,11 +286,27 @@ struct cam_generic_fence_monitor_obj_info {
  * @synx_obj_row_idx       : Index of the row corresponding to this synx obj
  *                           in the synx obj table
  * @sync_created_with_synx : If sync obj and synx obj are created together
+ * @is_valid               : set true when there is a Synx associated with sync
  */
 struct sync_synx_obj_info {
 	uint32_t synx_obj;
 	int32_t  synx_obj_row_idx;
-	bool     sync_created_with_synx;
+	u32      sync_created_with_synx;
+	u32      is_valid;
+};
+
+/**
+ * struct sync_ext_fence_info - External fence info associated with a sync obj
+ *
+ * @list : List member used to append this node to a linked list
+ * @dma_fence_info : DMA fence info associated with this sync obj
+ * @synx_obj_info : Synx object info associated with this sync obj
+ *
+ */
+struct sync_ext_fence_info {
+	struct list_head list;
+	struct sync_dma_fence_info dma_fence_info;
+	struct sync_synx_obj_info synx_obj_info;
 };
 
 /**
@@ -307,6 +328,7 @@ struct sync_synx_obj_info {
  * @ref_cnt            : ref count of the number of usage of the fence.
  * @dma_fence_info     : dma fence info if associated
  * @synx_obj_info      : synx obj info if associated
+ * @ext_fences         : ext fences
  */
 struct sync_table_row {
 	char name[CAM_SYNC_OBJ_NAME_LEN];
@@ -323,6 +345,7 @@ struct sync_table_row {
 	atomic_t ref_cnt;
 	struct sync_dma_fence_info dma_fence_info;
 	struct sync_synx_obj_info synx_obj_info;
+	struct list_head ext_fences;
 };
 
 /**
@@ -342,19 +365,22 @@ struct cam_signalable_info {
 /**
  * struct sync_device - Internal struct to book keep sync driver details
  *
- * @vdev            : Video device
- * @v4l2_dev        : V4L2 device
- * @sync_table      : Table of all sync objects allocated when driver initializes
- * @row_spinlocks   : Spinlock array, one for each row in the table
- * @table_lock      : Mutex used to lock the table
- * @open_cnt        : Count of file open calls made on the sync driver
- * @dentry          : Debugfs entry
- * @worker_ctx      : Worker used for dispatching kernel callbacks
- * @cam_sync_eventq : Event queue used to dispatch user payloads to user space
- * @bitmap          : Bitmap representation of all sync objects
- * @mon_data        : Objects monitor data
- * @params          : Parameters for synx call back registration
- * @version         : version support
+ * @vdev                 : Video device
+ * @v4l2_dev             : V4L2 device
+ * @sync_table           : Table of all sync objects allocated when driver initializes
+ * @row_spinlocks        : Spinlock array, one for each row in the table
+ * @table_lock           : Mutex used to lock the table
+ * @open_cnt             : Count of file open calls made on the sync driver
+ * @dentry               : Debugfs entry
+ * @worker_ctx           : Worker used for dispatching kernel callbacks
+ * @cam_sync_eventq      : Event queue used to dispatch user payloads to user space
+ * @bitmap               : Bitmap representation of all sync objects
+ * @mon_data             : Objects monitor data
+ * @params               : Parameters for synx call back registration
+ * @payload_lock         : Spinlock to protect access to free_ext_fence_list
+ * @free_ext_fence_list  : Free list of pre-allocated external fence payload nodes
+ * @ext_fence_info       : Dynamically allocated pool of external fence payload nodes
+ * @version              : version support
  */
 struct sync_device {
 	struct video_device *vdev;
@@ -372,6 +398,9 @@ struct sync_device {
 #if IS_REACHABLE(CONFIG_MSM_GLOBAL_SYNX)
 	struct synx_register_params params;
 #endif
+	spinlock_t payload_lock;
+	struct list_head free_ext_fence_list;
+	struct sync_ext_fence_info *ext_fence_info;
 	uint32_t version;
 };
 

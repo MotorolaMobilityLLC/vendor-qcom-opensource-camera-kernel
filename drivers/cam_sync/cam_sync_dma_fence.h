@@ -172,18 +172,6 @@ void cam_dma_fence_open(void);
 void cam_dma_fence_close(void);
 
 /**
- * @brief: Break the sync object back-reference from the dma fence row and
- *         put the ref count held by the sync object. Must be called when a
- *         sync object is deinitialized while the associated dma fence may
- *         still be alive, so that a stale dma fence callback cannot signal
- *         a recycled sync object slot. Replaces cam_dma_fence_get_put_ref
- *         for the release (put) direction.
- *
- * @param dma_fence_row_idx : DMA fence row idx
- */
-void cam_dma_fence_unlink_sync_obj(int32_t dma_fence_row_idx);
-
-/**
  * @brief: dma fence driver initialize
  *
  */

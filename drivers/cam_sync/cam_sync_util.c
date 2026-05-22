@@ -11,6 +11,59 @@
 
 extern unsigned long cam_sync_monitor_mask;
 
+int cam_sync_get_ext_fence_payload(
+	struct sync_ext_fence_info **ext_fence_payload)
+{
+	int rc = 0;
+	struct sync_ext_fence_info *tmp_payload = NULL;
+
+	spin_lock_bh(&sync_dev->payload_lock);
+	if (list_empty(&sync_dev->free_ext_fence_list)) {
+		CAM_ERR(CAM_SYNC, "No free payload for associated fences");
+		rc = -EINVAL;
+		goto unlock_end;
+	}
+
+	tmp_payload = list_first_entry(&sync_dev->free_ext_fence_list,
+		struct sync_ext_fence_info, list);
+	list_del_init(&tmp_payload->list);
+	*ext_fence_payload = tmp_payload;
+	if (tmp_payload) {
+		memset(&tmp_payload->synx_obj_info, 0, sizeof(struct sync_synx_obj_info));
+		memset(&tmp_payload->dma_fence_info, 0, sizeof(struct sync_dma_fence_info));
+	}
+
+unlock_end:
+	spin_unlock_bh(&sync_dev->payload_lock);
+	return rc;
+}
+
+int cam_sync_put_ext_fence_payload(
+	struct sync_ext_fence_info **ext_fence_payload)
+{
+	struct sync_ext_fence_info *tmp_payload = *ext_fence_payload;
+
+	if (!tmp_payload) {
+		CAM_ERR(CAM_SYNC, "Null payload pointer");
+		return -EINVAL;
+	}
+	spin_lock_bh(&sync_dev->payload_lock);
+
+	/* Check if already in free list */
+	if (!list_empty(&tmp_payload->list)) {
+		CAM_WARN(CAM_SYNC, "Payload already in a list, potential double-free");
+		spin_unlock_bh(&sync_dev->payload_lock);
+		return -EINVAL;
+	}
+
+	list_del_init(&tmp_payload->list);
+	list_add_tail(&tmp_payload->list, &sync_dev->free_ext_fence_list);
+	*ext_fence_payload = NULL;
+	spin_unlock_bh(&sync_dev->payload_lock);
+
+	return 0;
+}
+
 static int cam_generic_expand_monitor_table(int idx, struct mutex *lock,
 	struct cam_generic_fence_monitor_data **mon_data)
 {
@@ -342,6 +395,7 @@ int cam_sync_init_row(struct sync_table_row *table,
 	init_completion(&row->signaled);
 	INIT_LIST_HEAD(&row->callback_list);
 	INIT_LIST_HEAD(&row->user_payload_list);
+	INIT_LIST_HEAD(&row->ext_fences);
 	if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNC_OBJ, &cam_sync_monitor_mask)) {
 		cam_generic_fence_update_monitor_array(idx, &sync_dev->table_lock,
 			sync_dev->mon_data,
@@ -466,9 +520,7 @@ static inline void cam_sync_deinit_row(struct sync_table_row *row)
 	memset(&row->synx_obj_info, 0, sizeof(struct sync_synx_obj_info));
 }
 
-int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
-	struct cam_sync_check_for_dma_release *check_for_dma_release,
-	struct cam_sync_check_for_synx_release *check_for_synx_release)
+int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx)
 {
 	struct sync_table_row      *row = table + idx;
 	struct sync_child_info     *child_info, *temp_child;
@@ -477,10 +529,12 @@ int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
 	struct sync_user_payload   *upayload_info, *temp_upayload;
 	struct sync_table_row      *child_row = NULL, *parent_row = NULL;
 	struct list_head            temp_child_list, temp_parent_list;
-	int32_t                     dma_row_idx = -1, dma_fd = -1;
-	int32_t                     synx_row_idx = -1;
-	uint32_t                    synx_obj_val = 0;
-	bool                        has_dma = false, has_synx = false;
+	struct sync_ext_fence_info *ext_fence_info, *tmp;
+	struct cam_dma_fence_release_params release_params;
+#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+	struct cam_synx_obj_release_params synx_release_params;
+#endif
+	int rc;
 
 	if (!table || (idx <= 0) || (idx >= CAM_SYNC_MAX_OBJS))
 		return -EINVAL;
@@ -612,17 +666,37 @@ int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
 		CAM_MEM_FREE(sync_cb);
 	}
 
-	/* Snapshot external fence info before the row is wiped */
-	has_dma = test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &row->ext_fence_mask);
-	if (has_dma) {
-		dma_row_idx = row->dma_fence_info.dma_fence_row_idx;
-		dma_fd = row->dma_fence_info.dma_fence_fd;
-	}
+	/* Decrement ref cnt for imported dma fence */
+	if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &row->ext_fence_mask) ||
+		test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask)) {
 
-	has_synx = test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask);
-	if (has_synx) {
-		synx_row_idx = row->synx_obj_info.synx_obj_row_idx;
-		synx_obj_val = row->synx_obj_info.synx_obj;
+		list_for_each_entry_safe(ext_fence_info, tmp, &row->ext_fences, list) {
+			if (ext_fence_info->dma_fence_info.is_valid) {
+				release_params.use_row_idx = true;
+				release_params.u.dma_row_idx =
+					ext_fence_info->dma_fence_info.dma_fence_row_idx;
+				rc = cam_dma_fence_release(&release_params);
+				if (rc)
+					CAM_ERR(CAM_SYNC,
+						"Failed to destroy dma fence fd: %d rc: %d associated with sync: %d",
+						ext_fence_info->dma_fence_info.dma_fence_fd,
+						rc, idx);
+			}
+
+#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+			if (ext_fence_info->synx_obj_info.is_valid) {
+				synx_release_params.use_row_idx = true;
+				synx_release_params.u.synx_row_idx =
+					ext_fence_info->synx_obj_info.synx_obj_row_idx;
+				rc = cam_synx_obj_release(&synx_release_params);
+				if (rc)
+					CAM_ERR(CAM_SYNC,
+						"Failed to destroy synx_obj: %d rc: %d associated with sync: %d",
+						ext_fence_info->synx_obj_info.synx_obj, rc, idx);
+			}
+#endif
+			cam_sync_put_ext_fence_payload(&ext_fence_info);
+		}
 	}
 
 	cam_sync_deinit_row(row);
@@ -638,27 +712,8 @@ int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
 	INIT_LIST_HEAD(&row->parents_list);
 	INIT_LIST_HEAD(&row->children_list);
 	INIT_LIST_HEAD(&row->user_payload_list);
+	INIT_LIST_HEAD(&row->ext_fences);
 	spin_unlock_bh(&sync_dev->row_spinlocks[idx]);
-
-	/* Unlink dma fence back-reference and drop the ref held by this sync obj */
-	if (has_dma) {
-		cam_dma_fence_unlink_sync_obj(dma_row_idx);
-
-		/* Check if same dma fence is being released with the sync obj */
-		if (check_for_dma_release &&
-			dma_fd == check_for_dma_release->dma_fence_fd)
-			check_for_dma_release->dma_fence_row_idx = dma_row_idx;
-	}
-
-	/* Unlink synx back-reference and check if synx obj is being co-released */
-	if (has_synx) {
-#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
-		cam_synx_obj_unlink_sync_obj(synx_row_idx);
-#endif
-		if (check_for_synx_release &&
-			synx_obj_val == check_for_synx_release->synx_obj)
-			check_for_synx_release->synx_obj_row_idx = synx_row_idx;
-	}
 
 	return 0;
 }

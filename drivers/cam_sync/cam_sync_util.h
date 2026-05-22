@@ -14,36 +14,6 @@
 extern struct sync_device *sync_dev;
 
 /**
- * struct cam_sync_check_for_dma_release -
- *                          Checks if the dma fence being released
- *                          is associated with the sync obj
- *
- * @dma_fence_row_idx     : DMA fence row idx associated with the sync obj;
- *                          set to -1 if the dma_fence_fd does not match
- * @dma_fence_fd          : Check if DMA fence fd is associated with
- *                          sync obj
- */
-struct cam_sync_check_for_dma_release {
-	int32_t dma_fence_row_idx;
-	int32_t dma_fence_fd;
-};
-
-/**
- * struct cam_sync_check_for_synx_release -
- *                          Checks if the synx obj being released
- *                          is associated with the sync obj
- *
- * @synx_obj               : Check if synx obj is associated with
- *                           sync obj
- * @synx_obj_row_idx       : Synx obj row idx associated with the sync obj;
- *                           set to -1 if the synx_obj does not match
- */
-struct cam_sync_check_for_synx_release {
-	int32_t synx_obj;
-	int32_t synx_obj_row_idx;
-};
-
-/**
  * @brief: Finds an empty row in the sync table and sets its corresponding bit
  * in the bit array
  *
@@ -75,14 +45,9 @@ int cam_sync_init_row(struct sync_table_row *table,
  *
  * @param table                           : Pointer to the sync objects table
  * @param idx                             : Index of row to initialize
- * @optional param check_for_dma_release  : checks for dma fence release
- * @optional param check_for_synx_release : checks for synx obj release
- *
  * @return Status of operation. Negative in case of error. Zero otherwise.
  */
-int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
-	struct cam_sync_check_for_dma_release *check_for_dma_release,
-	struct cam_sync_check_for_synx_release *check_for_synx_release);
+int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx);
 
 /**
  * @brief: Function to initialize a row in the sync table when the object is a
@@ -207,5 +172,11 @@ void cam_generic_fence_update_monitor_array(int idx,
  */
 void cam_generic_fence_dump_monitor_array(
 	struct cam_generic_fence_monitor_obj_info *obj_info);
+
+int cam_sync_get_ext_fence_payload(
+	struct sync_ext_fence_info **ext_fence_payload);
+
+int cam_sync_put_ext_fence_payload(
+	struct sync_ext_fence_info **ext_fence_payload);
 
 #endif /* __CAM_SYNC_UTIL_H__ */
