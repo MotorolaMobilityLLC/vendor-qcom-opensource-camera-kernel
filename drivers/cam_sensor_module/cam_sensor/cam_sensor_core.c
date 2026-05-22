@@ -2136,7 +2136,8 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 
 		if (s_ctrl->i2c_data.config_settings.is_settings_valid &&
-			(s_ctrl->i2c_data.config_settings.request_id == 0)) {
+			(s_ctrl->i2c_data.config_settings.request_id == 0) &&
+			!list_empty(&s_ctrl->i2c_data.config_settings.list_head)) {
 			if (s_ctrl->sensor_state == CAM_SENSOR_START) {
 				delete_request(&s_ctrl->i2c_data.config_settings);
 				CAM_ERR(CAM_SENSOR,
