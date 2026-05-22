@@ -23,6 +23,7 @@ struct cam_synx_obj_row {
 	uint32_t                        synx_obj;
 	enum cam_synx_obj_state         state;
 	int32_t                         sync_obj;
+	struct synx_session            *session_hdl;
 	bool                            cb_registered_for_sync;
 	bool                            sync_signal_synx;
 	char                            name[CAM_SYNX_OBJ_NAME_LEN];
@@ -43,6 +44,31 @@ struct cam_synx_obj_device {
 static struct cam_synx_obj_device *g_cam_synx_obj_dev;
 static char cam_synx_session_name[64] = "Camera_Generic_Synx_Session";
 
+/*
+ * Synx APIs need to be invoked in non atomic context,
+ * all these utils invoke synx driver
+ */
+static inline int __cam_synx_signal_util(
+	struct synx_session *session_hdl,
+	uint32_t synx_hdl, uint32_t signal_status)
+{
+	return synx_signal((session_hdl ? session_hdl :
+		g_cam_synx_obj_dev->session_handle), synx_hdl, signal_status);
+}
+
+static inline int __cam_synx_create_hdl_util(
+	struct synx_session *session_hdl, struct synx_create_params *params)
+{
+	return synx_create((session_hdl ? session_hdl :
+		g_cam_synx_obj_dev->session_handle), params);
+}
+
+static void *__cam_synx_get_fence(
+	struct synx_session *session_hdl, int32_t synx_hdl)
+{
+	return synx_get_fence((session_hdl ? session_hdl :
+		g_cam_synx_obj_dev->session_handle), synx_hdl);
+}
 
 static inline struct cam_generic_fence_monitor_entry *
 	__cam_synx_obj_get_monitor_entries(int idx)
@@ -203,16 +229,6 @@ static void __cam_synx_obj_signal_cb(u32 h_synx, int status, void *data)
 
 }
 
-/*
- * Synx APIs need to be invoked in non atomic context,
- * all these utils invoke synx driver
- */
-static inline int __cam_synx_signal_util(
-	uint32_t synx_hdl, uint32_t signal_status)
-{
-	return synx_signal(g_cam_synx_obj_dev->session_handle, synx_hdl, signal_status);
-}
-
 static inline int __cam_synx_deregister_cb_util(
 	uint32_t synx_hdl, void *data)
 {
@@ -226,15 +242,10 @@ static inline int __cam_synx_deregister_cb_util(
 	return synx_cancel_async_wait(g_cam_synx_obj_dev->session_handle, &cb_params);
 }
 
-static inline int __cam_synx_create_hdl_util(
-	struct synx_create_params *params)
+static inline int __cam_synx_release_hdl_util(struct synx_session *session_hdl, uint32_t synx_hdl)
 {
-	return synx_create(g_cam_synx_obj_dev->session_handle, params);
-}
-
-static inline int __cam_synx_release_hdl_util(uint32_t synx_hdl)
-{
-	return synx_release(g_cam_synx_obj_dev->session_handle, synx_hdl);
+	return synx_release((session_hdl ? session_hdl :
+		g_cam_synx_obj_dev->session_handle), synx_hdl);
 }
 
 static inline int __cam_synx_import_hdl_util(
@@ -255,12 +266,14 @@ static int __cam_synx_obj_release(int32_t row_idx)
 	bool                     deregister_cb = false;
 	uint32_t                 synx_hdl;
 	struct cam_synx_obj_row *row;
+	struct synx_session     *session_hdl;
 
 	spin_lock_bh(&g_cam_synx_obj_dev->row_spinlocks[row_idx]);
 	row = &g_cam_synx_obj_dev->rows[row_idx];
 	synx_hdl = row->synx_obj;
+	session_hdl = row->session_hdl;
 
-	if (row->state == CAM_SYNX_OBJ_STATE_ACTIVE) {
+	if (row->state == CAM_SYNX_OBJ_STATE_ACTIVE && row->session_hdl == NULL) {
 		CAM_DBG(CAM_SYNX,
 			"Unsignaled synx obj being released name: %s synx_obj:%d",
 			row->name, row->synx_obj);
@@ -305,13 +318,16 @@ static int __cam_synx_obj_release(int32_t row_idx)
 
 	CAM_DBG(CAM_SYNX,
 		"Releasing synx_obj: %d[%s] row_idx: %u", row->synx_obj, row->name, row_idx);
-
-	/* deinit row */
+	/* deinit row under lock before releasing handle to prevent stale callbacks */
 	memset(row, 0, sizeof(struct cam_synx_obj_row));
 	clear_bit(row_idx, g_cam_synx_obj_dev->bitmap);
 	spin_unlock_bh(&g_cam_synx_obj_dev->row_spinlocks[row_idx]);
 
-	return __cam_synx_release_hdl_util(synx_hdl);
+	rc = __cam_synx_release_hdl_util(session_hdl, synx_hdl);
+	if (rc)
+		CAM_ERR(CAM_SYNX, "Failed to release synx hdl: %u rc: %d", synx_hdl, rc);
+
+	return rc;
 }
 
 static int __cam_synx_obj_find_free_idx(uint32_t *idx)
@@ -335,7 +351,7 @@ static int __cam_synx_obj_find_free_idx(uint32_t *idx)
 }
 
 static void __cam_synx_obj_init_row(uint32_t idx, const char *name,
-	uint32_t synx_obj)
+	uint32_t synx_obj, struct synx_session *session_hdl)
 {
 	struct cam_synx_obj_row *row;
 
@@ -343,6 +359,7 @@ static void __cam_synx_obj_init_row(uint32_t idx, const char *name,
 	row = &g_cam_synx_obj_dev->rows[idx];
 	row->synx_obj = synx_obj;
 	row->state = CAM_SYNX_OBJ_STATE_ACTIVE;
+	row->session_hdl = session_hdl;
 	strscpy(row->name, name, CAM_SYNX_OBJ_NAME_LEN);
 	if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &cam_sync_monitor_mask)) {
 		cam_generic_fence_update_monitor_array(idx,
@@ -362,7 +379,7 @@ static int __cam_synx_obj_release_row(int32_t row_idx)
 	return __cam_synx_obj_release(row_idx);
 }
 
-static enum synx_client_id cam_synx_map_camera_client_id_for_synx(
+enum synx_client_id cam_synx_map_camera_client_id_for_synx(
 	enum cam_sync_fencing_client_cores cam_client_id,
 	uint32_t signal_id)
 {
@@ -448,7 +465,7 @@ static int __cam_synx_obj_import(const char *name,
 	}
 
 	*row_idx = idx;
-	__cam_synx_obj_init_row(idx, name, *params->indv.new_h_synx);
+	__cam_synx_obj_init_row(idx, name, *params->indv.new_h_synx, NULL);
 
 	CAM_DBG(CAM_SYNX, "Imported synx obj handle: %d[%s] row_idx: %u",
 		*params->indv.new_h_synx, name, idx);
@@ -495,8 +512,8 @@ static int __cam_synx_map_generic_flags_to_import(uint32_t generic_flags,
 	return 0;
 }
 
-int cam_synx_obj_create(const char *name, uint32_t flags, uint32_t *synx_obj,
-	int32_t *row_idx)
+int cam_synx_obj_create(const char *name,  struct synx_session *session_hdl,  uint32_t flags,
+	uint32_t *synx_obj, int32_t *row_idx)
 {
 	int rc = -1;
 	uint32_t idx;
@@ -516,14 +533,14 @@ int cam_synx_obj_create(const char *name, uint32_t flags, uint32_t *synx_obj,
 		goto free_idx;
 	}
 
-	rc = __cam_synx_create_hdl_util(&params);
+	rc = __cam_synx_create_hdl_util(session_hdl, &params);
 	if (rc) {
 		CAM_ERR(CAM_SYNX, "Failed to create new synx handle rc: %d", rc);
 		goto free_idx;
 	}
 
 	*row_idx = idx;
-	__cam_synx_obj_init_row(idx, name, *synx_obj);
+	__cam_synx_obj_init_row(idx, name, *synx_obj, session_hdl);
 
 	CAM_DBG(CAM_SYNX, "Created synx obj handle: %d[%s] row_idx: %u",
 		*synx_obj, name, idx);
@@ -534,6 +551,18 @@ free_idx:
 	clear_bit(idx, g_cam_synx_obj_dev->bitmap);
 end:
 	return rc;
+}
+
+int cam_synx_update_hw_fence_queue(void *session_hdl, int32_t synx_hdl)
+{
+	return __cam_synx_signal_util(session_hdl, synx_hdl, SYNX_STATE_SIGNALED_SUCCESS);
+}
+
+void *cam_synx_obj_get_native_fence(struct synx_session *session_hdl,
+	int32_t synx_hdl)
+{
+
+	return __cam_synx_get_fence(session_hdl, synx_hdl);
 }
 
 int cam_synx_obj_import_dma_fence(const char *name, uint32_t flags, void *fence,
@@ -630,7 +659,7 @@ int cam_synx_obj_internal_signal(int32_t row_idx,
 		}
 	}
 
-	rc = __cam_synx_signal_util(signal_synx_obj->synx_obj, signal_status);
+	rc = __cam_synx_signal_util(NULL, signal_synx_obj->synx_obj, signal_status);
 	if (rc) {
 		CAM_ERR(CAM_SYNX, "Failed to signal synx hdl: %u with status: %u rc: %d",
 			signal_synx_obj->synx_obj, signal_status, rc);
@@ -823,6 +852,8 @@ struct synx_session *cam_synx_initialize_hw_fence_session(
 
 	synx_client_id = cam_synx_map_camera_client_id_for_synx(init_params->client_core,
 		init_params->signal_id);
+	CAM_DBG(CAM_ISP, "client_core %d signal_id %d synx_client_id %d", init_params->client_core,
+		init_params->signal_id, synx_client_id);
 
 	if (unlikely(synx_client_id >= SYNX_CLIENT_MAX)) {
 		CAM_ERR(CAM_SYNX,
@@ -950,7 +981,9 @@ void cam_synx_obj_close(void)
 					g_cam_synx_obj_dev->monitor_data,
 					CAM_FENCE_OP_SIGNAL);
 
-			__cam_synx_signal_util(row->synx_obj, SYNX_STATE_SIGNALED_CANCEL);
+			__cam_synx_signal_util((row->session_hdl ? row->session_hdl :
+				g_cam_synx_obj_dev->session_handle), row->synx_obj,
+				SYNX_STATE_SIGNALED_CANCEL);
 		}
 
 		if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ,
@@ -960,7 +993,7 @@ void cam_synx_obj_close(void)
 				g_cam_synx_obj_dev->monitor_data,
 				CAM_FENCE_OP_DESTROY);
 
-		__cam_synx_release_hdl_util(row->synx_obj);
+		__cam_synx_release_hdl_util(row->session_hdl, row->synx_obj);
 		memset(row, 0, sizeof(struct cam_synx_obj_row));
 		clear_bit(i, g_cam_synx_obj_dev->bitmap);
 	}
