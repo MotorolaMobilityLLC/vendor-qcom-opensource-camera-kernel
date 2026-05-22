@@ -392,6 +392,7 @@ int cam_sync_init_row(struct sync_table_row *table,
 	row->state = CAM_SYNC_STATE_ACTIVE;
 	row->remaining = 0;
 	row->hw_fence_client_idx = -1;
+	row->signaling_en = true;
 	atomic_set(&row->ref_cnt, 0);
 	init_completion(&row->signaled);
 	INIT_LIST_HEAD(&row->callback_list);
@@ -838,27 +839,29 @@ void cam_sync_util_dispatch_signaled_cb(int32_t sync_obj,
 			break;
 		}
 		spin_unlock_bh(&sync_dev->cam_sync_eventq_lock);
-		cam_sync_util_send_v4l2_event(
-			CAM_SYNC_V4L_EVENT_ID_CB_TRIG,
-			sync_obj,
-			status,
-			payload_info->payload_data,
-			CAM_SYNC_PAYLOAD_WORDS * sizeof(__u64),
-			event_cause);
+		if (signalable_row->signaling_en) {
+			cam_sync_util_send_v4l2_event(
+				CAM_SYNC_V4L_EVENT_ID_CB_TRIG,
+				sync_obj,
+				status,
+				payload_info->payload_data,
+				CAM_SYNC_PAYLOAD_WORDS * sizeof(__u64),
+				event_cause);
 
-		list_del_init(&payload_info->list);
+			list_del_init(&payload_info->list);
 
-		if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNC_OBJ,
-			&cam_sync_monitor_mask))
-			cam_generic_fence_update_monitor_array(sync_obj,
-				&sync_dev->table_lock, sync_dev->mon_data,
-				CAM_FENCE_OP_UNREGISTER_ON_SIGNAL);
-		/*
-		 * We can free the list node here because
-		 * sending V4L event will make a deep copy
-		 * anyway
-		 */
-		CAM_MEM_FREE(payload_info);
+			if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNC_OBJ,
+				&cam_sync_monitor_mask))
+				cam_generic_fence_update_monitor_array(sync_obj,
+					&sync_dev->table_lock, sync_dev->mon_data,
+					CAM_FENCE_OP_UNREGISTER_ON_SIGNAL);
+			/*
+			 * We can free the list node here because
+			 * sending V4L event will make a deep copy
+			 * anyway
+			 */
+			CAM_MEM_FREE(payload_info);
+		}
 	}
 
 	/*

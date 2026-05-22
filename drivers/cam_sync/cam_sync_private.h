@@ -330,6 +330,8 @@ struct sync_ext_fence_info {
  * @synx_obj_info      : synx obj info if associated
  * @ext_fences         : ext fences
  * @is_merged_primary  : flag to indicate if sync obj is merged primary
+ * @signaling_en       : Flag to indicate whether signaling is enabled
+ * @reserved           : Reserved for explicit padding
  */
 struct sync_table_row {
 	char name[CAM_SYNC_OBJ_NAME_LEN];
@@ -349,6 +351,8 @@ struct sync_table_row {
 	struct sync_synx_obj_info synx_obj_info;
 	struct list_head ext_fences;
 	bool is_merged_primary;
+	bool signaling_en;
+	u8 reserved[6];
 };
 
 /**
