@@ -52,7 +52,7 @@
  * If synx fencing is enabled, send FW memory mapping
  * for synx hw_mutex, ipc hw_mutex, synx global mem for qtimer
  */
-#define ICP_NUM_MEM_REGIONS_FOR_SYNX 3
+#define ICP_NUM_MEM_REGIONS_FOR_SYNX 4
 
 #define ICP_NUM_MEM_REGIONS_FOR_LLCC 1
 
@@ -4440,7 +4440,7 @@ static inline int cam_icp_allocate_shared_mem(struct cam_icp_hw_mgr *hw_mgr)
 				"[%s] FW uncached region size %lld not enough, required %lld",
 				hw_mgr->hw_mgr_name, offset, out.len);
 			cam_mem_mgr_free_memory_region(&hw_mgr->hfi_mem.fw_uncached_generic);
-			return rc;
+			return -ENOMEM;
 		}
 	} else {
 		rc = cam_icp_alloc_shared_mem(hw_mgr, qtbl_size, &hw_mgr->hfi_mem.qtbl);
