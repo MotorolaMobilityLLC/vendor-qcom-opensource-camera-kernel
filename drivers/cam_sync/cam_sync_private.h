@@ -381,6 +381,7 @@ struct cam_signalable_info {
  * @free_ext_fence_list  : Free list of pre-allocated external fence payload nodes
  * @ext_fence_info       : Dynamically allocated pool of external fence payload nodes
  * @version              : version support
+ * @hw_fencing_en        : Indicates if HW fencing is enabled for a given target
  */
 struct sync_device {
 	struct video_device *vdev;
@@ -402,6 +403,7 @@ struct sync_device {
 	struct list_head free_ext_fence_list;
 	struct sync_ext_fence_info *ext_fence_info;
 	uint32_t version;
+	bool hw_fencing_en;
 };
 
 

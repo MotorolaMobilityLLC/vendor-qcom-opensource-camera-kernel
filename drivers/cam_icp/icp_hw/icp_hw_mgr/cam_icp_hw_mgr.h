@@ -494,6 +494,7 @@ struct cam_icp_hw_ctx_data {
  * @hw_mgr_id: ID of the hw mgr, equivalent to hw mgr index
  * @iommu_hdl: Non secure IOMMU handle
  * @iommu_sec_hdl: Secure IOMMU handle
+ * @synx_core_id : synx core client id
  * @hfi_handle: hfi handle for this ICP hw mgr
  * @synx_core_id: Synx core ID if applicable
  * @icp_fw_ramdump_lvl : level set for FW ram dumps
@@ -544,6 +545,7 @@ struct cam_icp_hw_mgr {
 	struct mutex *ctx_mutex;
 	struct cam_icp_hw_ctx_data **ctx_data;
 	cam_icp_mini_dump_cb mini_dump_cb;
+	enum cam_sync_fencing_client_cores synx_core_id;
 	struct icp_hfi_mem_info hfi_mem;
 	void *cmd_worker_ctx;
 	void *msg_worker_ctx;
@@ -565,7 +567,6 @@ struct cam_icp_hw_mgr {
 	int32_t iommu_hdl;
 	int32_t iommu_sec_hdl;
 	int32_t hfi_handle;
-	enum cam_sync_synx_supported_cores synx_core_id;
 	u32 icp_fw_ramdump_lvl;
 	atomic_t recovery;
 	atomic_t load_in_process;

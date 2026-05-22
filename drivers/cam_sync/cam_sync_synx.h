@@ -148,7 +148,7 @@ int cam_synx_obj_register_cb(int32_t *sync_obj, int32_t row_idx,
  * -EINVAL if core_id is invalid
  */
 int cam_synx_core_recovery(
-	enum cam_sync_synx_supported_cores core_id);
+	enum cam_sync_fencing_client_cores core_id);
 
 /**
  * @brief: cam synx driver open
@@ -161,6 +161,13 @@ void cam_synx_obj_open(void);
  *
  */
 void cam_synx_obj_close(void);
+
+struct synx_session *cam_synx_initialize_hw_fence_session(
+	struct cam_sync_hwfence_session_initialize_params *init_params,
+	void **sw_tx_wm_vaddr);
+
+int cam_synx_uninitialize_hw_fence_session(
+	struct synx_session *session_handle);
 
 /**
  * @brief: cam synx driver initialize

@@ -10660,6 +10660,7 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	init_completion(&hw_mgr->icp_fw_download_complete);
 	cam_common_register_mini_dump_cb(cam_icp_hw_mgr_mini_dump_cb, hw_mgr->hw_mgr_name,
 			&hw_mgr->hw_mgr_id);
+
 	cam_icp_test_irq_line_at_probe(hw_mgr);
 
 	rc = cam_icp_get_svs_clk_info(hw_mgr);
@@ -10669,13 +10670,13 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	if (hw_mgr->synx_signaling_en) {
 		switch (hw_mgr->hw_mgr_id) {
 		case 0:
-			hw_mgr->synx_core_id = CAM_ICP_0_SYNX_CORE;
+			hw_mgr->synx_core_id = CAM_SYNC_SYNX_CLIENT_ICP_0;
 			break;
 		case 1:
-			hw_mgr->synx_core_id = CAM_ICP_1_SYNX_CORE;
+			hw_mgr->synx_core_id = CAM_SYNC_SYNX_CLIENT_ICP_1;
 			break;
 		default:
-			hw_mgr->synx_core_id = CAM_INVALID_SYNX_CORE;
+			hw_mgr->synx_core_id = CAM_SYNC_FENCING_CLIENTS_MAX;
 			break;
 		}
 	}

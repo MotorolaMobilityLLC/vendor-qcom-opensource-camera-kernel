@@ -24,6 +24,103 @@
 
 struct sync_device *sync_dev;
 
+/* storage for hw_fence all locks */
+spinlock_t *hw_fence_all_locks;
+
+#define CAM_SYNC_HW_FENCE_MAX_CLIENTS  CAM_SYNC_FENCING_CLIENTS_MAX
+#define CAM_SYNC_HW_FENCE_MAX_SUB_GRPS 40
+
+/*
+ * BITS[0  : 7]  --> client core ID [refers to the HW fence tbl row]
+ * BITS[8  : 15] --> IPCC ID within the core [refers to the HW fence tbl column]
+ * BITS[16 : 31] --> Random magic number
+ */
+#define CAM_SYNC_GENERATE_SYNX_CLIENT_SESSION_HDL(client_core, col_index) \
+({ \
+	int32_t cookie; \
+	uint32_t rand; \
+	cookie = ((client_core) & 0xFF); \
+	cookie |= ((col_index) << 8) & 0xFF00; \
+	get_random_bytes(&rand, 2); \
+	cookie |= ((rand) << 16); \
+	cookie; \
+}) \
+
+#define CAM_SYNC_GET_CLIENT_INFO_FROM_SESSION_HDL(session_hdl, client_core, \
+	col_index) \
+({ \
+	*client_core = ((session_hdl) & 0xFF); \
+	*col_index = (((session_hdl) >> 8) & 0xFF); \
+}) \
+
+#define CAM_SYNC_VALIDATE_HW_FENCE_CLIENT_INFO(client_core, col_index) \
+({ \
+	bool is_valid = false; \
+	if (((*client_core) < CAM_SYNC_HW_FENCE_MAX_CLIENTS) && \
+		((*col_index) < CAM_SYNC_HW_FENCE_MAX_SUB_GRPS)) \
+		is_valid = true; \
+	is_valid; \
+}) \
+
+/**
+ * struct cam_sync_hw_fence_client_entries - HW fence client session entry
+ *
+ * @client_core    : HW fence client core identifier
+ * @signal_id      : IPCC signal ID used to signal this client
+ * @cookie         : Session cookie
+ * @session_hdl    : Synx session handle for this HW fence client
+ * @txq_wr_ptr     : Kernel virtual address of the TX queue SW write pointer
+ * @active         : Indicates whether this client entry is currently active
+ * @fence_protocol : Fencing protocol used by this client
+ */
+struct cam_sync_hw_fence_client_entries {
+	enum cam_sync_fencing_client_cores client_core;
+	uint32_t signal_id;
+	int32_t cookie;
+	struct synx_session *session_hdl;
+	void *txq_wr_ptr;
+	bool active;
+	bool fence_protocol;
+};
+
+/**
+ * struct cam_sync_hw_fence_info - Placeholder for all HW fence related info
+ *
+ * @hw_fence_tbl       : Pointer to a 2D table providing constant time access
+ *                       to relevant HW fence client info. Rows are indexed by
+ *                       client core; columns by IPCC ID/group within that core:
+ *
+ *                         +-------+------+------+------+------+
+ *                  ICP0   |  ID0  |      |      |      |      |
+ *                         +-------+------+------+------+------+
+ *                  ICP1   |  ID0  |      |      |      |      |
+ *                         +-------+------+------+------+------+
+ *                  IFE0   |  ID0  | ID1  | ID2  |  ID3 |      |
+ *                         +-------+------+------+------+------+
+ *                  IFE1   |  ID0  | ID1  |      |      |      |
+ *                         +-------+------+------+------+------+
+ *                         .
+ *                         .
+ *                         +-------+------+------+------+------+
+ *                  IFEn   |  ID0  | ID1  | ID2  | ID3  | ID4  |
+ *                         +-------+------+------+------+------+
+ *
+ * @num_bits           : Number of bits in each per-client bitmap
+ * @client_bitmaps     : Per-client bitmaps used to determine the free column
+ * @hw_fence_locks     : Spinlocks protecting each entry in the HW fence table
+ * @client_bitmap_lock : Mutex protecting client_bitmaps allocation and access
+ */
+struct cam_sync_hw_fence_info {
+	struct cam_sync_hw_fence_client_entries *hw_fence_tbl[CAM_SYNC_HW_FENCE_MAX_CLIENTS *
+		CAM_SYNC_HW_FENCE_MAX_SUB_GRPS];
+	size_t num_bits;
+	void *client_bitmaps[CAM_SYNC_HW_FENCE_MAX_CLIENTS];
+	spinlock_t *hw_fence_locks[CAM_SYNC_HW_FENCE_MAX_CLIENTS * CAM_SYNC_HW_FENCE_MAX_SUB_GRPS];
+	struct mutex client_bitmap_lock;
+};
+
+static struct cam_sync_hw_fence_info hw_fence_info;
+
 /*
  * Flag to determine whether to enqueue cb of a
  * signaled fence onto the worker or invoke it
@@ -31,6 +128,35 @@ struct sync_device *sync_dev;
  */
 static bool trigger_cb_without_switch;
 unsigned long cam_sync_monitor_mask;
+
+#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+static bool cam_sync_validate_and_get_hw_fence_client_info(
+	int32_t session_hdl, uint32_t *client_core, uint32_t *col_index)
+{
+	CAM_SYNC_GET_CLIENT_INFO_FROM_SESSION_HDL(session_hdl, client_core, col_index);
+
+	return CAM_SYNC_VALIDATE_HW_FENCE_CLIENT_INFO(client_core, col_index);
+}
+
+static int cam_sync_find_free_bit_util(
+	void *bitmap, uint32_t num_bits, long *free_idx)
+{
+	long idx;
+	bool bit;
+
+	do {
+		idx = find_first_zero_bit(bitmap, num_bits);
+		if (idx >= num_bits) {
+			CAM_ERR(CAM_SYNC, "No free idx available");
+			return -ENOMEM;
+		}
+		bit = test_and_set_bit(idx, bitmap);
+	} while (bit);
+
+	*free_idx = idx;
+	return 0;
+}
+#endif
 
 static void cam_sync_print_fence_table(void)
 {
@@ -1477,10 +1603,13 @@ static int cam_generic_fence_handle_dma_signal(
 }
 
 static int cam_generic_fence_process_dma_fence_cmd(
-	uint32_t id,
+	uint32_t id, int32_t fence_cmd_args_flag,
 	struct cam_generic_fence_cmd_args *fence_cmd_args)
 {
 	int rc = -EINVAL;
+
+	if (unlikely(fence_cmd_args_flag & CAM_GENERIC_FENCE_CMD_IS_ONE_TO_MANY_MANY))
+		return rc;
 
 	switch (id) {
 	case CAM_GENERIC_FENCE_CREATE:
@@ -1503,8 +1632,41 @@ static int cam_generic_fence_process_dma_fence_cmd(
 	return rc;
 }
 
+static int cam_generic_fence_cmd_parse_params(
+	struct cam_generic_fence_cmd_args *cmd_args,
+	int32_t requested_param_mask)
+{
+	uint32_t index = 0, num_entries, result = 0;
+
+	if (!cmd_args->num_valid_params || !requested_param_mask) {
+		CAM_DBG(CAM_SYNC,
+			"No params configured num_valid = %d requested_mask = 0x%x",
+			cmd_args->num_valid_params, requested_param_mask);
+		return 0;
+	}
+
+	if (!(cmd_args->valid_param_mask & requested_param_mask)) {
+		CAM_DBG(CAM_SYNC,
+			"Requested parameter not set in additional param mask expecting: 0x%x actual: 0x%x",
+			requested_param_mask, cmd_args->valid_param_mask);
+		return 0;
+	}
+
+	index = ffs(requested_param_mask) - 1;
+	num_entries = ARRAY_SIZE(cmd_args->params);
+	if (index >= num_entries) {
+		CAM_DBG(CAM_SYNC,
+			"Obtained index %u from mask: 0x%x num_param_entries: %u, index exceeding max",
+			index, requested_param_mask, num_entries);
+		return 0;
+	}
+
+	result = cmd_args->params[index];
+	return result;
+}
+
 int cam_sync_synx_core_recovery(
-	enum cam_sync_synx_supported_cores core_id)
+	enum cam_sync_fencing_client_cores core_id)
 {
 	int rc = -EOPNOTSUPP;
 
@@ -1981,10 +2143,13 @@ end:
 }
 
 static int cam_generic_fence_process_synx_obj_cmd(
-	uint32_t id,
+	uint32_t id, int32_t fence_cmd_args_flag,
 	struct cam_generic_fence_cmd_args *fence_cmd_args)
 {
 	int rc = -EINVAL;
+
+	if (unlikely(fence_cmd_args_flag & CAM_GENERIC_FENCE_CMD_IS_ONE_TO_MANY_MANY))
+		return rc;
 
 	switch (id) {
 	case CAM_GENERIC_FENCE_CREATE:
@@ -2264,9 +2429,148 @@ static int cam_generic_fence_handle_sync_release(
 	return rc;
 }
 
-static int cam_generic_fence_process_sync_obj_cmd(
+static int cam_generic_fence_alloc_validate_one_to_many_util(
+	struct cam_generic_fence_cmd_args    *fence_cmd_args,
+	struct cam_generic_fence_one_to_many_input_info **fence_input_info)
+{
+	int rc = 0;
+	struct cam_generic_fence_one_to_many_input_info *fence_input = NULL;
+	uint32_t num_fences;
+	uint32_t expected_size;
+
+	*fence_input_info = NULL;
+
+	if (unlikely(fence_cmd_args->input_data_size == 0xffffffff)) {
+		CAM_ERR(CAM_SYNC, "Size is invalid: 0x%llx",
+				fence_cmd_args->input_data_size);
+		return -EINVAL;
+	}
+
+	if (fence_cmd_args->input_data_size <
+			sizeof(struct cam_generic_fence_one_to_many_input_info)) {
+		CAM_ERR(CAM_SYNC, "Size is invalid min expected: 0x%llx actual: 0x%llx",
+				sizeof(struct cam_generic_fence_one_to_many_input_info),
+				fence_cmd_args->input_data_size);
+		return -EINVAL;
+	}
+
+	fence_input = memdup_user(u64_to_user_ptr(fence_cmd_args->input_handle),
+			fence_cmd_args->input_data_size);
+	if (IS_ERR_OR_NULL(fence_input)) {
+		CAM_ERR(CAM_SYNC, "memdup failed for hdl: %d size: 0x%x",
+				fence_cmd_args->input_handle,
+				fence_cmd_args->input_data_size);
+		return -ENOMEM;
+	}
+
+	/* Validate num fences */
+	num_fences = fence_input->num_fences_requested;
+	if ((num_fences == 0) || (num_fences > CAM_GENERIC_FENCE_BATCH_MAX)) {
+		CAM_ERR(CAM_SYNC, "Invalid number of fences: %u for batching",
+				num_fences);
+		rc = -EINVAL;
+		goto free_mem;
+	}
+
+	/* Validate sizes */
+	expected_size = sizeof(struct cam_generic_fence_one_to_many_input_info)
+		+
+		((num_fences - 1) * sizeof(struct cam_generic_fence_config));
+	if ((uint32_t)expected_size != fence_cmd_args->input_data_size) {
+		CAM_ERR(CAM_SYNC, "Invalid input size expected: 0x%x actual: 0x%x for fences: %u",
+				expected_size, fence_cmd_args->input_data_size,
+				num_fences);
+		rc = -EINVAL;
+		goto free_mem;
+	}
+
+	*fence_input_info = fence_input;
+	return rc;
+
+free_mem:
+	CAM_MEM_FREE(fence_input);
+	return rc;
+}
+
+static void cam_generic_fence_free_one_to_many_util(
+	struct cam_generic_fence_one_to_many_input_info **fence_input_info)
+{
+	struct cam_generic_fence_one_to_many_input_info *fence_input =
+		*fence_input_info;
+
+	kfree(fence_input);
+	*fence_input_info = NULL;
+}
+
+static int cam_generic_fence_handle_one_to_many_create(
+	struct cam_generic_fence_cmd_args *fence_cmd_args)
+{
+	int rc, i;
+	size_t computed_size, input_size, next_elem = 0;
+	uint8_t *payload = NULL;
+	struct cam_generic_fence_one_to_many_input_info *fence_input_info =
+		NULL;
+	struct cam_generic_fence_create_associated_array *associated_arr = NULL;
+
+	rc = cam_generic_fence_alloc_validate_one_to_many_util(fence_cmd_args,
+			&fence_input_info);
+	if (rc || !fence_input_info) {
+		CAM_ERR(CAM_SYNC,
+				"Fence input info validation failed rc: %d fence_input_info: %pK",
+				rc, fence_input_info);
+		return -EINVAL;
+	}
+
+	input_size = fence_cmd_args->input_data_size;
+	computed_size = sizeof(struct cam_generic_fence_one_to_many_input_info);
+	if (fence_input_info->flags & CAM_GENERIC_FENCE_CMD_CREATE_PRIMARY_SYNC) {
+		rc = cam_sync_create_util(&fence_input_info->merged_primary_sync,
+					fence_input_info->merged_primary_name, NULL, NULL);
+		if (rc)
+			goto end;
+	}
+
+	payload = (uint8_t *)fence_input_info->payload;
+	for (i = 0; i < fence_input_info->num_fences_requested; i++) {
+		associated_arr = (struct
+				cam_generic_fence_create_associated_array *)(payload + next_elem);
+
+
+	}
+
+end:
+	if (copy_to_user(u64_to_user_ptr(fence_cmd_args->input_handle),
+				fence_input_info, fence_cmd_args->input_data_size)) {
+		rc = -EFAULT;
+		CAM_ERR(CAM_SYNC, "copy to user failed hdl: %d size: 0x%x",
+				fence_cmd_args->input_handle,
+				fence_cmd_args->input_data_size);
+	}
+
+	cam_generic_fence_free_one_to_many_util(&fence_input_info);
+	return rc;
+}
+
+static int cam_generic_fence_process_one_to_many_cmds(
 	uint32_t id,
 	struct cam_generic_fence_cmd_args *fence_cmd_args)
+{
+	int rc = -EINVAL;
+
+	switch (id) {
+	case CAM_GENERIC_FENCE_CREATE:
+		rc = cam_generic_fence_handle_one_to_many_create(fence_cmd_args);
+		break;
+	default:
+		CAM_ERR(CAM_SYNC, "IOCTL cmd: %u not supported for sync object", id);
+		break;
+	}
+
+	return rc;
+}
+
+static int cam_generic_fence_process_one_to_one_cmds(
+	uint32_t id, struct cam_generic_fence_cmd_args *fence_cmd_args)
 {
 	int rc = -EINVAL;
 
@@ -2278,9 +2582,26 @@ static int cam_generic_fence_process_sync_obj_cmd(
 		rc = cam_generic_fence_handle_sync_release(fence_cmd_args);
 		break;
 	default:
-		CAM_ERR(CAM_SYNC, "IOCTL cmd: %u not supported for sync object", id);
+		CAM_ERR(CAM_SYNC, "IOCTL cmd: %u not supported for sync object",
+			id);
 		break;
 	}
+
+	return rc;
+}
+
+static int cam_generic_fence_process_sync_obj_cmd(
+	uint32_t id, int32_t fence_cmd_args_flag,
+	struct cam_generic_fence_cmd_args *fence_cmd_args)
+{
+	int rc = -EINVAL;
+
+	if (fence_cmd_args_flag & CAM_GENERIC_FENCE_CMD_IS_ONE_TO_MANY_MANY)
+		rc = cam_generic_fence_process_one_to_many_cmds(id,
+			fence_cmd_args);
+	else
+		rc = cam_generic_fence_process_one_to_one_cmds(id,
+			fence_cmd_args);
 
 	return rc;
 }
@@ -2289,6 +2610,7 @@ static int cam_generic_fence_parser(
 	struct cam_private_ioctl_arg *k_ioctl)
 {
 	int rc;
+	uint32_t flag = 0;
 	struct cam_generic_fence_cmd_args fence_cmd_args;
 
 	if (!k_ioctl->ioctl_ptr) {
@@ -2316,16 +2638,19 @@ static int cam_generic_fence_parser(
 		return -EINVAL;
 	}
 
+	flag = cam_generic_fence_cmd_parse_params(&fence_cmd_args,
+		CAM_GENERIC_FENCE_CMD_FLAG_PARAM_INDEX);
+
 	switch (fence_cmd_args.fence_type) {
 	case CAM_GENERIC_FENCE_TYPE_SYNC_OBJ:
-		rc = cam_generic_fence_process_sync_obj_cmd(k_ioctl->id, &fence_cmd_args);
+		rc = cam_generic_fence_process_sync_obj_cmd(k_ioctl->id, flag, &fence_cmd_args);
 		break;
 	case CAM_GENERIC_FENCE_TYPE_DMA_FENCE:
-		rc = cam_generic_fence_process_dma_fence_cmd(k_ioctl->id, &fence_cmd_args);
+		rc = cam_generic_fence_process_dma_fence_cmd(k_ioctl->id, flag, &fence_cmd_args);
 		break;
 #if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
 	case CAM_GENERIC_FENCE_TYPE_SYNX_OBJ:
-		rc = cam_generic_fence_process_synx_obj_cmd(k_ioctl->id, &fence_cmd_args);
+		rc = cam_generic_fence_process_synx_obj_cmd(k_ioctl->id, flag, &fence_cmd_args);
 		break;
 #endif
 	default:
@@ -2337,6 +2662,175 @@ static int cam_generic_fence_parser(
 
 	return rc;
 }
+
+#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+int cam_sync_initialize_hw_fence_session(
+	struct cam_sync_hwfence_session_initialize_params *init_params)
+{
+	int rc = 0;
+	uint32_t client_entry_idx;
+	long idx;
+	void *txq_wr_ptr;
+	struct cam_sync_hw_fence_client_entries *client_entry;
+	struct synx_session *synx_session = NULL;
+	size_t map_size = 0;
+	bool bitmap_allocated = false;
+
+	if (!sync_dev->hw_fencing_en)
+		return -EOPNOTSUPP;
+
+	synx_session = cam_synx_initialize_hw_fence_session(init_params, &txq_wr_ptr);
+	if (IS_ERR_OR_NULL(synx_session))
+		return -EINVAL;
+
+	mutex_lock(&hw_fence_info.client_bitmap_lock);
+	if (!hw_fence_info.client_bitmaps[init_params->client_core]) {
+		map_size = BITS_TO_LONGS(CAM_SYNC_HW_FENCE_MAX_SUB_GRPS) * sizeof(long);
+		hw_fence_info.client_bitmaps[init_params->client_core] =
+			CAM_MEM_ZALLOC(map_size, GFP_KERNEL);
+		if (!hw_fence_info.client_bitmaps[init_params->client_core]) {
+			mutex_unlock(&hw_fence_info.client_bitmap_lock);
+			return -ENOMEM;
+		}
+
+		bitmap_zero(hw_fence_info.client_bitmaps[init_params->client_core],
+			CAM_SYNC_HW_FENCE_MAX_SUB_GRPS);
+		bitmap_allocated = true;
+	}
+	rc = cam_sync_find_free_bit_util(hw_fence_info.client_bitmaps[init_params->client_core],
+		hw_fence_info.num_bits, &idx);
+	mutex_unlock(&hw_fence_info.client_bitmap_lock);
+	if (rc) {
+		CAM_ERR(CAM_SYNC,
+			"Failed to find free idx for client: %d", init_params->client_core);
+		rc = -EINVAL;
+		goto deinitialize_session;
+	}
+
+	client_entry_idx = (init_params->client_core * CAM_SYNC_HW_FENCE_MAX_SUB_GRPS) +
+		(uint32_t)idx;
+
+	client_entry = CAM_MEM_ZALLOC(sizeof(struct cam_sync_hw_fence_client_entries), GFP_KERNEL);
+	if (!client_entry) {
+		rc = -ENOMEM;
+		goto deinitialize_session;
+	}
+	spin_lock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+	if (hw_fence_info.hw_fence_tbl[client_entry_idx]) {
+		clear_bit(idx, hw_fence_info.client_bitmaps[init_params->client_core]);
+		spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+		CAM_ERR(CAM_SYNC, "Entry for client: %u at index: %u is still active",
+			init_params->client_core, idx);
+		CAM_MEM_FREE(client_entry);
+		goto deinitialize_session;
+	}
+
+	client_entry->active = true;
+	client_entry->client_core = init_params->client_core;
+	client_entry->signal_id = init_params->signal_id;
+	client_entry->txq_wr_ptr = txq_wr_ptr;
+	client_entry->fence_protocol = init_params->fencing_protocol;
+	client_entry->session_hdl = synx_session;
+	client_entry->cookie = CAM_SYNC_GENERATE_SYNX_CLIENT_SESSION_HDL(
+		init_params->client_core, idx);
+	init_params->session_cookie = client_entry->cookie;
+	hw_fence_info.hw_fence_tbl[client_entry_idx] = client_entry;
+	spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+
+	return rc;
+
+deinitialize_session:
+	if (bitmap_allocated) {
+		CAM_MEM_FREE(hw_fence_info.client_bitmaps[init_params->client_core]);
+		hw_fence_info.client_bitmaps[init_params->client_core] = NULL;
+	}
+	cam_synx_uninitialize_hw_fence_session(synx_session);
+	return rc;
+}
+int cam_sync_deinitialize_hw_fence_session(int32_t session_hdl)
+{
+	int rc = 0;
+	bool is_valid = false;
+	uint32_t client_core = 0, col_idx = 0, client_entry_idx = 0;
+	struct synx_session *synx_session;
+	struct cam_sync_hw_fence_client_entries *client_entry;
+
+	if (!sync_dev->hw_fencing_en)
+		return -EOPNOTSUPP;
+	/* Validate session handle */
+	if (session_hdl < 0) {
+		CAM_ERR(CAM_SYNC, "Invalid session_hdl: 0x%x", session_hdl);
+		return -EINVAL;
+	}
+
+	is_valid = cam_sync_validate_and_get_hw_fence_client_info(session_hdl,
+		&client_core, &col_idx);
+	if (!is_valid) {
+		CAM_ERR(CAM_SYNC, "Invalid session_hdl: 0x%x client_core: %u col_idx: %u",
+			session_hdl, client_core, col_idx);
+		return -EINVAL;
+	}
+
+	client_entry_idx = (client_core * CAM_SYNC_HW_FENCE_MAX_SUB_GRPS) + col_idx;
+	spin_lock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+	client_entry = hw_fence_info.hw_fence_tbl[client_entry_idx];
+	if (!client_entry) {
+		CAM_ERR(CAM_SYNC,
+			"No active session entry for session_hdl: 0x%x client_core: %u col_idx: %u",
+			session_hdl, client_core, col_idx);
+		spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	if (client_entry->cookie != session_hdl) {
+		CAM_ERR(CAM_SYNC,
+			"Cookie [0x%x] mismatch for session_hdl: 0x%x client_core: %u col_idx: %u",
+			client_entry->cookie, session_hdl, client_core, col_idx);
+		spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	if (!client_entry->active) {
+		CAM_ERR(CAM_SYNC,
+			"Session with hdl: 0x%x for client_core: %u col_idx: %u not active",
+			session_hdl, client_core, col_idx);
+		spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	synx_session = client_entry->session_hdl;
+	hw_fence_info.hw_fence_tbl[client_entry_idx] = NULL;
+	spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+
+	mutex_lock(&hw_fence_info.client_bitmap_lock);
+	if (hw_fence_info.client_bitmaps[client_core])
+		clear_bit(col_idx, hw_fence_info.client_bitmaps[client_core]);
+	mutex_unlock(&hw_fence_info.client_bitmap_lock);
+
+	CAM_MEM_FREE(client_entry);
+
+	rc = cam_synx_uninitialize_hw_fence_session(synx_session);
+	if (rc)
+		CAM_ERR(CAM_SYNC, "Synx session uninitialize failed rc: %d", rc);
+end:
+	return rc;
+}
+
+#else
+int cam_sync_initialize_hw_fence_session(
+	struct cam_sync_hwfence_session_initialize_params *init_params)
+{
+	return -EOPNOTSUPP;
+}
+
+int cam_sync_deinitialize_hw_fence_session(int32_t session_hdl)
+{
+	return -EOPNOTSUPP;
+}
+#endif
 
 static long cam_sync_dev_ioctl(struct file *filep, void *fh,
 		bool valid_prio, unsigned int cmd, void *arg)
@@ -2787,7 +3281,7 @@ static void cam_sync_configure_synx_obj(struct synx_register_params *object)
 static int cam_sync_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
-	int rc, idx, i;
+	int rc, idx, i, fence_lock_iter = 0;
 	struct platform_device *pdev = to_platform_device(dev);
 	struct timespec64 ts_start, ts_end;
 	long microsec = 0;
@@ -2886,6 +3380,30 @@ static int cam_sync_component_bind(struct device *dev,
 	cam_sync_monitor_mask = 0;
 	cam_sync_create_debugfs();
 
+	/* Setup for HW fencing */
+	sync_dev->hw_fencing_en = of_property_read_bool(pdev->dev.of_node, "hw_fencing_en");
+	if (sync_dev->hw_fencing_en) {
+		uint32_t total_entries, total_size;
+		size_t map_size = 0;
+
+		total_entries = (CAM_SYNC_HW_FENCE_MAX_CLIENTS * CAM_SYNC_HW_FENCE_MAX_SUB_GRPS);
+		total_size = total_entries * sizeof(spinlock_t);
+		hw_fence_all_locks = CAM_MEM_ZALLOC(total_size, GFP_KERNEL);
+		if (!hw_fence_all_locks) {
+			rc = -ENOMEM;
+			goto hw_fence_info_destroy;
+		}
+
+		map_size = BITS_TO_LONGS(CAM_SYNC_HW_FENCE_MAX_SUB_GRPS) * sizeof(long);
+		hw_fence_info.num_bits = map_size * BITS_PER_BYTE;
+		for (fence_lock_iter = 0; fence_lock_iter < total_entries; fence_lock_iter++) {
+			hw_fence_info.hw_fence_locks[fence_lock_iter] =
+				&hw_fence_all_locks[fence_lock_iter];
+			spin_lock_init(hw_fence_info.hw_fence_locks[fence_lock_iter]);
+		}
+		mutex_init(&hw_fence_info.client_bitmap_lock);
+	}
+
 	INIT_LIST_HEAD(&sync_dev->free_ext_fence_list);
 	sync_dev->ext_fence_info = CAM_MEM_ZALLOC(
 		sizeof(struct sync_ext_fence_info) * CAM_SYNC_MAX_EXT_FENCE_PAYLOADS,
@@ -2893,7 +3411,7 @@ static int cam_sync_component_bind(struct device *dev,
 	if (!sync_dev->ext_fence_info) {
 		CAM_ERR(CAM_SYNC, "Failed to allocate ext_fence_info pool");
 		rc = -ENOMEM;
-		goto worker_destroy;
+		goto hw_fence_info_destroy;
 	}
 	for (i = 0; i < CAM_SYNC_MAX_EXT_FENCE_PAYLOADS; i++) {
 		INIT_LIST_HEAD(&sync_dev->ext_fence_info[i].list);
@@ -2929,6 +3447,11 @@ static int cam_sync_component_bind(struct device *dev,
 dma_driver_deinit:
 	cam_dma_fence_driver_deinit();
 #endif
+hw_fence_info_destroy:
+	if (hw_fence_all_locks) {
+		CAM_MEM_FREE(hw_fence_all_locks);
+		hw_fence_all_locks = NULL;
+	}
 worker_destroy:
 	cam_worker_wrapper_deinit(sync_dev->worker_ctx);
 v4l2_fail:
@@ -2965,6 +3488,12 @@ static void cam_sync_component_unbind(struct device *dev,
 	for (i = 0; i < CAM_SYNC_MAX_OBJS; i++)
 		spin_lock_init(&sync_dev->row_spinlocks[i]);
 
+	if (sync_dev->hw_fencing_en) {
+		if (hw_fence_all_locks) {
+			CAM_MEM_FREE(hw_fence_all_locks);
+			hw_fence_all_locks = NULL;
+		}
+	}
 	vfree(sync_dev->sync_table);
 
 	if (sync_dev->ext_fence_info) {
