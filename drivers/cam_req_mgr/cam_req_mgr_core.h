@@ -445,123 +445,125 @@ struct cam_req_mgr_connected_device {
 };
 
 /**
- * struct cam_req_mgr_core_link
- * -  Link Properties
- * @link_hdl                    : Link identifier
- * @num_devs                    : num of connected devices to this link
+ * struct cam_req_mgr_core_link - tracks all state for a single req-mgr link
+ *
+ * @initial_sync_req            : The initial req which is required to sync with the
+ *                                other link
+ * @last_flush_id               : Last request to flush
+ * @l_dev                       : List of connected devices to this link
+ * @sync_link                   : array of pointer to the sync link for synchronization
+ * @req                         : req data holder.
+ * @watchdog                    : watchdog timer to recover from sof freeze
+ * @worker_comp                 : conditional variable to block user thread for worker
+ *                                to finish schedule request processing
+ * @lock                        : mutex lock to guard link data operations
+ * @last_applied_done_timestamp : Last applied done timestamp value
+ * @last_sof_trigger_jiffies    : Record the jiffies of last sof trigger jiffies
+ * @prev_sof_timestamp          : Previous SOF timestamp value
+ * @sof_timestamp               : SOF timestamp value
+ * @parent                      : pvt data - link's parent is session
+ * @task_data                   : Pointer to an array of task data to be processed by worker cb
+ * @worker_ctx                  : Pointer to handle worker related jobs
  * @max_delay                   : Max of pipeline delay of all connected devs
  * @min_delay                   : Min of pipeline delay of all connected devs
  * @max_mswitch_delay           : Max of modeswitch delay of all connected devs
  * @min_mswitch_delay           : Min of modeswitch delay of all connected devs
- * @worker_ctx                  : Pointer to handle worker related jobs
- * @task_data                   : Pointer to an array of task data to be processed by worker cb
+ * @state                       : link state machine
+ * @link_state_spin_lock        : spin lock to protect link state variable
+ * @eof_event_cnt               : Atomic variable to track the number of EOF requests
+ * @is_used                     : 1 if link is in use else 0
+ * @link_hdl                    : Link identifier
+ * @num_devs                    : num of connected devices to this link
+ * @num_sync_links              : num of links sync associated with this link
  * @pd_mask                     : each set bit indicates the device with pd equal to
  *                                bit position is available.
- * - List of connected devices
- * @l_dev                       : List of connected devices to this link
- * - Request handling data struct
- * @req                         : req data holder.
- * - Timer
- * @watchdog                    : watchdog timer to recover from sof freeze
- * - Link private data
- * @worker_comp                 : conditional variable to block user thread for worker
- *                                to finish schedule request processing
- * @state                       : link state machine
- * @parent                      : pvt data - link's parent is session
- * @lock                        : mutex lock to guard link data operations
- * @link_state_spin_lock        : spin lock to protect link state variable
- * @sync_link                   : array of pointer to the sync link for synchronization
- * @num_sync_links              : num of links sync associated with this link
- * @sync_link_sof_skip          : flag determines if a pkt is not available for a given
- *                                frame in a particular link skip corresponding
- *                                frame in sync link as well.
+ * @cont_empty_slots            : Continuous empty slots
+ * @exp_time_for_resume         : Exposure time in ms, to be used for WD timer post resume
  * @open_req_cnt                : Counter to keep track of open requests that are yet
  *                                to be serviced in the kernel.
- * @last_flush_id               : Last request to flush
- * @is_early_applied            : Indicate whether have request early applied on current frame
+ * @properties_mask             : Indicates if current link enables some special properties
+ * @resume_sync_curr_mask       : Current device mask of devices notifying they are ready for resume
+ * @resume_sync_dev_mask        : Device mask for all devices seeking sync in resume sequence
+ * @resume_epoch                : Epoch counter incremented on each flush, used to detect stale
+ *                                resume tasks that were enqueued before a subsequent flush
+ * @resume_enqueued_epoch       : Epoch value at the time the resume task was enqueued
+ * @retry_cnt                   : Counter that tracks number of attempts to apply
+ *                                the same req
+ * @trigger_cnt                 : trigger count value per device initiating the trigger
  * @available_to_early_apply    : Indicate whether it falls in RUP ACK and EPOCH apply window
- * @is_used                     : 1 if link is in use else 0
- * @is_master                   : Based on pd among links, the link with the highest pd
- *                                is assigned as master
+ * @dual_trigger                : Links needs to wait for two triggers prior to
+ *                                applying the settings
  * @initial_skip                : Flag to determine if slave has started streaming in
  *                                master-slave sync
  * @in_msync_mode               : Flag to determine if a link is in master-slave mode
- * @initial_sync_req            : The initial req which is required to sync with the
- *                                other link
- * @retry_cnt                   : Counter that tracks number of attempts to apply
- *                                the same req
+ * @is_early_applied            : Indicate whether have request early applied on current frame
+ * @is_master                   : Based on pd among links, the link with the highest pd
+ *                                is assigned as master
+ * @is_sending_req              : Indicate whether a request is currently being applied to devices
  * @is_shutdown                 : Flag to indicate if link needs to be disconnected
  *                                as part of shutdown.
- * @sof_timestamp_value         : SOF timestamp value
- * @prev_sof_timestamp          : Previous SOF timestamp value
- * @dual_trigger                : Links needs to wait for two triggers prior to
- *                                applying the settings
- * @trigger_cnt                 : trigger count value per device initiating the trigger
- * @eof_event_cnt               : Atomic variable to track the number of EOF requests
+ * @is_standby                  : Indicate flush is happening and standby is enabled
  * @skip_init_frame             : skip initial frames crm_wd_timer validation in the
  *                                case of long exposure use case
- * @last_sof_trigger_jiffies    : Record the jiffies of last sof trigger jiffies
- * @work_congestion             : Indicates if work congestion is detected or not
+ * @sync_link_sof_skip          : flag determines if a pkt is not available for a given
+ *                                frame in a particular link skip corresponding
+ *                                frame in sync link as well.
  * @try_for_internal_recovery   : If the link stalls try for RT internal recovery
- * @properties_mask             : Indicates if current link enables some special properties
- * @cont_empty_slots            : Continuous empty slots
- * @resume_sync_dev_mask        : Device mask for all devices seeking sync in resume sequence
- * @resume_sync_curr_mask       : Current device mask of devices notifying they are ready for resume
- * @last_applied_done_timestamp : Last applied done timestamp value
- * @exp_time_for_resume         : Exposure time in ms, to be used for WD timer post resume
- * @is_standby                  : Indicate flush is happening and standby is enabled
+ * @work_congestion             : Indicates if work congestion is detected or not
  */
 struct cam_req_mgr_core_link {
-	int32_t                              link_hdl;
-	int32_t                              num_devs;
+	int64_t                              initial_sync_req;
+	int64_t                              last_flush_id;
+	struct cam_req_mgr_connected_device *l_dev;
+	struct cam_req_mgr_core_link
+			*sync_link[MAXIMUM_LINKS_PER_SESSION - 1];
+	struct cam_req_mgr_req_data          req;
+	struct cam_req_mgr_timer            *watchdog;
+	struct completion                    worker_comp;
+	struct mutex                         lock;
+	uint64_t                             last_applied_done_timestamp;
+	uint64_t                             last_sof_trigger_jiffies;
+	uint64_t                             prev_sof_timestamp;
+	uint64_t                             sof_timestamp;
+	void                                *parent;
+	void                                *task_data;
+	void                                *worker_ctx;
 	enum cam_pipeline_delay              max_delay;
 	enum cam_pipeline_delay              min_delay;
 	enum cam_modeswitch_delay            max_mswitch_delay;
 	enum cam_modeswitch_delay            min_mswitch_delay;
-	void                                *worker_ctx;
-	void                                *task_data;
-	int32_t                              pd_mask;
-	struct cam_req_mgr_connected_device *l_dev;
-	struct cam_req_mgr_req_data          req;
-	struct cam_req_mgr_timer            *watchdog;
-	struct completion                    worker_comp;
 	enum cam_req_mgr_link_state          state;
-	void                                *parent;
-	struct mutex                         lock;
 	spinlock_t                           link_state_spin_lock;
-	struct cam_req_mgr_core_link
-			*sync_link[MAXIMUM_LINKS_PER_SESSION - 1];
-	int32_t                              num_sync_links;
-	bool                                 sync_link_sof_skip;
-	uint32_t                             open_req_cnt;
-	int64_t                              last_flush_id;
-	bool                                 is_early_applied;
-	bool                                 available_to_early_apply;
+	atomic_t                             eof_event_cnt;
 	atomic_t                             is_used;
-	bool                                 is_master;
+	int32_t                              link_hdl;
+	int32_t                              num_devs;
+	int32_t                              num_sync_links;
+	int32_t                              pd_mask;
+	uint32_t                             cont_empty_slots;
+	uint32_t                             exp_time_for_resume;
+	uint32_t                             open_req_cnt;
+	uint32_t                             properties_mask;
+	atomic_t                             resume_sync_curr_mask;
+	uint32_t                             resume_sync_dev_mask;
+	uint32_t                             resume_epoch;
+	uint32_t                             resume_enqueued_epoch;
+	uint32_t                             retry_cnt;
+	uint32_t                             trigger_cnt[CAM_REQ_MGR_MAX_TRIGGERS]
+				[CAM_TRIGGER_MAX_POINTS + 1];
+	bool                                 available_to_early_apply;
+	bool                                 dual_trigger;
 	bool                                 initial_skip;
 	bool                                 in_msync_mode;
-	int64_t                              initial_sync_req;
-	uint32_t                             retry_cnt;
-	bool                                 is_shutdown;
-	uint64_t                             sof_timestamp;
-	uint64_t                             prev_sof_timestamp;
-	bool                                 dual_trigger;
-	uint32_t trigger_cnt[CAM_REQ_MGR_MAX_TRIGGERS]
-				[CAM_TRIGGER_MAX_POINTS + 1];
-	atomic_t                             eof_event_cnt;
-	bool                                 skip_init_frame;
-	uint64_t                             last_sof_trigger_jiffies;
-	bool                                 work_congestion;
-	bool                                 try_for_internal_recovery;
+	bool                                 is_early_applied;
+	bool                                 is_master;
 	bool                                 is_sending_req;
-	uint32_t                             properties_mask;
-	uint32_t                             cont_empty_slots;
-	uint32_t                             resume_sync_dev_mask;
-	uint32_t                             resume_sync_curr_mask;
-	uint64_t                             last_applied_done_timestamp;
-	uint32_t                             exp_time_for_resume;
+	bool                                 is_shutdown;
 	bool                                 is_standby;
+	bool                                 skip_init_frame;
+	bool                                 sync_link_sof_skip;
+	bool                                 try_for_internal_recovery;
+	bool                                 work_congestion;
 };
 
 /**
