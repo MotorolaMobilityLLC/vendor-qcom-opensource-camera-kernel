@@ -135,6 +135,15 @@ static void cam_sensor_release_stream_rsc(
 			CAM_ERR(CAM_SENSOR,
 				"failed while deleting Streamon settings");
 	}
+
+	i2c_set = &(s_ctrl->i2c_data.debug_settings);
+	if (i2c_set->is_settings_valid == 1) {
+		i2c_set->is_settings_valid = -1;
+		rc = delete_request(i2c_set);
+		if (rc < 0)
+			CAM_ERR(CAM_SENSOR,
+				"failed while deleting debug settings");
+	}
 }
 
 static void cam_sensor_release_per_frame_resource(
@@ -703,6 +712,21 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 			csl_packet->header.request_id);
 		break;
 	}
+	case CAM_SENSOR_PACKET_OPCODE_DEBUG_SETTINGS: {
+		i2c_reg_settings = &(i2c_data->debug_settings);
+		if (i2c_reg_settings->is_settings_valid == 1) {
+			delete_request(i2c_reg_settings);
+			CAM_DBG(CAM_SENSOR,
+				"Sensor[%s] overriting debug settings packet",
+				s_ctrl->sensor_name);
+		}
+		i2c_reg_settings->request_id = csl_packet->header.request_id;
+		i2c_reg_settings->is_settings_valid = 1;
+		CAM_DBG(CAM_SENSOR,
+			"Sensor[%s] received debug settings packet req: %lld",
+			s_ctrl->sensor_name, i2c_reg_settings->request_id);
+		break;
+	}
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_NOP: {
 		if (s_ctrl->sensor_state < CAM_SENSOR_SW_STANDBY) {
 			CAM_WARN(CAM_SENSOR,
@@ -958,6 +982,33 @@ static int32_t cam_sensor_i2c_modes_util(
 					"i2c poll apply setting Fail: %d", rc);
 				return rc;
 			}
+		}
+	} else if (i2c_list->op_code == CAM_SENSOR_I2C_READ_RANDOM) {
+		size = i2c_list->i2c_settings.size;
+		for (i = 0; i < size; i++) {
+			rc = camera_io_dev_read(
+				io_master_info,
+				i2c_list->i2c_settings.reg_setting[i].reg_addr,
+				&i2c_list->i2c_settings.reg_setting[i].reg_data,
+				i2c_list->i2c_settings.addr_type,
+				i2c_list->i2c_settings.data_type,
+				false);
+			if (rc < 0) {
+				CAM_ERR(CAM_SENSOR, "Failed to random read I2C settings: %d", rc);
+				return rc;
+			}
+		}
+	} else if (i2c_list->op_code == CAM_SENSOR_I2C_READ_SEQ) {
+		rc = camera_io_dev_read_seq(
+			io_master_info,
+			i2c_list->i2c_settings.reg_setting[0].reg_addr,
+			i2c_list->i2c_settings.read_buff,
+			i2c_list->i2c_settings.addr_type,
+			i2c_list->i2c_settings.data_type,
+			i2c_list->i2c_settings.size);
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR, "Failed to seq read I2C settings: %d", rc);
+			return rc;
 		}
 	}
 
@@ -3234,10 +3285,13 @@ static void cam_sensor_dump_request_info(struct cam_sensor_ctrl_t  *s_ctrl,
 
 int cam_sensor_dump_request(struct cam_req_mgr_dump_info *dump)
 {
-	int                       i, idx;
+	int                       i, idx, rc;
+	uint32_t                  j;
 	uint64_t                  req_id;
 	struct cam_sensor_ctrl_t *s_ctrl = NULL;
 	struct cam_sensor_last_applied_info last_applied_info;
+	struct i2c_settings_array *i2c_set = NULL;
+	struct i2c_settings_list  *i2c_list;
 
 	s_ctrl = (struct cam_sensor_ctrl_t *)
 		cam_get_device_priv(dump->dev_hdl);
@@ -3248,6 +3302,7 @@ int cam_sensor_dump_request(struct cam_req_mgr_dump_info *dump)
 
 	cam_sensor_fill_last_applied_info(s_ctrl, &last_applied_info);
 
+	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	CAM_INFO(CAM_SENSOR,
 		"Sensor:[%s-%d] dump req_info, last applied sensor req:%llu error_req:%llu",
 		s_ctrl->sensor_name, s_ctrl->soc_info.index,
@@ -3263,10 +3318,71 @@ int cam_sensor_dump_request(struct cam_req_mgr_dump_info *dump)
 		s_ctrl->sensor_res[idx].caps, s_ctrl->sensor_res[idx].fps);
 
 	req_id = s_ctrl->last_applied_req;
-	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	for (i = 0; (req_id > 0) && (i <= (s_ctrl->pipeline_delay + 1));
 		req_id--, i++)
 		cam_sensor_dump_request_info(s_ctrl, req_id);
+
+	i2c_set = &(s_ctrl->i2c_data.debug_settings);
+	if ((i2c_set->is_settings_valid) && (s_ctrl->sensor_state == CAM_SENSOR_START)) {
+		CAM_INFO(CAM_SENSOR,
+			"Sensor[%s-%d] executing debug settings from dump path",
+			s_ctrl->sensor_name, s_ctrl->soc_info.index);
+
+		list_for_each_entry(i2c_list, &(i2c_set->list_head), list) {
+			if (!s_ctrl->hw_no_ops) {
+				rc = cam_sensor_i2c_modes_util(
+					&(s_ctrl->io_master_info),
+					i2c_list);
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR,
+						"Sensor[%s] failed to apply debug settings rc:%d",
+						s_ctrl->sensor_name, rc);
+					goto dump_request_end;
+				}
+			}
+			if (i2c_list->op_code == CAM_SENSOR_I2C_READ_RANDOM) {
+				for (j = 0; j < i2c_list->i2c_settings.size; j++) {
+					CAM_INFO(CAM_SENSOR,
+						"Sensor:%s random_read: addr=0x%04x data=0x%02x",
+						s_ctrl->sensor_name,
+						i2c_list->i2c_settings.reg_setting[j].reg_addr,
+						i2c_list->i2c_settings.reg_setting[j].reg_data);
+				}
+			} else if (i2c_list->op_code == CAM_SENSOR_I2C_READ_SEQ) {
+				if (i2c_list->i2c_settings.read_buff) {
+					uint64_t read_data = 0;
+					uint8_t *rbuf = i2c_list->i2c_settings.read_buff;
+					uint32_t seq_size = i2c_list->i2c_settings.size;
+					uint32_t num_bytes = min_t(uint32_t,
+						seq_size,
+						(uint32_t)sizeof(uint64_t));
+					uint32_t reg_addr =
+						i2c_list->i2c_settings.reg_setting[0].reg_addr;
+
+					/* Dump the sequential data in groups of size num_bytes */
+					for (i = 0; i < seq_size; i += num_bytes) {
+						for (j = 0; j < num_bytes; j++) {
+							read_data = (read_data << 8) |
+								(uint64_t)rbuf[i + j];
+						}
+
+						CAM_INFO(CAM_SENSOR,
+							"Sensor:%s seq_read: addr=0x%04x data=0x%02llx",
+							s_ctrl->sensor_name,
+							reg_addr + (i * num_bytes),
+							read_data);
+						read_data = 0;
+					}
+				}
+			}
+		}
+	} else {
+		CAM_DBG(CAM_SENSOR,
+			"Sensor[%s-%d] debug_settings not programmed, skipping",
+			s_ctrl->sensor_name, s_ctrl->soc_info.index);
+	}
+
+dump_request_end:
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 
 	return 0;

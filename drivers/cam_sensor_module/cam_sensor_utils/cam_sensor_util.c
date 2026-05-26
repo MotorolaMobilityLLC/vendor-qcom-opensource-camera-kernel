@@ -347,6 +347,17 @@ int32_t delete_request(struct i2c_settings_array *i2c_array)
 	list_for_each_entry_safe(i2c_list, i2c_next,
 		&(i2c_array->list_head), list) {
 		CAM_MEM_FREE(i2c_list->i2c_settings.reg_setting);
+		/*
+		 * Free internally allocated read buffer (allocated
+		 * when no IO config was provided).
+		 * DMA-mapped IO config buffers are released separately
+		 * via cam_sensor_util_release_read_buf.
+		 */
+		if (i2c_list->i2c_settings.alloc_kernel_buff) {
+			CAM_MEM_FREE(i2c_list->i2c_settings.read_buff);
+			i2c_list->i2c_settings.read_buff = NULL;
+			i2c_list->i2c_settings.alloc_kernel_buff = false;
+		}
 		list_del(&(i2c_list->list));
 		CAM_MEM_FREE(i2c_list);
 	}
@@ -640,8 +651,10 @@ int32_t cam_sensor_handle_random_read(
 	struct list_head **list,
 	struct cam_buf_io_cfg *io_cfg, uint32_t payload_count)
 {
-	struct i2c_settings_list *i2c_list;
-	int32_t rc = 0, cnt = 0;
+	uint32_t                  read_size = 0;
+	int32_t                   rc = 0, cnt = 0;
+	uint8_t                  *temp_buff = NULL;
+	struct i2c_settings_list *i2c_list = NULL;
 
 	i2c_list = cam_sensor_get_i2c_ptr(i2c_reg_settings,
 		payload_count);
@@ -653,7 +666,44 @@ int32_t cam_sensor_handle_random_read(
 		return -ENOMEM;
 	}
 
-	rc = cam_sensor_get_io_buffer(io_cfg, &(i2c_list->i2c_settings));
+	if (io_cfg != NULL) {
+		rc = cam_sensor_get_io_buffer(io_cfg, &(i2c_list->i2c_settings));
+	} else {
+		if (check_mul_overflow(payload_count,
+			(uint32_t)cmd_i2c_random_rd->header.data_type, &read_size)) {
+			CAM_ERR(CAM_SENSOR_UTIL,
+				"Multiplication Overflow, payload_count: %u, data_type: %u",
+				payload_count, cmd_i2c_random_rd->header.data_type);
+			rc = -EOVERFLOW;
+			goto read_buf_done;
+		}
+		/*
+		 * No IO config: allocate an internal kernel buffer
+		 * Freed in delete_request().
+		 */
+		if (read_size == 0) {
+			CAM_ERR(CAM_SENSOR_UTIL, "Invalid random read size: 0");
+			rc = -EINVAL;
+			goto read_buf_done;
+		}
+
+		temp_buff = CAM_MEM_ZALLOC(read_size, GFP_KERNEL);
+
+		if (!temp_buff) {
+			CAM_ERR(CAM_SENSOR_UTIL,
+				"Failed to alloc internal read_buff, size: %u",
+				read_size);
+			rc = -ENOMEM;
+			goto read_buf_done;
+		}
+
+		i2c_list->i2c_settings.read_buff = temp_buff;
+		i2c_list->i2c_settings.read_buff_len = read_size;
+		i2c_list->i2c_settings.alloc_kernel_buff = true;
+		CAM_DBG(CAM_SENSOR_UTIL, "Allocated internal read_buff size: %u", read_size);
+	}
+
+read_buf_done:
 	if (rc) {
 		CAM_ERR(CAM_SENSOR_UTIL, "Failed to get read buffer: %d", rc);
 	} else {
@@ -698,7 +748,39 @@ int32_t cam_sensor_handle_continuous_read(
 		return -ENOMEM;
 	}
 
-	rc = cam_sensor_get_io_buffer(io_cfg, &(i2c_list->i2c_settings));
+	if (io_cfg != NULL) {
+		rc = cam_sensor_get_io_buffer(io_cfg, &(i2c_list->i2c_settings));
+	} else {
+		uint32_t read_size = cmd_i2c_continuous_rd->header.count;
+		/*
+		 * No IO config: allocate an internal kernel buffer
+		 * Freed in delete_request().
+		 */
+		if (read_size == 0) {
+			CAM_ERR(CAM_SENSOR_UTIL, "Invalid random read size: 0");
+			rc = -EINVAL;
+			goto read_buf_done;
+		}
+
+		uint8_t *temp_buff = CAM_MEM_ZALLOC(read_size, GFP_KERNEL);
+
+		if (!temp_buff) {
+			CAM_ERR(CAM_SENSOR_UTIL,
+				"Failed to alloc internal read_buff, size: %u",
+				read_size);
+			rc = -ENOMEM;
+			goto read_buf_done;
+		}
+
+		i2c_list->i2c_settings.read_buff = temp_buff;
+		i2c_list->i2c_settings.read_buff_len = read_size;
+		i2c_list->i2c_settings.alloc_kernel_buff = true;
+		CAM_DBG(CAM_SENSOR_UTIL,
+			"Allocated internal read_buff size: %u",
+			read_size);
+	}
+
+read_buf_done:
 	if (rc) {
 		CAM_ERR(CAM_SENSOR_UTIL, "Failed to get read buffer: %d", rc);
 	} else {
