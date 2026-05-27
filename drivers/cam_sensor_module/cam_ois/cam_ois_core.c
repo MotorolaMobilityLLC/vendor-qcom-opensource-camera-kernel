@@ -2063,9 +2063,9 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				(o_ctrl->fw_info.endianness & OIS_ENDIANNESS_MASK_INPUTPARAM) >> 4;
 			rc = cam_ois_update_time(i2c_reg_settings, ois_endianness);
 		} else
-#ifdef CONFIG_MOT_DRV_OIS_DW9784_DRIVER
+#if defined(CONFIG_MOT_DRV_OIS_DW9784_DRIVER) || defined(CONFIG_MOT_DRV_OIS_DW9785_DRIVER)
                 {
-                        if (strstr(o_ctrl->ois_name, "dw9784"))
+                        if (strstr(o_ctrl->ois_name, "dw9784") || strstr(o_ctrl->ois_name, "dw9785"))
 				rc = cam_ois_update_time(i2c_reg_settings, CAM_ENDIANNESS_BIG);
 			else
 				rc = cam_ois_update_time(i2c_reg_settings, CAM_ENDIANNESS_LITTLE);
@@ -2084,8 +2084,9 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			goto end;
 		}
 
-#ifdef CONFIG_MOT_DRV_OIS_DW9784_DRIVER
-		mdelay(1);
+#if defined(CONFIG_MOT_DRV_OIS_DW9784_DRIVER) || defined(CONFIG_MOT_DRV_OIS_DW9785_DRIVER)
+		if (strstr(o_ctrl->ois_name, "dw9784") || strstr(o_ctrl->ois_name, "dw9785"))
+			mdelay(1);
 #endif
 
 		rc = delete_request(i2c_reg_settings);
