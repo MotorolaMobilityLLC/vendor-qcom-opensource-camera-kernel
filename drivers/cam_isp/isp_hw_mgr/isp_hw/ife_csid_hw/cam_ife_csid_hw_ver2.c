@@ -59,6 +59,21 @@
 
 #define CAM_CSID_IRQ_CTRL_NAME_LEN                     20
 
+/*
+ * DEBUG_ILLEGAL_DOMAIN_ID register inline field positions.
+ * These are bit indices in the HW debug status register.
+ */
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP0               0
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP1               1
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP2               2
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_PPP0               8
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_PPP1               9
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI0               16
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI1               17
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI2               18
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI3               19
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI4               20
+
 /* Trustedvm domain id 0x08 for all CSID path */
 #define CAM_IFE_CSID_PATH_DOMAIN_ID                    0x08080808
 
@@ -2910,6 +2925,59 @@ void cam_ife_csid_hw_ver2_master_slave_sof_checker_handler(void *csid)
 	CAM_INFO(CAM_ISP,
 		"CSID[%u] Master slave sof checker sof_status0:0x%x sof_status1:0x%x",
 		csid_hw->hw_intf->hw_idx, sof_status0, sof_status1);
+}
+
+void cam_ife_csid_hw_ver2_domain_id_err_handler(void *csid)
+{
+	struct cam_ife_csid_ver2_hw       *csid_hw  = csid;
+	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
+	struct cam_hw_soc_info            *soc_info = &csid_hw->hw_info->soc_info;
+	void __iomem                      *base =
+		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
+	static const char * const domain_id_path[] = {
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP0] = "IPP0",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP1] = "IPP1",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP2] = "IPP2",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_PPP0] = "PPP0",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_PPP1] = "PPP1",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI0] = "RDI0",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI1] = "RDI1",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI2] = "RDI2",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI3] = "RDI3",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI4] = "RDI4",
+	};
+	uint32_t dbg_ill_dom_id_val = 0;
+	unsigned long dbg_bits = 0;
+	unsigned long bit = 0;
+
+	if (!(csid_reg->cmn_reg->capabilities &
+		CAM_IFE_CSID_CAP_ILLEGAL_DOMAIN_ID_DBG)) {
+		CAM_DBG(CAM_ISP, "CSID[%u] DEBUG_ILLEGAL_DOMAIN_ID unsupported",
+			csid_hw->hw_intf->hw_idx);
+		return;
+	}
+
+	dbg_ill_dom_id_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_ill_dom_id_addr);
+	dbg_bits = dbg_ill_dom_id_val;
+
+	if (!dbg_ill_dom_id_val) {
+		CAM_ERR(CAM_ISP, "CSID[%u] DEBUG_ILLEGAL_DOMAIN_ID:0x%x (no path bit set)",
+			csid_hw->hw_intf->hw_idx, dbg_ill_dom_id_val);
+	} else {
+		CAM_ERR(CAM_ISP, "CSID[%u] DEBUG_ILLEGAL_DOMAIN_ID raw:0x%x",
+			csid_hw->hw_intf->hw_idx, dbg_ill_dom_id_val);
+		for_each_set_bit(bit, &dbg_bits, 32) {
+			if ((bit < ARRAY_SIZE(domain_id_path)) &&
+				domain_id_path[bit]) {
+				CAM_ERR(CAM_ISP, "CSID[%u] Illegal domain id path: %s",
+					csid_hw->hw_intf->hw_idx,
+					domain_id_path[bit]);
+			} else {
+				CAM_ERR(CAM_ISP, "CSID[%u] DEBUG_ILLEGAL_DOMAIN_ID unknown bit:%lu",
+					csid_hw->hw_intf->hw_idx, bit);
+			}
+		}
+	}
 }
 
 void cam_ife_csid_hw_ver2_mup_mismatch_handler(

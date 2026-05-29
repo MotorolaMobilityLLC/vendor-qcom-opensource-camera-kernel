@@ -92,6 +92,8 @@ static int cam_ife_csid_1290_override_cb(void *hw_info)
 		reg_offsets->fatal_err_mask |=
 			reg_offsets->illegal_dt_irq_mask;
 	}
+	/* Enable 1290+ illegal-domain-id debug/register access path */
+	csid_reg->cmn_reg->capabilities |= CAM_IFE_CSID_CAP_ILLEGAL_DOMAIN_ID_DBG;
 
 	return 0;
 }

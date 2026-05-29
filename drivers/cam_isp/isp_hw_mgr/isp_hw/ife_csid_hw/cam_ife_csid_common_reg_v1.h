@@ -396,6 +396,14 @@ static struct cam_ife_csid_top_irq_desc cam_ife_csid_common_reg_v1_top_irq_desc[
 				"System/SW: Multiple PPPs configured to access the same shared line buffer, more of a SW issue that led to this programming",
 			.err_handler = cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler,
 		},
+		{
+			.bitmask = BIT(9),
+			.err_type = CAM_ISP_HW_ERROR_CSID_FATAL,
+			.err_name = "ERROR_ILLEGAL_DOMAIN_ID",
+			.desc =
+				"Sensor/System: Due to mismatch in either PHY_NUM_SEL or VC config, illegal domain id is generated",
+			.err_handler = cam_ife_csid_hw_ver2_domain_id_err_handler,
+		},
 	},
 };
 
@@ -1590,6 +1598,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.debug_err_vec_ts_mb                     = 0x2E0,
 	.debug_err_vec_ts_lb                     = 0x2E4,
 	.debug_mup_addr                          = 0x2E8,
+	.debug_ill_dom_id_addr                   = 0x324,
 	.rx_mode_id_cfg1_addr                    = 0x08F0,
 	.perf_cnt_reg = {
 		{
@@ -1689,7 +1698,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.ipp_irq_mask_all                        = 0x7FFF,
 	.rdi_irq_mask_all                        = 0x7FFF,
 	.ppp_irq_mask_all                        = 0xFFFF,
-	.top_err_irq_mask                        = {0x00000002, 0x88},
+	.top_err_irq_mask                        = {0x00000002, 0x288},
 	.rst_loc_path_only_val                   = 0x0,
 	.rst_loc_complete_csid_val               = 0x1,
 	.rst_mode_frame_boundary_val             = 0x0,

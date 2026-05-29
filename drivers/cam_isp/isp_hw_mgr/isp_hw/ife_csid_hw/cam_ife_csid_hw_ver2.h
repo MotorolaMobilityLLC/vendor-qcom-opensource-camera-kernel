@@ -603,6 +603,7 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t rx_mode_id_cfg1_addr;
 	uint32_t ctxt_sel;
 	uint32_t split_rd_ctxt_sel;
+	uint32_t debug_ill_dom_id_addr;
 	struct cam_ife_csid_ver2_perf_cnt_hw_info perf_cnt_reg[CAM_CSID_PERF_CNT_MAX];
 	uint32_t sensor_analyzer_cfg0_addr;
 	uint32_t sensor_analyzer_error_mask;
@@ -976,5 +977,6 @@ void cam_ife_csid_hw_ver2_rdi_line_buffer_conflict_handler(void *csid_hw);
 void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(void *csid_hw);
 void cam_ife_csid_hw_ver2_drv_err_handler(void *csid);
 void cam_ife_csid_hw_ver2_master_slave_sof_checker_handler(void *csid);
+void cam_ife_csid_hw_ver2_domain_id_err_handler(void *csid);
 
 #endif

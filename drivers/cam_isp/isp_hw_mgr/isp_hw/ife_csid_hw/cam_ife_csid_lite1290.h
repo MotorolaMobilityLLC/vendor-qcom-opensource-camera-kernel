@@ -40,7 +40,8 @@ static int cam_ife_csid_lite_1290_override_cb(void *hw_info)
 	/* Override values over the base values */
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)core_info->csid_reg;
 
-	/* Add 1290 lite overrides here */
+	/* Enable 1290+ illegal-domain-id debug/register access path */
+	csid_reg->cmn_reg->capabilities |= CAM_IFE_CSID_CAP_ILLEGAL_DOMAIN_ID_DBG;
 
 	/*
 	 * Enable illegal dt switch irq debug and also enable the illegal dt switch irq by default

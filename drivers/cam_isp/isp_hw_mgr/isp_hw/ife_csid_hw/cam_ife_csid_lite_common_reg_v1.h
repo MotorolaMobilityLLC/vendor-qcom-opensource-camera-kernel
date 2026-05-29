@@ -351,6 +351,14 @@ static struct cam_ife_csid_top_irq_desc cam_ife_csid_lite_common_reg_v1_top_irq_
 			.desc = "Sensor: Sensor HBI is less than expected HBI",
 			.debug = "Check sensor configuration",
 		},
+		{
+			.bitmask = BIT(9),
+			.err_type = CAM_ISP_HW_ERROR_CSID_FATAL,
+			.err_name = "ERROR_ILLEGAL_DOMAIN_ID",
+			.desc =
+				"Sensor/System: Due to mismatch in either PHY_NUM_SEL or VC config, illegal domain id is generated",
+			.err_handler = cam_ife_csid_hw_ver2_domain_id_err_handler,
+		},
 	},
 };
 
@@ -613,6 +621,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.debug_err_vec_ts_lb                          = 0x2E0,
 	.debug_err_vec_ts_mb                          = 0x2E4,
 	.debug_mup_addr                               = 0x2E8,
+	.debug_ill_dom_id_addr                        = 0x324,
 
 	/*configurations */
 	.major_version                                = 10,
@@ -661,7 +670,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.drop_supported                               = 1,
 	.ipp_irq_mask_all                             = 0x7FFF,
 	.rdi_irq_mask_all                             = 0x7FFF,
-	.top_err_irq_mask                             = {0x00000002, 0x20},
+	.top_err_irq_mask                             = {0x00000002, 0x220},
 	.rst_loc_path_only_val                        = 0x0,
 	.rst_location_shift_val                       = 4,
 	.rst_loc_complete_csid_val                    = 0x1,
