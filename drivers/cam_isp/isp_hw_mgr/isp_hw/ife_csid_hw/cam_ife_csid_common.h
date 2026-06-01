@@ -258,6 +258,25 @@ struct cam_ife_csid_irq_desc {
 };
 
 /*
+ * struct cam_ife_csid_rx_irq_desc: Structure to hold CSI2 RX IRQ description
+ *
+ * @bitmask    :     Bitmask of the IRQ
+ * @err_type   :     Error type for ISP hardware event
+ * @irq_name   :     IRQ name
+ * @desc       :     String to describe the IRQ bit
+ * @debug      :     Debug guidance for the error
+ * @err_handler:     Error handler which gets invoked if error IRQ bit set
+ */
+struct cam_ife_csid_rx_irq_desc {
+	uint32_t    bitmask;
+	uint32_t    err_type;
+	char       *irq_name;
+	char       *desc;
+	char       *debug;
+	void       (*err_handler)(void *csid_hw);
+};
+
+/*
  * struct cam_ife_csid_top_irq_desc: Structure to hold IRQ bitmask and description
  *
  * @bitmask    :        Bitmask of the IRQ

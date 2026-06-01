@@ -817,7 +817,7 @@ struct cam_ife_csid_ver2_reg_info {
 	int                                         input_core_sel[
 		    CAM_IFE_CSID_HW_NUM_MAX][CAM_IFE_CSID_INPUT_CORE_SEL_MAX];
 	struct cam_ife_csid_top_irq_desc           (*top_irq_desc)[][32];
-	struct cam_ife_csid_irq_desc               (*rx_irq_desc)[][32];
+	struct cam_ife_csid_rx_irq_desc            (*rx_irq_desc)[][32];
 	char*                                      (*debug_vec_desc)[][32];
 	struct cam_ife_csid_irq_desc               *path_irq_desc;
 	uint32_t                                   *num_top_err_irqs;
@@ -861,6 +861,9 @@ struct cam_ife_csid_ver2_reg_info {
  * @event_cb:                 Event cb to ife hw manager
  * @counters:                 counters used in csid hw
  * @log_buf:                  Log Buffer to dump info
+ * @log_buf_len:              Current write position in log_buf, shared between
+ *                            the rx irq parser and rx err_handlers so handlers
+ *                            can append to the same buffer via CAM_ERR_BUF
  * @clk_rate:                 clk rate for csid hw
  * @res_type:                 cur res type for active hw
  * @dual_core_idx:            core idx in case of dual csid
@@ -910,6 +913,7 @@ struct cam_ife_csid_ver2_hw {
 	void                                  *token;
 	cam_hw_mgr_event_cb_func               event_cb;
 	uint8_t                                log_buf[CAM_IFE_CSID_LOG_BUF_LEN];
+	size_t                                 log_buf_len;
 	uint64_t                               clk_rate;
 	uint32_t                               res_type;
 	uint32_t                               dual_core_idx;
