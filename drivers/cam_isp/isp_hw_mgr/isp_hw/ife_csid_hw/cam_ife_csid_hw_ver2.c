@@ -2737,7 +2737,6 @@ void cam_ife_csid_hw_ver2_drv_err_handler(void *csid)
 		CAM_INFO(CAM_ISP, "CSID[%u] DEBUG_FLL_CAPTURE: IPP0_FLL:%u IPP1_FLL:%u IPP2_FLL:%u",
 			csid_hw->hw_intf->hw_idx, ipp0_fll, ipp1_fll, ipp2_fll);
 	}
-
 }
 
 void cam_ife_csid_hw_ver2_master_slave_sof_checker_handler(void *csid)

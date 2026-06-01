@@ -5377,6 +5377,26 @@ static void __cam_isp_get_notification_evt_params(
 		err_type = CAM_SYNC_ISP_EVENT_CSID_SENSOR_SWITCH_ERROR;
 		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
 	}
+	if (hw_error & CAM_ISP_HW_ERROR_CSID_ILLEGAL_PROGRAMMING) {
+		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
+		err_type = CAM_SYNC_ISP_EVENT_CSID_RX_ERROR;
+		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
+	}
+	if (hw_error & CAM_ISP_HW_ERROR_CSID_CPHY_EPD_HDR_ALIGNMENT) {
+		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
+		err_type = CAM_SYNC_ISP_EVENT_CSID_RX_ERROR;
+		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
+	}
+	if (hw_error & CAM_ISP_HW_ERROR_CSID_FLL_ILLEGAL_PROGRAMMING) {
+		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
+		err_type = CAM_SYNC_ISP_EVENT_CSID_RX_ERROR;
+		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
+	}
+	if (hw_error & CAM_ISP_HW_ERROR_CSID_LANE_WORD_COUNT_MISMATCH) {
+		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
+		err_type = CAM_SYNC_ISP_EVENT_CSID_RX_ERROR;
+		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
+	}
 	if (hw_error & CAM_ISP_HW_ERROR_DRV_VOTEUP_LATE) {
 		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
 		err_type = CAM_SYNC_ISP_EVENT_OVERFLOW;
