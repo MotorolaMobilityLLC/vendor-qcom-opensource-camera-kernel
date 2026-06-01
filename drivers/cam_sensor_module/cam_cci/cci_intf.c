@@ -21,6 +21,7 @@
 #include <cam_sensor_i2c.h>
 #include <media/v4l2-ioctl.h>
 #include <media/cci_intf.h>
+#include "cam_cci_core.h"
 
 extern struct camera_io_master *common_io_master_info;
 
@@ -68,11 +69,10 @@ static int32_t cci_intf_xfer(
 		/* init */
 		cci_ctrl.cmd = MSM_CCI_INIT;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0)
-		rc = v4l2_subdev_call(cam_cci_get_subdev(xfer->cci_device),
+		rc = cam_cci_core_cfg(cam_cci_get_subdev(xfer->cci_device), &cci_ctrl);
 #else
-		rc = v4l2_subdev_call(cam_cci_get_subdev(),
+		rc = cam_cci_core_cfg(cam_cci_get_subdev(), &cci_ctrl);
 #endif
-				core, ioctl, VIDIOC_MSM_CCI_CFG, &cci_ctrl);
 		if (rc < 0) {
 			printk("%s: cci init fail (%d)\n", __func__, rc);
 			return rc;
@@ -91,11 +91,10 @@ static int32_t cci_intf_xfer(
 		cci_ctrl.cfg.cci_i2c_read_cfg.data = xfer->data.buf;
 		cci_ctrl.cfg.cci_i2c_read_cfg.num_byte = xfer->data.count;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0)
-		rc = v4l2_subdev_call(cam_cci_get_subdev(xfer->cci_device),
+		rc = cam_cci_core_cfg(cam_cci_get_subdev(xfer->cci_device), &cci_ctrl);
 #else
-		rc = v4l2_subdev_call(cam_cci_get_subdev(),
+		rc = cam_cci_core_cfg(cam_cci_get_subdev(), &cci_ctrl);
 #endif
-			core, ioctl, VIDIOC_MSM_CCI_CFG, &cci_ctrl);
 		if (rc < 0) {
 			printk("%s: cci read fail (%d)\n", __func__, rc);
 			goto release;
@@ -155,11 +154,10 @@ static int32_t cci_intf_xfer(
 #endif
 		cci_ctrl.cfg.cci_i2c_write_cfg.size = xfer->data.count;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0)
-		rc = v4l2_subdev_call(cam_cci_get_subdev(xfer->cci_device),
+		rc = cam_cci_core_cfg(cam_cci_get_subdev(xfer->cci_device), &cci_ctrl);
 #else
-		rc = v4l2_subdev_call(cam_cci_get_subdev(),
+		rc = cam_cci_core_cfg(cam_cci_get_subdev(), &cci_ctrl);
 #endif
-				core, ioctl, VIDIOC_MSM_CCI_CFG, &cci_ctrl);
 		kfree(reg_conf_tbl);
 		if (rc < 0) {
 			printk("%s: cci write fail (%d)\n", __func__, rc);
@@ -292,11 +290,10 @@ release:
 		/* release */
 		cci_ctrl.cmd = MSM_CCI_RELEASE;
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4,19,0)
-		rc2 = v4l2_subdev_call(cam_cci_get_subdev(xfer->cci_device),
+		rc2 = cam_cci_core_cfg(cam_cci_get_subdev(xfer->cci_device), &cci_ctrl);
 #else
-		rc2 = v4l2_subdev_call(cam_cci_get_subdev(),
+		rc2 = cam_cci_core_cfg(cam_cci_get_subdev(), &cci_ctrl);
 #endif
-				core, ioctl, VIDIOC_MSM_CCI_CFG, &cci_ctrl);
 		if (rc2 < 0) {
 			printk("%s: cci release fail (%d)\n", __func__, rc2);
 			return rc2;
