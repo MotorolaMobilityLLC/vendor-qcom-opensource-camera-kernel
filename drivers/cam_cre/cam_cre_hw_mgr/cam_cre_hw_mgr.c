@@ -212,6 +212,7 @@ static int cam_cre_mgr_process_cmd_io_buf_req(struct cam_cre_hw_mgr *hw_mgr,
 				if (rc) {
 					CAM_ERR(CAM_CRE, "get buf failed: %d",
 						rc);
+					cam_cre_free_io_config(cre_request);
 					return -EINVAL;
 				}
 				iova_addr += io_cfg_ptr[j].offsets[k];
