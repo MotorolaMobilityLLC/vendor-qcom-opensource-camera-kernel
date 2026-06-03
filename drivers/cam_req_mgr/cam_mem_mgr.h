@@ -20,6 +20,9 @@
 
 #define MEM_OWNER_DESC_SIZE 100
 
+/* Base kernel DMA interface supports name length of 32 */
+#define CAM_MEM_DMA_BUF_NAME_LEN 32
+
 /* Enum for possible mem mgr states */
 enum cam_mem_mgr_state {
 	CAM_MEM_MGR_UNINITIALIZED,
@@ -200,7 +203,7 @@ struct cam_mem_buf_queue {
 	int32_t                         num_hdls;
 	uint32_t                        flags;
 	enum cam_smmu_mapping_client    smmu_mapping_client;
-	char                            buf_name[CAM_DMA_BUF_NAME_LEN];
+	char                            buf_name[CAM_MEM_DMA_BUF_NAME_LEN];
 	bool                            active;
 	bool                            release_deferred;
 	bool                            is_imported;
