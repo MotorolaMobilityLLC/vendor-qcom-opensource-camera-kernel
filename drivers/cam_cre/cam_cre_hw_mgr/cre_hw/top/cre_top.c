@@ -96,7 +96,7 @@ static int cam_cre_top_release(struct cam_cre_hw *cre_hw_info,
 {
 	int rc = 0;
 
-	if (ctx_id < 0) {
+	if (ctx_id < 0 || ctx_id >= CAM_CRE_CTX_MAX) {
 		CAM_ERR(CAM_CRE, "Invalid data: %d", ctx_id);
 		return -EINVAL;
 	}
@@ -112,7 +112,7 @@ static int cam_cre_top_acquire(struct cam_cre_hw *cre_hw_info,
 	int rc = 0;
 	struct cam_cre_dev_acquire *cre_dev_acquire = data;
 
-	if (ctx_id < 0 || !data) {
+	if (ctx_id < 0 || ctx_id >= CAM_CRE_CTX_MAX || !data) {
 		CAM_ERR(CAM_CRE, "Invalid data: %d %x", ctx_id, data);
 		return -EINVAL;
 	}
