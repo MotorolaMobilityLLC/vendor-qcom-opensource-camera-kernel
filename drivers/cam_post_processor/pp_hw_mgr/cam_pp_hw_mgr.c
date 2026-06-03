@@ -99,6 +99,7 @@ static void __cam_pp_hw_mgr_cleanup_req(
 	if (!pp_req)
 		return;
 
+	list_del_init(&pp_req->list);
 	idx = pp_req->list_entry_idx;
 
 	/* Performs necessary request cleanup */
@@ -219,7 +220,6 @@ static inline void __cam_pp_hw_mgr_handle_cdm_req_errors_util(
 	buf_data.evt_param = evt_param;
 	if (pp_req) {
 		buf_data.request_id = pp_req->request_id;
-		list_del_init(&pp_req->list);
 	} else {
 		/* Handle request ID if there are no active requests */
 		buf_data.request_id = ctx->last_applied_req;
@@ -298,7 +298,6 @@ static void __cam_pp_hw_mgr_cdm_callback(uint32_t handle,
 		frame_done.buf_done_data = &buf_data;
 		CAM_GET_BOOT_TIMESTAMP(buf_data.timestamp);
 		pp_req->state = CAM_PP_REQ_SERVICED_STATE;
-		list_del_init(&pp_req->list);
 		ctx->ctxt_event_cb(ctx->context_priv, CAM_PP_EVT_ID_FRAME_DONE, &frame_done);
 		CAM_DBG(CAM_PP, "%s signaling done for req: %llu",
 			ctx->ctx_id_string, pp_req->request_id);
@@ -2775,6 +2774,7 @@ static int __cam_pp_hw_mgr_prepare_update(void *hw_mgr_priv,
 	pp_req->list_entry_idx = request_idx;
 	pp_req->config_meta = NULL;
 	pp_req->merged_ip_fence = -1;
+	INIT_LIST_HEAD(&pp_req->list);
 
 	rc = __cam_pp_hw_mgr_allocate_for_passes(hw_mgr->device_cfg->striping_en,
 		hw_mgr->device_cfg->max_passes_supported,
