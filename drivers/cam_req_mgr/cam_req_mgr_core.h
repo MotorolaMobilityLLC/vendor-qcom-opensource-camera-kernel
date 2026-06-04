@@ -92,6 +92,7 @@ enum crm_worker_task_type {
 	CRM_WORKER_TASK_SCHED_REQ,
 	CRM_WORKER_TASK_FLUSH_REQ,
 	CRM_WORKER_TASK_TRIGGER_SYNCED_RESUME,
+	CRM_WORKER_TASK_NOTIFY_FIRST_SOF_TS,
 	CRM_WORKER_TASK_INVALID,
 };
 
@@ -105,6 +106,7 @@ enum crm_worker_task_type {
  * @send_req       : contains info of apply settings to be sent to devs in link
  * @notify_trigger : contains notification from IFE to CRM about trigger
  * @notify_err     : contains error info happened while processing request
+ * @notify_msg     : contains a message to be forwarded to devices on the link
  * -
  */
 struct crm_task_payload {
@@ -116,6 +118,7 @@ struct crm_task_payload {
 		struct cam_req_mgr_send_request         send_req;
 		struct cam_req_mgr_trigger_notify       notify_trigger;
 		struct cam_req_mgr_error_notify         notify_err;
+		struct cam_req_mgr_notify_msg           notify_msg;
 	} u;
 };
 

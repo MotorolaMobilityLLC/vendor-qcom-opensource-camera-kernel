@@ -1721,6 +1721,14 @@ static int cam_sensor_stream_on(struct cam_sensor_ctrl_t *s_ctrl)
 	if (s_ctrl->stream_off_after_eof)
 		s_ctrl->is_stopped_by_user = false;
 
+	/*
+	 * Store the stream-on boot timestamp (right after the stream-on
+	 * settings were written over i2c). On the first SOF, the ISP context
+	 * sends its first SOF boot timestamp through CRM to this sensor, which
+	 * uses this value to measure the stream-on to first-SOF latency.
+	 */
+	s_ctrl->streamon_boot_ts = t_after_apply;
+
 	if (s_ctrl->bridge_intf.crm_cb &&
 		s_ctrl->bridge_intf.crm_cb->notify_timer) {
 		timer.link_hdl = s_ctrl->bridge_intf.link_hdl;
@@ -3430,6 +3438,59 @@ int cam_sensor_process_evt(struct cam_req_mgr_link_evt_data *evt_data)
 			(evt_data->req_id <= s_ctrl->last_applied_req) &&
 			(i2c_set[offset].request_id == evt_data->req_id))
 			evt_data->u.frame_duration_changing = true;
+	}
+		break;
+	case CAM_REQ_MGR_LINK_EVT_FIRST_SOF_TS: {
+		/*
+		 * The ISP context forwards its first SOF boot timestamp through
+		 * CRM after stream on. Together with the stream-on boot timestamp
+		 * captured locally, log the stream-on to first-SOF latency. Both
+		 * timestamps use CLOCK_BOOTTIME so they can be subtracted
+		 * directly. Also log the sensor startup (MIPI wakeup and init)
+		 * time and the latency excluding that startup time, so the
+		 * latency can be attributed accordingly.
+		 */
+		uint64_t first_sof_boot_ts =
+			evt_data->u.first_sof_info.first_sof_boot_ts;
+		uint64_t latency, latency_excl_startup, avg_excl_startup;
+
+		if (s_ctrl->streamon_boot_ts &&
+			(first_sof_boot_ts > s_ctrl->streamon_boot_ts)) {
+			latency = first_sof_boot_ts - s_ctrl->streamon_boot_ts;
+			latency_excl_startup =
+				(latency > s_ctrl->startup_exp_time) ?
+				(latency - s_ctrl->startup_exp_time) : 0;
+
+			/*
+			 * Accumulate the latency excluding startup across camera
+			 * open sessions to report a running average. Reset the
+			 * running sum and count before adding this sample if it
+			 * would overflow the sum or the count.
+			 */
+			if ((s_ctrl->latency_excl_startup_cnt == U32_MAX) ||
+				(s_ctrl->latency_excl_startup_sum >
+					U64_MAX - latency_excl_startup)) {
+				s_ctrl->latency_excl_startup_sum = 0;
+				s_ctrl->latency_excl_startup_cnt = 0;
+			}
+			s_ctrl->latency_excl_startup_sum += latency_excl_startup;
+			s_ctrl->latency_excl_startup_cnt++;
+			avg_excl_startup = s_ctrl->latency_excl_startup_sum /
+				s_ctrl->latency_excl_startup_cnt;
+
+			CAM_INFO(CAM_SENSOR,
+				"streamon_to_first_sof: sensor: %s link: 0x%x streamon_boot_ts: %llu first_sof_boot_ts: %llu latency_us: %llu startup_exp_us: %llu latency_excl_startup_us: %llu avg_latency_excl_startup_us: %llu samples: %u",
+				s_ctrl->sensor_name, s_ctrl->bridge_intf.link_hdl,
+				s_ctrl->streamon_boot_ts, first_sof_boot_ts,
+				latency / 1000, s_ctrl->startup_exp_time / 1000,
+				latency_excl_startup / 1000, avg_excl_startup / 1000,
+				s_ctrl->latency_excl_startup_cnt);
+		} else {
+			CAM_DBG(CAM_SENSOR,
+				"sensor: %s skip latency calc streamon_boot_ts: %llu first_sof_boot_ts: %llu",
+				s_ctrl->sensor_name, s_ctrl->streamon_boot_ts,
+				first_sof_boot_ts);
+		}
 	}
 		break;
 	default:
