@@ -160,6 +160,21 @@ int cam_dma_fence_get_put_ref(bool get_or_put, int32_t dma_fence_row_idx,
 	struct dma_fence *expected_fence);
 
 /**
+ * @brief: get an fd for a existing dma fence
+ *
+ * @name              : Name of the fence
+ * @fence             : Native dma fence
+ * @dma_fence_fd      : dma fence fd bound to the fence
+ * @dma_fence_row_idx : Idx in the dma fence table pertaining to
+ *                      the dma fence on which get/put ref is invoked
+ * @is_hwfence        : Is fd required for HW fence
+ *
+ * @return Status of operation. Negative in case of error. Zero otherwise.
+ */
+int cam_dma_fence_get_fd(const char *name,
+	void *fence, int32_t *dma_fence_fd, int32_t *dma_fence_row_idx, bool is_hwfence);
+
+/**
  * @brief: dma fence driver open
  *
  */

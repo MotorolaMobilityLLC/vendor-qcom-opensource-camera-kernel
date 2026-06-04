@@ -25,6 +25,7 @@ def _define_module(target, variant):
             "//soc-repo:{}/drivers/leds/flash/leds-qcom-flash".format(tv),
             "//soc-repo:{}/drivers/soc/qcom/qcom_va_minidump".format(tv),
             "//soc-repo:{}/drivers/leds/leds-qti-flash".format(tv),
+            "//soc-repo:{}/drivers/remoteproc/rproc_qcom_common".format(tv),
         ],
         "//build/kernel/kleaf:socrepo_false": [
             ":camera_headers",
@@ -73,7 +74,8 @@ def _define_module(target, variant):
         ])
     if target == "canoe":
         deps.extend([
-           "//vendor/qcom/opensource/synx-kernel:synx_headers",
+	    "//vendor/qcom/opensource/mm-drivers:mm_drivers_headers",
+            "//vendor/qcom/opensource/synx-kernel:synx_headers",
             "//vendor/qcom/opensource/synx-kernel:{}_modules".format(tv),
             "//vendor/qcom/opensource/securemsm-kernel:smcinvoke_kernel_headers",
             "//vendor/qcom/opensource/securemsm-kernel:smmu_proxy_headers",
@@ -93,6 +95,7 @@ def _define_module(target, variant):
         ])
     if target == "art" or target == "art16k":
         deps.extend([
+            "//vendor/qcom/opensource/mm-drivers:mm_drivers_headers",
             "//vendor/qcom/opensource/synx-kernel:synx_headers",
             "//vendor/qcom/opensource/synx-kernel:{}_modules".format(tv),
             "//vendor/qcom/opensource/securemsm-kernel:smcinvoke_kernel_headers",

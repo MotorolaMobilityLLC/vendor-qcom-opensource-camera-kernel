@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef __TPG_HW_V_1_4_H__
@@ -304,6 +304,16 @@ int tpg_hw_v_1_4_start(struct tpg_hw *hw, void *data);
  * @return     : 0 on success
  */
 int tpg_hw_v_1_4_stop(struct tpg_hw *hw, void *data);
+
+/**
+ * @brief tpg hw stream operation
+ *
+ * @param hw : tpg hw instance
+ * @param op : stream operation
+ *
+ * @return   : 0 on success
+ */
+int tpg_hw_v_1_4_stream_op(struct tpg_hw *hw, enum stream_operation op);
 
 /**
  * @brief process a command send from hw layer

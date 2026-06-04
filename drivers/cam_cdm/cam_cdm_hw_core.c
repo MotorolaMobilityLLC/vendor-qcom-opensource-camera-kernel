@@ -895,7 +895,7 @@ static int cam_hw_cdm_submit_gen_irq(
 	 * is sent from clients
 	 */
 	spin_lock_irqsave(&core->bl_fifo[fifo_idx].fast_complete_lock, flags);
-	if (cdm_cmd->fast_complete && bl_tag < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT) {
+	if (cdm_cmd->fast_complete && bl_tag < core->bl_fifo[fifo_idx].bl_depth) {
 		core->bl_fifo[fifo_idx].fast_complete[bl_tag] = cdm_cmd->fast_complete;
 		fast_callback_enabled = true;
 	}
@@ -1271,7 +1271,8 @@ static void cam_hw_cdm_reset_cleanup(
 	struct cam_hw_info *cdm_hw,
 	uint32_t            handle)
 {
-	int i, j;
+	int i;
+	uint32_t j;
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 	struct cam_cdm_bl_cb_request_entry *node, *tnode;
 	bool flush_hw = false, reset_err = false;
@@ -1293,9 +1294,9 @@ static void cam_hw_cdm_reset_cleanup(
 						CAM_CDM_CB_STATUS_HW_ERROR,
 						(void *)node);
 				} else if (flush_hw && node->client_hdl == handle) {
-					cam_cdm_notify_clients(cdm_hw,
-						CAM_CDM_CB_STATUS_HW_FLUSH,
-						(void *)node);
+					CAM_DBG(CAM_CDM,
+						"Skip flush cb for client 0x%x",
+						node->client_hdl);
 				} else if (!flush_hw && !reset_err) {
 					cam_cdm_notify_clients(cdm_hw,
 						CAM_CDM_CB_STATUS_HW_RESET_DONE,
@@ -1311,7 +1312,7 @@ static void cam_hw_cdm_reset_cleanup(
 		atomic_set(&core->bl_fifo[i].work_record, 0);
 
 		spin_lock_irqsave(&core->bl_fifo[i].fast_complete_lock, flags);
-		for (j = 0; j < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT; j++)
+		for (j = 0; j < core->bl_fifo[i].bl_depth; j++)
 			core->bl_fifo[i].fast_complete[j] = NULL;
 
 		spin_unlock_irqrestore(&core->bl_fifo[i].fast_complete_lock, flags);
@@ -1638,7 +1639,7 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 
 			atomic_inc(&cdm_core->bl_fifo[i].work_record);
 
-			if (inline_irq_data < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT) {
+			if (inline_irq_data < cdm_core->bl_fifo[i].bl_depth) {
 				spin_lock(&cdm_core->bl_fifo[i].fast_complete_lock);
 				fast_complete = cdm_core->bl_fifo[i].fast_complete[
 					inline_irq_data];
@@ -1652,7 +1653,7 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 			} else if (inline_irq_data != CAM_CDM_DBG_GEN_IRQ_USR_DATA)
 				CAM_WARN(CAM_CDM,
 					"Not expected: exceeding fast complete array, inline_irq_data: %u, array length: %u",
-					inline_irq_data, CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT);
+					inline_irq_data, cdm_core->bl_fifo[i].bl_depth);
 		}
 
 		CAM_DBG(CAM_CDM,
@@ -2116,7 +2117,8 @@ end:
 static inline void cam_hw_cdm_clear_bl_requests(struct cam_cdm *cdm_core)
 {
 	struct cam_cdm_bl_cb_request_entry *node, *tnode;
-	int i, j;
+	uint32_t j;
+	int i;
 	unsigned long flags = 0;
 
 	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
@@ -2129,7 +2131,7 @@ static inline void cam_hw_cdm_clear_bl_requests(struct cam_cdm *cdm_core)
 
 		/* Reset all fast complete variable */
 		spin_lock_irqsave(&cdm_core->bl_fifo[i].fast_complete_lock, flags);
-		for (j = 0; j < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT; j++)
+		for (j = 0; j < cdm_core->bl_fifo[i].bl_depth; j++)
 			cdm_core->bl_fifo[i].fast_complete[j] = NULL;
 
 		spin_unlock_irqrestore(&cdm_core->bl_fifo[i].fast_complete_lock, flags);
@@ -2528,8 +2530,14 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 		init_completion(&cdm_core->bl_fifo[i].bl_complete);
 		INIT_LIST_HEAD(&cdm_core->bl_fifo[i].bl_request_list);
 		spin_lock_init(&cdm_core->bl_fifo[i].fast_complete_lock);
-		for (int j = 0; j < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT; j++)
-			cdm_core->bl_fifo[i].fast_complete[j] = NULL;
+		cdm_core->bl_fifo[i].fast_complete = CAM_MEM_ZALLOC_ARRAY(
+			cdm_core->bl_fifo[i].bl_depth,
+			sizeof(*cdm_core->bl_fifo[i].fast_complete), GFP_KERNEL);
+		if (!cdm_core->bl_fifo[i].fast_complete) {
+			CAM_ERR(CAM_CDM, "Failed to allocate fast_complete for fifo %d", i);
+			rc = -ENOMEM;
+			goto iommu_destroy;
+		}
 		{
 			struct cam_worker_wrapper_init_args worker_init_args = {
 				.name = (char *)cdm_hw->soc_info.dev_name,
@@ -2586,6 +2594,10 @@ destroy_workq:
 		if (cdm_core->bl_fifo[i].worker_ctx) {
 			cam_worker_wrapper_deinit(cdm_core->bl_fifo[i].worker_ctx);
 			cdm_core->bl_fifo[i].worker_ctx = NULL;
+		}
+		if (cdm_core->bl_fifo[i].fast_complete) {
+			CAM_MEM_FREE(cdm_core->bl_fifo[i].fast_complete);
+			cdm_core->bl_fifo[i].fast_complete = NULL;
 		}
 	}
 	CAM_MEM_FREE(cdm_core->bl_fifo);
@@ -2664,6 +2676,10 @@ static void cam_hw_cdm_component_unbind(struct device *dev,
 			cam_worker_wrapper_flush(cdm_core->bl_fifo[i].worker_ctx);
 			cam_worker_wrapper_deinit(cdm_core->bl_fifo[i].worker_ctx);
 			cdm_core->bl_fifo[i].worker_ctx = NULL;
+		}
+		if (cdm_core->bl_fifo[i].fast_complete) {
+			CAM_MEM_FREE(cdm_core->bl_fifo[i].fast_complete);
+			cdm_core->bl_fifo[i].fast_complete = NULL;
 		}
 	}
 

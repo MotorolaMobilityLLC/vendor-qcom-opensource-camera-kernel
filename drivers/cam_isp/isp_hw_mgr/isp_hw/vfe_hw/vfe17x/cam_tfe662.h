@@ -742,6 +742,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe662_bus_hw_info = {
 			.debug_status_0           = 0x7C,
 			.debug_status_1           = 0x80,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 	},
 	.bus_client_reg = {
 		/*
@@ -1118,6 +1119,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe662_bus_hw_info = {
 	.top_irq_shift         = 1,
 	.max_out_res           = CAM_ISP_IFE_OUT_RES_IDEAL_RAW + 1,
 	.pack_align_shift      = 4,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 	.max_bw_counter_limit  = 0xFF,
 	.skip_regdump          = false,
 	.skip_regdump_start_offset = 0,

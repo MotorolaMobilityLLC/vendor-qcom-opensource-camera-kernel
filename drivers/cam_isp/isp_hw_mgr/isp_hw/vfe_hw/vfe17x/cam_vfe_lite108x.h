@@ -377,6 +377,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite108x_bus_hw_info = {
 			.addr_status_1            = 0x00000094,
 			.addr_status_2            = 0x00000098,
 			.addr_status_3            = 0x0000009C,
+			.hw_fence_regs            = NULL,
 		},
 	.bus_client_reg = {
 		/* BUS Client 0 RDI0 */
@@ -457,12 +458,18 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite108x_bus_hw_info = {
 	.bus_err_irq_mask      = { 0xD0000000, 0x0},
 	.valid_wm_mask   = 0x1F,
 	.num_comp_grp    = 5,
+	.num_ipcc_clients = 0,
 	.support_consumed_addr = true,
 	.comp_done_mask = {
 		(BIT(0) | BIT(1) | BIT(2)), BIT(16), BIT(17), BIT(18), BIT(19),
 	},
 	.top_irq_shift   = 0,
 	.pack_align_shift = 5,
+	.ipcc_addr_violation_shift  = 27,
+	.ipcc_data_violation_shift  = 26,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 	.max_out_res = CAM_ISP_IFE_OUT_RES_BASE + 34,
 };
 

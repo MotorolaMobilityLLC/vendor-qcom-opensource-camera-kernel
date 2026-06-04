@@ -29,9 +29,10 @@
 #define CAM_MAX_OUT_RES         14
 #define CAM_MAX_IN_RES          16
 
-#define ICP_WORKER_NUM_TASK      100
-#define ICP_WORKER_TASK_CMD_TYPE 1
-#define ICP_WORKER_TASK_MSG_TYPE 2
+#define ICP_WORKER_NUM_TASK       75
+#define ICP_WORKER_TIMER_NUM_TASK 30
+#define ICP_WORKER_TASK_CMD_TYPE  1
+#define ICP_WORKER_TASK_MSG_TYPE  2
 
 #define ICP_PACKET_SIZE         0
 #define ICP_PACKET_TYPE         1
@@ -302,6 +303,7 @@ struct hfi_frame_process_info {
  * @budget_ns: Time required to process frame
  * @clk_rate: Supported clock rates for the context
  * @num_paths: Number of valid AXI paths
+ * @lowest_clk_level: Lowest valid clock level index from soc_info
  * @axi_path: ctx based per path bw vote
  * @bw_included: Whether bw of this context is included in overal voting
  */
@@ -315,6 +317,7 @@ struct cam_ctx_clk_info {
 	uint64_t budget_ns;
 	int32_t clk_rate[CAM_MAX_VOTE];
 	uint32_t num_paths;
+	uint32_t lowest_clk_level;
 	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_ICP_MAX_PER_PATH_VOTES];
 	bool bw_included;
 };
@@ -348,19 +351,19 @@ struct icp_cmd_generic_blob {
  * @timeout_cb_data: private cb data to be used when device timeouts
  */
 struct cam_icp_clk_info {
+	uint64_t uncompressed_bw;
+	uint64_t compressed_bw;
+	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_ICP_MAX_PER_PATH_VOTES];
+	struct cam_req_mgr_timer *watch_dog;
+	void *timeout_cb_data;
 	uint32_t base_clk;
 	uint32_t curr_clk;
 	uint32_t prev_clk;
 	uint32_t prev_base_clk;
 	uint32_t threshold;
 	uint32_t over_clked;
-	uint64_t uncompressed_bw;
-	uint64_t compressed_bw;
-	uint32_t num_paths;
-	struct cam_cpas_axi_per_path_bw_vote axi_path[CAM_ICP_MAX_PER_PATH_VOTES];
-	struct cam_req_mgr_timer *watch_dog;
 	uint32_t watch_dog_reset_counter;
-	void *timeout_cb_data;
+	uint32_t num_paths;
 };
 
 /**
@@ -491,6 +494,7 @@ struct cam_icp_hw_ctx_data {
  * @hw_mgr_id: ID of the hw mgr, equivalent to hw mgr index
  * @iommu_hdl: Non secure IOMMU handle
  * @iommu_sec_hdl: Secure IOMMU handle
+ * @synx_core_id : synx core client id
  * @hfi_handle: hfi handle for this ICP hw mgr
  * @synx_core_id: Synx core ID if applicable
  * @icp_fw_ramdump_lvl : level set for FW ram dumps
@@ -541,6 +545,7 @@ struct cam_icp_hw_mgr {
 	struct mutex *ctx_mutex;
 	struct cam_icp_hw_ctx_data **ctx_data;
 	cam_icp_mini_dump_cb mini_dump_cb;
+	enum cam_sync_fencing_client_cores synx_core_id;
 	struct icp_hfi_mem_info hfi_mem;
 	void *cmd_worker_ctx;
 	void *msg_worker_ctx;
@@ -562,7 +567,6 @@ struct cam_icp_hw_mgr {
 	int32_t iommu_hdl;
 	int32_t iommu_sec_hdl;
 	int32_t hfi_handle;
-	enum cam_sync_synx_supported_cores synx_core_id;
 	u32 icp_fw_ramdump_lvl;
 	atomic_t recovery;
 	atomic_t load_in_process;

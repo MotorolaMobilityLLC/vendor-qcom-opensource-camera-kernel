@@ -1278,6 +1278,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 			.debug_status_1           = 0x00000084,
 			.bw_limiter_addr          = 0x0000001C,
 			.ubwc_regs                = &tfe1080_ubwc_regs,
+			.hw_fence_regs            = NULL,
 
 	},
 	.bus_client_reg = {
@@ -1588,6 +1589,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_2PD,
 			.pid_mask                 = BIT_ULL(16) | BIT_ULL(17) | BIT_ULL(18),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_1,
 			.early_done_mask          = BIT(28),
 		},
 		/* BUS Client 20 PDAF_1 */
@@ -1631,6 +1633,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_STATS_CAF,
 			.pid_mask                 = BIT_ULL(4) | BIT_ULL(5) | BIT_ULL(6),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_1,
 			.early_done_mask          = BIT(29),
 		},
 		/* BUS Client 23 RDI_0 */
@@ -1855,6 +1858,11 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 	.top_irq_shift         = 0,
 	.max_out_res           = CAM_ISP_IFE_OUT_RES_BASE + 43,
 	.pack_align_shift      = 5,
+	.ipcc_addr_violation_shift  = 27,
+	.ipcc_data_violation_shift  = 26,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 	.max_bw_counter_limit  = 0xFF,
 	.skip_regdump          = true,
 	.skip_regdump_start_offset = 0x1000,

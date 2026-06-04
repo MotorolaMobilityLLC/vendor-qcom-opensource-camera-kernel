@@ -52,7 +52,7 @@
  * If synx fencing is enabled, send FW memory mapping
  * for synx hw_mutex, ipc hw_mutex, synx global mem for qtimer
  */
-#define ICP_NUM_MEM_REGIONS_FOR_SYNX 3
+#define ICP_NUM_MEM_REGIONS_FOR_SYNX 4
 
 #define ICP_NUM_MEM_REGIONS_FOR_LLCC 1
 
@@ -320,29 +320,35 @@ static bool cam_icp_is_over_clk(struct cam_icp_hw_mgr *hw_mgr,
 static int cam_icp_get_lower_clk_rate(struct cam_icp_hw_mgr *hw_mgr,
 	struct cam_icp_hw_ctx_data *ctx_data, uint32_t base_clk)
 {
-	int i;
+	int i, j;
+	int lower_bound = (int)ctx_data->clk_info.lowest_clk_level;
 
 	i = cam_icp_get_actual_clk_rate_idx(ctx_data, base_clk);
 
-	if (i > 0)
-		return ctx_data->clk_info.clk_rate[i - 1];
+	for (j = i - 1; j >= lower_bound; j--) {
+		if (ctx_data->clk_info.clk_rate[j] > 0)
+			return ctx_data->clk_info.clk_rate[j];
+	}
 
-	CAM_DBG(CAM_PERF|CAM_ICP, "%s: Already clk at lower level", ctx_data->ctx_id_string);
+	CAM_DBG(CAM_PERF|CAM_ICP, "%s: Already clk at lower level",
+		ctx_data->ctx_id_string);
 	return base_clk;
 }
 
 static int cam_icp_get_next_clk_rate(struct cam_icp_hw_mgr *hw_mgr,
 	struct cam_icp_hw_ctx_data *ctx_data, uint32_t base_clk)
 {
-	int i;
+	int i, j;
 
 	i = cam_icp_get_actual_clk_rate_idx(ctx_data, base_clk);
 
-	if (i < CAM_MAX_VOTE - 1)
-		return ctx_data->clk_info.clk_rate[i + 1];
+	for (j = i + 1; j < CAM_MAX_VOTE; j++) {
+		if (ctx_data->clk_info.clk_rate[j] > ctx_data->clk_info.clk_rate[i])
+			return ctx_data->clk_info.clk_rate[j];
+	}
 
-	CAM_DBG(CAM_PERF|CAM_ICP, "%s: Already clk at higher level", ctx_data->ctx_id_string);
-
+	CAM_DBG(CAM_PERF|CAM_ICP, "%s: Already clk at higher level",
+		ctx_data->ctx_id_string);
 	return base_clk;
 }
 
@@ -375,6 +381,7 @@ static int cam_icp_get_supported_clk_rates(struct cam_icp_hw_ctx_data *ctx_data)
 	dev = (struct cam_hw_info *)dev_intf->hw_priv;
 	soc_info = &dev->soc_info;
 
+	ctx_data->clk_info.lowest_clk_level = soc_info->lowest_clk_level;
 	for (i = 0; i < CAM_MAX_VOTE; i++) {
 		ctx_data->clk_info.clk_rate[i] =
 			soc_info->clk_rate[i][soc_info->src_clk_idx];
@@ -4433,7 +4440,7 @@ static inline int cam_icp_allocate_shared_mem(struct cam_icp_hw_mgr *hw_mgr)
 				"[%s] FW uncached region size %lld not enough, required %lld",
 				hw_mgr->hw_mgr_name, offset, out.len);
 			cam_mem_mgr_free_memory_region(&hw_mgr->hfi_mem.fw_uncached_generic);
-			return rc;
+			return -ENOMEM;
 		}
 	} else {
 		rc = cam_icp_alloc_shared_mem(hw_mgr, qtbl_size, &hw_mgr->hfi_mem.qtbl);
@@ -10267,7 +10274,7 @@ static int cam_icp_mgr_create_worker(struct cam_icp_hw_mgr *hw_mgr)
 
 	scnprintf(q_name, sizeof(q_name), "%s_timer_queue", hw_mgr->hw_mgr_name);
 	worker_init_args.name = q_name;
-	worker_init_args.num_tasks = ICP_WORKER_NUM_TASK;
+	worker_init_args.num_tasks = ICP_WORKER_TIMER_NUM_TASK;
 	worker_init_args.max_active = 0;
 	worker_init_args.in_irq = WORKER_USAGE_IRQ;
 	worker_init_args.flag = 0;
@@ -10297,7 +10304,8 @@ static int cam_icp_mgr_create_worker(struct cam_icp_hw_mgr *hw_mgr)
 	}
 
 	hw_mgr->timer_work_data =
-		CAM_MEM_ZALLOC(sizeof(struct hfi_msg_work_data) * ICP_WORKER_NUM_TASK, GFP_KERNEL);
+		CAM_MEM_ZALLOC(sizeof(struct hfi_msg_work_data) * ICP_WORKER_TIMER_NUM_TASK,
+		GFP_KERNEL);
 	if (!hw_mgr->timer_work_data) {
 		CAM_ERR(CAM_ICP, "[%s] Mem reservation fail for timer_work_data",
 			hw_mgr->hw_mgr_name);
@@ -10312,7 +10320,7 @@ static int cam_icp_mgr_create_worker(struct cam_icp_hw_mgr *hw_mgr)
 		cam_worker_wrapper_payload_bind(
 			hw_mgr->cmd_worker_ctx, &hw_mgr->cmd_work_data[i], i);
 
-	for (i = 0; i < ICP_WORKER_NUM_TASK; i++)
+	for (i = 0; i < ICP_WORKER_TIMER_NUM_TASK; i++)
 		cam_worker_wrapper_payload_bind(
 			hw_mgr->timer_worker_ctx, &hw_mgr->timer_work_data[i], i);
 	return 0;
@@ -10652,6 +10660,7 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	init_completion(&hw_mgr->icp_fw_download_complete);
 	cam_common_register_mini_dump_cb(cam_icp_hw_mgr_mini_dump_cb, hw_mgr->hw_mgr_name,
 			&hw_mgr->hw_mgr_id);
+
 	cam_icp_test_irq_line_at_probe(hw_mgr);
 
 	rc = cam_icp_get_svs_clk_info(hw_mgr);
@@ -10661,13 +10670,13 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	if (hw_mgr->synx_signaling_en) {
 		switch (hw_mgr->hw_mgr_id) {
 		case 0:
-			hw_mgr->synx_core_id = CAM_ICP_0_SYNX_CORE;
+			hw_mgr->synx_core_id = CAM_SYNC_SYNX_CLIENT_ICP_0;
 			break;
 		case 1:
-			hw_mgr->synx_core_id = CAM_ICP_1_SYNX_CORE;
+			hw_mgr->synx_core_id = CAM_SYNC_SYNX_CLIENT_ICP_1;
 			break;
 		default:
-			hw_mgr->synx_core_id = CAM_INVALID_SYNX_CORE;
+			hw_mgr->synx_core_id = CAM_SYNC_FENCING_CLIENTS_MAX;
 			break;
 		}
 	}

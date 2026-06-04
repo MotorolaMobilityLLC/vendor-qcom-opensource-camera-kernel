@@ -115,6 +115,176 @@ int cam_sensor_fill_i3c_device_id(struct device_node *dev, int num_entries,
 	return 0;
 }
 
+/**
+ * cam_sensor_util_build_i3c_id_table - Build an I3C device ID table from DT nodes
+ * @compat:          Compatible string to scan (e.g. "qcom,cam-sensor").
+ * @id_table_out:    Output: dynamically allocated i3c_device_id array
+ *                   (caller must CAM_MEM_FREE when done). NULL if no nodes qualify.
+ * @num_entries_out: Output: number of entries written (excluding zero terminator).
+ *
+ * For each DT node matching @compat:
+ *
+ * - "i3c-target" property present:
+ *     Pure I3C device. PID read from this node's own reg[1]/reg[2].
+ *
+ * - "i3c-target-init-i2c" property present:
+ *     I2C→I3C device. PID lives on a sibling dummy node (no compatible)
+ *     under the same I3C master, identified by matching the sensor's
+ *     8-bit I2C address (reg >> 1) to the dummy's 7-bit static address
+ *     (reg[0]). PID from sibling reg[1]/reg[2].
+ *
+ * Nodes with neither property are skipped.
+ *
+ * Returns 0 on success (even when no qualifying nodes are found).
+ */
+int cam_sensor_util_build_i3c_id_table(const char *compat,
+	struct i3c_device_id **id_table_out, int *num_entries_out)
+{
+	struct device_node   *node = NULL;
+	struct i3c_device_id *id_table = NULL;
+	int                   max_entries = 0;
+	int                   idx = 0;
+	u32                   reg[3];
+	u64                   pid;
+	int                   rc;
+
+	if (!compat || !id_table_out || !num_entries_out) {
+		CAM_ERR(CAM_SENSOR_UTIL, "Invalid args");
+		return -EINVAL;
+	}
+
+	*id_table_out    = NULL;
+	*num_entries_out = 0;
+
+	for_each_compatible_node(node, NULL, compat) {
+		if (of_property_read_bool(node, "i3c-target") ||
+			of_property_read_bool(node, "i3c-target-init-i2c"))
+			max_entries++;
+	}
+
+	if (!max_entries)
+		return 0;
+
+	/* +1 for the mandatory zero terminator */
+	id_table = CAM_MEM_ZALLOC_ARRAY(max_entries + 1, sizeof(*id_table), GFP_KERNEL);
+	if (!id_table)
+		return -ENOMEM;
+
+	for_each_compatible_node(node, NULL, compat) {
+		if (of_property_read_bool(node, "i3c-target")) {
+			/* Pure I3C: PID encoded in this node's own reg[1]/reg[2] */
+			rc = of_property_read_u32_array(node, "reg", reg, ARRAY_SIZE(reg));
+			if (rc) {
+				CAM_ERR(CAM_SENSOR_UTIL,
+					"Failed to read reg from %s rc: %d",
+					node->full_name, rc);
+				of_node_put(node);
+				CAM_MEM_FREE(id_table);
+				return rc;
+			}
+			pid = ((u64)reg[1] << 32) | reg[2];
+
+		} else if (of_property_read_bool(node, "i3c-target-init-i2c")) {
+			/*
+			 * I2C→I3C: PID lives on the sibling dummy node —
+			 * no compatible, three-cell reg. The dummy's reg[0]
+			 * is the 7-bit static address per the I3C DT binding.
+			 *
+			 * The camera I2C DT convention uses 8-bit write addresses
+			 * (e.g. 0x10), while the I3C DT binding uses 7-bit addresses
+			 * (e.g. 0x08). The shift converts between the two — this is
+			 * a camera-platform artifact, not a generic kernel rule.
+			 */
+			u32                 i2c_addr, static_addr;
+			struct device_node *parent, *sibling;
+			bool                found = false;
+
+			if (of_property_read_u32(node, "reg", &i2c_addr)) {
+				CAM_ERR(CAM_SENSOR_UTIL,
+					"No reg on %s", node->full_name);
+				continue;
+			}
+
+			/* Camera uses 8-bit I2C addr; I3C DT reg[0] is 7-bit */
+			static_addr = i2c_addr >> 1;
+			parent = of_get_parent(node);
+			if (!parent) {
+				CAM_ERR(CAM_SENSOR_UTIL,
+					"No parent for %s", node->full_name);
+				continue;
+			}
+
+			for_each_child_of_node(parent, sibling) {
+				if (of_property_read_u32_array(sibling, "reg", reg,
+					ARRAY_SIZE(reg)))
+					continue;
+				if (reg[0] != static_addr)
+					continue;
+				pid   = ((u64)reg[1] << 32) | reg[2];
+				found = true;
+				break;
+			}
+			if (found)
+				of_node_put(sibling);
+
+			of_node_put(parent);
+
+			if (!found) {
+				CAM_WARN(CAM_SENSOR_UTIL,
+					"No I3C dummy sibling for %s (i2c_addr=0x%x, static_addr=0x%x)",
+					node->full_name, i2c_addr, static_addr);
+				continue;
+			}
+		} else {
+			continue;
+		}
+
+		id_table[idx].manuf_id    = I3C_PID_MANUF_ID(pid);
+		id_table[idx].part_id     = I3C_PID_PART_ID(pid);
+		id_table[idx].match_flags = I3C_MATCH_MANUF_AND_PART;
+		CAM_DBG(CAM_SENSOR_UTIL, "%s: I3C MID=0x%x Part ID=0x%x",
+			node->full_name,
+			id_table[idx].manuf_id, id_table[idx].part_id);
+		idx++;
+	}
+
+	if (!idx) {
+		CAM_MEM_FREE(id_table);
+		return 0;
+	}
+
+	*id_table_out    = id_table;
+	*num_entries_out = idx;
+	return 0;
+}
+
+/**
+ * cam_sensor_util_merge_i3c_id_tables - Merge native and I2C-init I3C id tables
+ *
+ * @dst:            pre-allocated destination (num_i3c_native + num_i2c_init + 1 entries)
+ * @src_native:     native I3C entries, or NULL
+ * @num_i3c_native: number of entries in src_native
+ * @src_i2c_init:   I2C-init I3C entries, or NULL
+ * @num_i2c_init:   number of entries in src_i2c_init
+ *
+ * Packs both source tables into dst (native first, I2C-init after), then
+ * frees both source tables.
+ */
+void cam_sensor_util_merge_i3c_id_tables(struct i3c_device_id *dst,
+	struct i3c_device_id *src_native, int num_i3c_native,
+	struct i3c_device_id *src_i2c_init, int num_i2c_init)
+{
+	if (num_i3c_native && src_native) {
+		memcpy(dst, src_native, num_i3c_native * sizeof(*dst));
+		CAM_MEM_FREE(src_native);
+	}
+
+	if (num_i2c_init && src_i2c_init) {
+		memcpy(dst + num_i3c_native, src_i2c_init, num_i2c_init * sizeof(*dst));
+		CAM_MEM_FREE(src_i2c_init);
+	}
+}
+
 static struct i2c_settings_list*
 	cam_sensor_get_i2c_ptr(struct i2c_settings_array *i2c_reg_settings,
 		uint32_t size)
@@ -177,6 +347,17 @@ int32_t delete_request(struct i2c_settings_array *i2c_array)
 	list_for_each_entry_safe(i2c_list, i2c_next,
 		&(i2c_array->list_head), list) {
 		CAM_MEM_FREE(i2c_list->i2c_settings.reg_setting);
+		/*
+		 * Free internally allocated read buffer (allocated
+		 * when no IO config was provided).
+		 * DMA-mapped IO config buffers are released separately
+		 * via cam_sensor_util_release_read_buf.
+		 */
+		if (i2c_list->i2c_settings.alloc_kernel_buff) {
+			CAM_MEM_FREE(i2c_list->i2c_settings.read_buff);
+			i2c_list->i2c_settings.read_buff = NULL;
+			i2c_list->i2c_settings.alloc_kernel_buff = false;
+		}
 		list_del(&(i2c_list->list));
 		CAM_MEM_FREE(i2c_list);
 	}
@@ -470,8 +651,10 @@ int32_t cam_sensor_handle_random_read(
 	struct list_head **list,
 	struct cam_buf_io_cfg *io_cfg, uint32_t payload_count)
 {
-	struct i2c_settings_list *i2c_list;
-	int32_t rc = 0, cnt = 0;
+	uint32_t                  read_size = 0;
+	int32_t                   rc = 0, cnt = 0;
+	uint8_t                  *temp_buff = NULL;
+	struct i2c_settings_list *i2c_list = NULL;
 
 	i2c_list = cam_sensor_get_i2c_ptr(i2c_reg_settings,
 		payload_count);
@@ -483,7 +666,44 @@ int32_t cam_sensor_handle_random_read(
 		return -ENOMEM;
 	}
 
-	rc = cam_sensor_get_io_buffer(io_cfg, &(i2c_list->i2c_settings));
+	if (io_cfg != NULL) {
+		rc = cam_sensor_get_io_buffer(io_cfg, &(i2c_list->i2c_settings));
+	} else {
+		if (check_mul_overflow(payload_count,
+			(uint32_t)cmd_i2c_random_rd->header.data_type, &read_size)) {
+			CAM_ERR(CAM_SENSOR_UTIL,
+				"Multiplication Overflow, payload_count: %u, data_type: %u",
+				payload_count, cmd_i2c_random_rd->header.data_type);
+			rc = -EOVERFLOW;
+			goto read_buf_done;
+		}
+		/*
+		 * No IO config: allocate an internal kernel buffer
+		 * Freed in delete_request().
+		 */
+		if (read_size == 0) {
+			CAM_ERR(CAM_SENSOR_UTIL, "Invalid random read size: 0");
+			rc = -EINVAL;
+			goto read_buf_done;
+		}
+
+		temp_buff = CAM_MEM_ZALLOC(read_size, GFP_KERNEL);
+
+		if (!temp_buff) {
+			CAM_ERR(CAM_SENSOR_UTIL,
+				"Failed to alloc internal read_buff, size: %u",
+				read_size);
+			rc = -ENOMEM;
+			goto read_buf_done;
+		}
+
+		i2c_list->i2c_settings.read_buff = temp_buff;
+		i2c_list->i2c_settings.read_buff_len = read_size;
+		i2c_list->i2c_settings.alloc_kernel_buff = true;
+		CAM_DBG(CAM_SENSOR_UTIL, "Allocated internal read_buff size: %u", read_size);
+	}
+
+read_buf_done:
 	if (rc) {
 		CAM_ERR(CAM_SENSOR_UTIL, "Failed to get read buffer: %d", rc);
 	} else {
@@ -528,7 +748,39 @@ int32_t cam_sensor_handle_continuous_read(
 		return -ENOMEM;
 	}
 
-	rc = cam_sensor_get_io_buffer(io_cfg, &(i2c_list->i2c_settings));
+	if (io_cfg != NULL) {
+		rc = cam_sensor_get_io_buffer(io_cfg, &(i2c_list->i2c_settings));
+	} else {
+		uint32_t read_size = cmd_i2c_continuous_rd->header.count;
+		/*
+		 * No IO config: allocate an internal kernel buffer
+		 * Freed in delete_request().
+		 */
+		if (read_size == 0) {
+			CAM_ERR(CAM_SENSOR_UTIL, "Invalid random read size: 0");
+			rc = -EINVAL;
+			goto read_buf_done;
+		}
+
+		uint8_t *temp_buff = CAM_MEM_ZALLOC(read_size, GFP_KERNEL);
+
+		if (!temp_buff) {
+			CAM_ERR(CAM_SENSOR_UTIL,
+				"Failed to alloc internal read_buff, size: %u",
+				read_size);
+			rc = -ENOMEM;
+			goto read_buf_done;
+		}
+
+		i2c_list->i2c_settings.read_buff = temp_buff;
+		i2c_list->i2c_settings.read_buff_len = read_size;
+		i2c_list->i2c_settings.alloc_kernel_buff = true;
+		CAM_DBG(CAM_SENSOR_UTIL,
+			"Allocated internal read_buff size: %u",
+			read_size);
+	}
+
+read_buf_done:
 	if (rc) {
 		CAM_ERR(CAM_SENSOR_UTIL, "Failed to get read buffer: %d", rc);
 	} else {
@@ -2272,14 +2524,13 @@ static bool cam_sensor_utils_hw_standby_need_skip(
 }
 
 int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
-	struct cam_hw_soc_info *soc_info, struct completion *i3c_probe_status)
+	struct cam_hw_soc_info *soc_info)
 {
 	int rc = 0, index = 0, ret = 0, num_vreg, j = 0, i = 0;
 	bool skip_power_on = false;
 	int32_t vreg_idx = -1;
 	struct cam_sensor_power_setting *power_setting = NULL;
 	struct msm_camera_gpio_num_info *gpio_num_info = NULL;
-	long                             time_left;
 	uint32_t                         seq_min_volt = 0;
 	uint32_t                         seq_max_volt = 0;
 	bool                             tracking_acquired = false;
@@ -2545,17 +2796,6 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 		else if (power_setting->delay)
 			usleep_range(power_setting->delay * 1000,
 				(power_setting->delay * 1000) + 5);
-	}
-
-	if (i3c_probe_status) {
-		time_left = cam_common_wait_for_completion_timeout(
-			i3c_probe_status,
-			msecs_to_jiffies(CAM_I3C_DEV_PROBE_TIMEOUT_MS));
-		if (!time_left) {
-			CAM_ERR(CAM_SENSOR_UTIL, "Wait for I3C probe timedout");
-			rc = -ETIMEDOUT;
-			goto power_up_failed;
-		}
 	}
 
 	return 0;

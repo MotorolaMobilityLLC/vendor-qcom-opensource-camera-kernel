@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef __TPG_HW_H__
@@ -25,17 +25,29 @@
 struct tpg_hw;
 
 /**
+ * stream_operation : TPG stream ON/OFF operation
+ *
+ * STREAM_OFF : stop the TPG stream
+ * STREAM_ON  : start the TPG stream
+ */
+enum stream_operation {
+	STREAM_OFF = 0,
+	STREAM_ON  = 1,
+};
+
+/**
  * tpg_hw_ops : tpg hw operations
  *
- * @init        : tpg hw layer init
- * @start       : tpg hw start stream
- * @stop        : tpg hw stop  stream
- * @deinit      : tpg hw deinit
- * @read        : tpg hw read register
- * @write       : tpg hw write register
- * @process_cmd : tpg hw process command
- * @dump_status : dump any status registers
+ * @init           : tpg hw layer init
+ * @start          : tpg hw start stream
+ * @stop           : tpg hw stop  stream
+ * @deinit         : tpg hw deinit
+ * @read           : tpg hw read register
+ * @write          : tpg hw write register
+ * @process_cmd    : tpg hw process command
+ * @dump_status    : dump any status registers
  * @write_settings : write register settings
+ * @stream_op      : tpg stream OFF and ON operations
  */
 struct tpg_hw_ops {
 	int (*init)(struct tpg_hw *hw, void *data);
@@ -49,22 +61,25 @@ struct tpg_hw_ops {
 	int (*write_settings)(struct tpg_hw *hw,
 		struct tpg_settings_config_t *config, struct tpg_reg_settings *settings);
 	irqreturn_t (*handle_irq)(struct tpg_hw *hw);
+	int (*stream_op)(struct tpg_hw *hw, enum stream_operation op);
 };
 
 /**
- * tpg_hw_state : tpg hw states
+ * tpg_hw_state : TPG hardware states
  *
- * TPG_HW_STATE_HW_DISABLED: tpg hw is not enabled yet
- * TPG_HW_STATE_HW_ENABLED : tpg hw is enabled
- * TPG_HW_STATE_READY      : tpg hw is ready
- * TPG_HW_STATE_BUSY       : tpg hw is busy
- * TPG_HW_STATE_MAX        : tp hw is max
+ * TPG_HW_STATE_DISABLED    : TPG hardware is powered off.
+ * TPG_HW_STATE_IDLE        : TPG hardware is powered on and platform resources
+ *                            are enabled, but streaming has not yet started.
+ * TPG_HW_STATE_STREAMING   : TPG hardware is actively streaming data.
+ * TPG_HW_STATE_CONFIGURING : TPG hardware is updating its mode and the software
+ *                            is waiting for TPG_DONE and RUP_DONE events.
+ * TPG_HW_STATE_MAX         : Sentinel value for TPG hardware states.
  */
 enum tpg_hw_state {
-	TPG_HW_STATE_HW_DISABLED,
-	TPG_HW_STATE_HW_ENABLED,
-	TPG_HW_STATE_READY,
-	TPG_HW_STATE_BUSY,
+	TPG_HW_STATE_DISABLED,
+	TPG_HW_STATE_IDLE,
+	TPG_HW_STATE_STREAMING,
+	TPG_HW_STATE_CONFIGURING,
 	TPG_HW_STATE_MAX
 };
 
@@ -172,6 +187,7 @@ struct tpg_hw_stream_v3 {
  * @soc_info                : soc info
  * @mutex                   : lock
  * @complete_rup            : rup done completion
+ * @complete_tpg            : tpg done completion
  * @vc_slots                : vc slots info
  * @settings_config         : settings configuration
  * @register_settings       : register settings info
@@ -186,7 +202,7 @@ struct tpg_hw_stream_v3 {
 struct tpg_hw {
 	uint32_t                     hw_idx;
 	uint32_t                     stream_version;
-	uint32_t                     state;
+	enum tpg_hw_state            state;
 	uint32_t                     cpas_handle;
 	uint32_t                     vc_count;
 	uint64_t                     tpg_clock;
@@ -195,6 +211,7 @@ struct tpg_hw {
 	struct mutex                 mutex;
 	spinlock_t                   hw_state_lock;
 	struct completion            complete_rup;
+	struct completion            complete_tpg;
 	struct tpg_vc_slot_info      *vc_slots;
 	struct tpg_settings_config_t settings_config;
 	struct tpg_reg_settings      *register_settings;
@@ -402,6 +419,18 @@ int tpg_hw_start(struct tpg_hw *hw);
 int tpg_hw_stop(struct tpg_hw *hw);
 
 /**
+ * @brief : tpg hw stream operation
+ *
+ * @param hw: tpg hw instance
+ * @param op: stream operation
+ *
+ * @return : 0 on success
+ */
+int tpg_hw_stream_op(
+		struct tpg_hw *hw,
+		enum stream_operation op);
+
+/**
  * @brief : tpg hw acquire
  *
  * @param hw: tpg hw instance
@@ -545,6 +574,6 @@ int tpg_hw_copy_settings_config(struct tpg_hw *hw, struct tpg_settings_config_t 
  *
  * @return : 0 on success
  */
-int tpg_hw_flush_requests(struct tpg_hw *hw, uint32_t last_flushed_req, bool is_flush_all);
+int tpg_hw_flush_requests(struct tpg_hw *hw, uint64_t last_flushed_req, bool is_flush_all);
 
 #endif

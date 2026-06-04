@@ -498,6 +498,8 @@ struct cam_req_mgr_thread_prop_control {
 #define CAM_REQ_MGR_QUERY_CAP                   (CAM_COMMON_OPCODE_MAX + 21)
 #define CAM_REQ_MGR_SCHED_REQ_V3                (CAM_COMMON_OPCODE_MAX + 22)
 #define CAM_REQ_MGR_THREAD_PROP_CONTROL         (CAM_COMMON_OPCODE_MAX + 23)
+#define CAM_REQ_MGR_CAMERA_OPEN                 (CAM_COMMON_OPCODE_MAX + 24)
+#define CAM_REQ_MGR_CAMERA_CLOSE                (CAM_COMMON_OPCODE_MAX + 25)
 
 /* end of cam_req_mgr opcodes */
 

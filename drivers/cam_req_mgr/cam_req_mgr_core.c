@@ -92,9 +92,11 @@ static void cam_req_mgr_core_link_reset(struct cam_req_mgr_core_link *link)
 	link->work_congestion = false;
 	link->try_for_internal_recovery = false;
 	link->is_sending_req = false;
-	link->resume_sync_curr_mask = 0;
+	atomic_set(&link->resume_sync_curr_mask, 0);
 	link->resume_sync_dev_mask = 0;
 	link->exp_time_for_resume = 0;
+	link->resume_epoch = 0;
+	link->resume_enqueued_epoch = 0;
 	atomic_set(&link->eof_event_cnt, 0);
 	link->cont_empty_slots = 0;
 	__cam_req_mgr_reset_apply_data(link);
@@ -3351,7 +3353,8 @@ static int cam_req_mgr_process_flush_req(void *priv, void *data)
 		__cam_req_mgr_flush_req_slot(link);
 		__cam_req_mgr_reset_apply_data(link);
 		link->open_req_cnt = 0;
-		link->resume_sync_curr_mask = 0x0;
+		atomic_set(&link->resume_sync_curr_mask, 0);
+		link->resume_epoch++;
 		link->exp_time_for_resume = 0;
 		/*
 		 * Set last_flush_id under link->lock before calling device flush
@@ -4181,6 +4184,21 @@ static int cam_req_mgr_issue_resume(void *priv, void *data)
 	}
 
 	link = (struct cam_req_mgr_core_link *)priv;
+
+	/*
+	 * A flush increments resume_epoch. If an intervening flush occurred
+	 * after this resume task was enqueued, the epoch will have advanced
+	 * and the resume is stale — the request it was coordinated for has
+	 * been flushed. Skip broadcasting RESUME_HW to avoid starting
+	 * devices for a request that no longer exists.
+	 */
+	if (link->resume_enqueued_epoch != link->resume_epoch) {
+		CAM_INFO(CAM_CRM,
+			"Skip stale resume on link 0x%x, enqueued_epoch:%u current_epoch:%u",
+			link->link_hdl, link->resume_enqueued_epoch,
+			link->resume_epoch);
+		goto end;
+	}
 
 	/*
 	 * The following send_evt will resume CRM and devices from standby, reset the flag
@@ -5251,16 +5269,27 @@ static int cam_req_mgr_cb_notify_msg(
 		struct crm_task_payload *task_data = NULL;
 		struct cam_worker_wrapper_taskdata_args task;
 		struct cam_req_mgr_notify_msg *notify_msg;
+		uint32_t prev_mask = 0, new_mask = 0;
 
 		for (i = 0; i < link->num_devs; i++) {
 			dev = &link->l_dev[i];
 			if (msg->dev_hdl != dev->dev_hdl)
 				continue;
 
-			link->resume_sync_curr_mask |= BIT(dev->dev_info.dev_id);
+			/*
+			 * atomic_fetch_or returns the value before the OR. The
+			 * caller whose OR made the mask complete is the unique
+			 * one that sees prev != dev_mask && new == dev_mask and
+			 * enqueues the resume task, avoiding duplicate enqueues
+			 * under concurrent device notifications.
+			 */
+			prev_mask = atomic_fetch_or(BIT(dev->dev_info.dev_id),
+				&link->resume_sync_curr_mask);
+			new_mask = prev_mask | BIT(dev->dev_info.dev_id);
 		}
 
-		if (link->resume_sync_curr_mask == link->resume_sync_dev_mask) {
+		if ((prev_mask != link->resume_sync_dev_mask) &&
+			(new_mask == link->resume_sync_dev_mask)) {
 			rc = cam_worker_wrapper_get(link->worker_ctx, &task);
 			if (rc) {
 				CAM_ERR(CAM_CRM, "no empty task");
@@ -5268,7 +5297,8 @@ static int cam_req_mgr_cb_notify_msg(
 				break;
 			}
 
-			link->resume_sync_curr_mask = 0;
+			atomic_set(&link->resume_sync_curr_mask, 0);
+			link->resume_enqueued_epoch = link->resume_epoch;
 			task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
 				link->worker_ctx, &task);
 			if (!task_data) {
@@ -6668,7 +6698,7 @@ static int cam_req_mgr_dump_state_monitor_info(
 	struct cam_common_hw_dump_args  dump_args;
 	size_t                          buf_len;
 	size_t                          remain_len;
-	uint32_t                        min_len;
+	size_t                          min_len;
 	uintptr_t                       cpu_addr;
 
 	rc = cam_mem_get_cpu_buf(dump_info->buf_handle,
@@ -6692,7 +6722,7 @@ static int cam_req_mgr_dump_state_monitor_info(
 		sizeof(struct cam_common_hw_dump_header) * CAM_CRM_DUMP_EVENT_NUM_HEADERS));
 
 	if (remain_len < min_len) {
-		CAM_WARN(CAM_CRM, "Dump buffer exhaust remain %zu min %u",
+		CAM_WARN(CAM_CRM, "Dump buffer exhaust remain %zu min %zu",
 			remain_len, min_len);
 		cam_mem_put_cpu_buf(dump_info->buf_handle);
 		return -ENOSPC;

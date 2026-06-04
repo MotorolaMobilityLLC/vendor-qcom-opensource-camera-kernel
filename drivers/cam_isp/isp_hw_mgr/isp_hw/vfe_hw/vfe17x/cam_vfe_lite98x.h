@@ -316,6 +316,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite98x_bus_hw_info = {
 			.debug_status_0           = 0x00000080,
 			.debug_status_1           = 0x00000084,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 		},
 
 	.bus_client_reg = {
@@ -398,6 +399,11 @@ static struct cam_vfe_bus_ver3_hw_info vfe_lite98x_bus_hw_info = {
 	.valid_wm_mask   = 0x1F,
 	.num_comp_grp    = 5,
 	.support_consumed_addr = true,
+	.ipcc_addr_violation_shift  = 27,
+	.ipcc_data_violation_shift  = 26,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 	.comp_done_mask = {
 		BIT(0), BIT(1), BIT(2), BIT(3), BIT(4),
 	},

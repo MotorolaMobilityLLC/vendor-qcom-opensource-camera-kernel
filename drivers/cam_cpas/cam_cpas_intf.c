@@ -31,8 +31,10 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_req_mgr_dev.h"
 
-#include "cpastop_v1080_100.h"
 #include "cam_cpas_common_reg_v1.h"
+#if IS_ENABLED(CONFIG_ARCH_CANOE)
+#include "cpastop_v1080_100.h"
+#endif
 #include "cpastop_v1190_100.h"
 
 #ifdef CONFIG_SPECTRA_SECURE_MINK_API
@@ -2462,10 +2464,12 @@ static const struct of_device_id cam_cpas_dt_match[] = {
 		.compatible = "qcom,cam-cpas",
 		.data = NULL,
 	},
+#if IS_ENABLED(CONFIG_ARCH_CANOE)
 	{
 		.compatible = "qcom,cam-cpas1080",
 		.data = &cam1080_cpas100_hw_info,
 	},
+#endif
 	{
 		.compatible = "qcom,cam-cpas1190",
 		.data = &cam1190_cpas100_hw_info,

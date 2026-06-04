@@ -13,6 +13,7 @@
 #include "cam_ife_csid_hw_ver2.h"
 #include "cam_irq_controller.h"
 #include "cam_isp_hw_mgr_intf.h"
+#include "cam_ife_csid1190.h"
 
 static int cam_ife_csid_1290_override_cb(void *hw_info)
 {
@@ -38,6 +39,10 @@ static int cam_ife_csid_1290_override_cb(void *hw_info)
 
 	/* Override values over the base values */
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)core_info->csid_reg;
+	csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_RDI_1]->use_master_slave_default = true;
+	csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_RDI_2]->use_master_slave_default = true;
+	csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_RDI_3]->use_master_slave_default = true;
+	csid_reg->path_reg[CAM_IFE_PIX_PATH_RES_RDI_4]->use_master_slave_default = true;
 
 	/* 1290 has two PPP paths (PPP0 + PPP1) for Dynamic PPP Switch */
 	csid_reg->cmn_reg->num_ppp = 2;

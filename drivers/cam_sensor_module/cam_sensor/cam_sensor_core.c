@@ -135,6 +135,15 @@ static void cam_sensor_release_stream_rsc(
 			CAM_ERR(CAM_SENSOR,
 				"failed while deleting Streamon settings");
 	}
+
+	i2c_set = &(s_ctrl->i2c_data.debug_settings);
+	if (i2c_set->is_settings_valid == 1) {
+		i2c_set->is_settings_valid = -1;
+		rc = delete_request(i2c_set);
+		if (rc < 0)
+			CAM_ERR(CAM_SENSOR,
+				"failed while deleting debug settings");
+	}
 }
 
 static void cam_sensor_release_per_frame_resource(
@@ -703,6 +712,21 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 			csl_packet->header.request_id);
 		break;
 	}
+	case CAM_SENSOR_PACKET_OPCODE_DEBUG_SETTINGS: {
+		i2c_reg_settings = &(i2c_data->debug_settings);
+		if (i2c_reg_settings->is_settings_valid == 1) {
+			delete_request(i2c_reg_settings);
+			CAM_DBG(CAM_SENSOR,
+				"Sensor[%s] overriting debug settings packet",
+				s_ctrl->sensor_name);
+		}
+		i2c_reg_settings->request_id = csl_packet->header.request_id;
+		i2c_reg_settings->is_settings_valid = 1;
+		CAM_DBG(CAM_SENSOR,
+			"Sensor[%s] received debug settings packet req: %lld",
+			s_ctrl->sensor_name, i2c_reg_settings->request_id);
+		break;
+	}
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_NOP: {
 		if (s_ctrl->sensor_state < CAM_SENSOR_SW_STANDBY) {
 			CAM_WARN(CAM_SENSOR,
@@ -958,6 +982,33 @@ static int32_t cam_sensor_i2c_modes_util(
 					"i2c poll apply setting Fail: %d", rc);
 				return rc;
 			}
+		}
+	} else if (i2c_list->op_code == CAM_SENSOR_I2C_READ_RANDOM) {
+		size = i2c_list->i2c_settings.size;
+		for (i = 0; i < size; i++) {
+			rc = camera_io_dev_read(
+				io_master_info,
+				i2c_list->i2c_settings.reg_setting[i].reg_addr,
+				&i2c_list->i2c_settings.reg_setting[i].reg_data,
+				i2c_list->i2c_settings.addr_type,
+				i2c_list->i2c_settings.data_type,
+				false);
+			if (rc < 0) {
+				CAM_ERR(CAM_SENSOR, "Failed to random read I2C settings: %d", rc);
+				return rc;
+			}
+		}
+	} else if (i2c_list->op_code == CAM_SENSOR_I2C_READ_SEQ) {
+		rc = camera_io_dev_read_seq(
+			io_master_info,
+			i2c_list->i2c_settings.reg_setting[0].reg_addr,
+			i2c_list->i2c_settings.read_buff,
+			i2c_list->i2c_settings.addr_type,
+			i2c_list->i2c_settings.data_type,
+			i2c_list->i2c_settings.size);
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR, "Failed to seq read I2C settings: %d", rc);
+			return rc;
 		}
 	}
 
@@ -1696,6 +1747,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		struct cam_sensor_acquire_dev sensor_acq_dev;
 		struct cam_sensor_acquire_info sensor_acq_params;
 		struct cam_create_dev_hdl bridge_params;
+		struct cam_hw_soc_info *soc_info = &s_ctrl->soc_info;
 
 		memset(&sensor_acq_params, 0, sizeof(sensor_acq_params));
 
@@ -1761,7 +1813,9 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			goto release_mutex;
 		}
 
-		rc = cam_sensor_power_up(s_ctrl, sensor_acq_params.whether_enter_hw_standby);
+		s_ctrl->hw_standby_enabled =
+			sensor_acq_params.whether_enter_hw_standby && soc_info->hw_standby_support;
+		rc = cam_sensor_power_up(s_ctrl, s_ctrl->hw_standby_enabled);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR,
 				"Sensor Power up failed for %s sensor_id:0x%x, slave_addr:0x%x",
@@ -1781,7 +1835,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			}
 		}
 
-		s_ctrl->sensor_state = sensor_acq_params.whether_enter_hw_standby ?
+		s_ctrl->sensor_state = s_ctrl->hw_standby_enabled ?
 			CAM_SENSOR_HW_STANDBY : CAM_SENSOR_ACQUIRE;
 		s_ctrl->last_flush_req = 0;
 		s_ctrl->is_stopped_by_user = false;
@@ -1794,12 +1848,13 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		memset(s_ctrl->sensor_res, 0, sizeof(s_ctrl->sensor_res));
 		memset(s_ctrl->req_table, 0, sizeof(s_ctrl->req_table));
 		CAM_INFO(CAM_SENSOR,
-			"CAM_ACQUIRE_DEV Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x,state:%d,whether_enter_hw_standby:%d",
+			"CAM_ACQUIRE_DEV Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x,state:%d,hw_standby_acquire:%d,hw_standby_support:%d",
 			s_ctrl->sensor_name,
 			s_ctrl->sensordata->slave_info.sensor_id,
 			s_ctrl->sensordata->slave_info.sensor_slave_addr,
 			s_ctrl->sensor_state,
-			sensor_acq_params.whether_enter_hw_standby);
+			sensor_acq_params.whether_enter_hw_standby,
+			soc_info->hw_standby_support);
 	}
 		break;
 	case CAM_RELEASE_DEV: {
@@ -1867,16 +1922,65 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 	}
 		break;
 	case CAM_ACQUIRE_HW: {
-		struct cam_sensor_power_ctrl_t        *power_info;
-		struct cam_hw_soc_info                *soc_info = &s_ctrl->soc_info;
-		struct cam_sensor_acquire_info         sensor_acq_hw;
+		struct cam_sensor_power_ctrl_t  *power_info;
+		struct cam_hw_soc_info          *soc_info = &s_ctrl->soc_info;
+		struct cam_sensor_acquire_info   sensor_acq_hw;
+		struct cam_acquire_hw_cmd_v1     acq_hw_cmd;
+		uint32_t                         api_version = 0;
 
-		rc = copy_from_user(&sensor_acq_hw,
-			u64_to_user_ptr(cmd->handle),
-			sizeof(sensor_acq_hw));
-		if (rc < 0) {
-			CAM_ERR(CAM_SENSOR, "Failed Copying from user");
+		memset(&sensor_acq_hw, 0, sizeof(sensor_acq_hw));
+		memset(&acq_hw_cmd, 0, sizeof(acq_hw_cmd));
+
+		if (copy_from_user(&api_version, u64_to_user_ptr(cmd->handle),
+			sizeof(api_version))) {
+			rc = -EFAULT;
+			CAM_ERR(CAM_SENSOR, "Failed to read acquire hw api version");
 			goto release_mutex;
+		}
+
+		if (api_version != CAM_ACQUIRE_HW_STRUCT_VERSION_1) {
+			CAM_ERR(CAM_SENSOR, "Unsupported acquire hw api version %u",
+				api_version);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		if (copy_from_user(&acq_hw_cmd, u64_to_user_ptr(cmd->handle),
+			sizeof(acq_hw_cmd))) {
+			rc = -EFAULT;
+			CAM_ERR(CAM_SENSOR, "Failed copying acquire hw v1 cmd");
+			goto release_mutex;
+		}
+
+		if (acq_hw_cmd.struct_version != CAM_ACQUIRE_HW_STRUCT_VERSION_1) {
+			CAM_ERR(CAM_SENSOR,
+				"Unmatched acquire hw api version %u and struct version %u",
+				api_version, acq_hw_cmd.struct_version);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		/* for now we only support user pointer */
+		if (acq_hw_cmd.handle_type != CAM_HANDLE_USER_POINTER) {
+			CAM_ERR(CAM_SENSOR, "Only user pointer is supported for CAM_ACQUIRE_HW");
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		if (acq_hw_cmd.resource_hdl) {
+			if (acq_hw_cmd.data_size < sizeof(sensor_acq_hw)) {
+				CAM_ERR(CAM_SENSOR, "data_size is not a valid value: %u",
+					acq_hw_cmd.data_size);
+				rc = -EINVAL;
+				goto release_mutex;
+			}
+
+			if (copy_from_user(&sensor_acq_hw, u64_to_user_ptr(acq_hw_cmd.resource_hdl),
+				sizeof(sensor_acq_hw))) {
+				rc = -EFAULT;
+				CAM_ERR(CAM_SENSOR, "Failed copying acquire hw info");
+				goto release_mutex;
+			}
 		}
 
 		power_info = &s_ctrl->sensordata->power_info;
@@ -1899,7 +2003,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			power_info->enter_hw_standby = false;
 			power_info->whether_in_hw_standby_state =
 				(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY);
-			rc = cam_sensor_core_power_up(power_info, soc_info, NULL);
+			rc = cam_sensor_core_power_up(power_info, soc_info);
 			if (rc) {
 				CAM_ERR(CAM_SENSOR, "Sensor Exit HW Standby failed %d", rc);
 				goto release_mutex;
@@ -2083,7 +2187,8 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 
 		if (s_ctrl->i2c_data.config_settings.is_settings_valid &&
-			(s_ctrl->i2c_data.config_settings.request_id == 0)) {
+			(s_ctrl->i2c_data.config_settings.request_id == 0) &&
+			!list_empty(&s_ctrl->i2c_data.config_settings.list_head)) {
 			if (s_ctrl->sensor_state == CAM_SENSOR_START) {
 				delete_request(&s_ctrl->i2c_data.config_settings);
 				CAM_ERR(CAM_SENSOR,
@@ -2274,7 +2379,6 @@ int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int                   rc = 0;
 	struct completion    *i3c_probe_completion = NULL;
-	long                  time_left;
 
 	if (!s_ctrl) {
 		CAM_ERR(CAM_SENSOR, "failed: %pK", s_ctrl);
@@ -2292,9 +2396,14 @@ int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl)
 
 	s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = true;
 
-	i3c_probe_completion =
-		cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
+	/*
+	 * Reinit so the lazy QUP init on the first I3C transfer waits for
+	 * the fresh Hot Join, not a stale signal from a prior session.
+	 */
+	i3c_probe_completion = cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
 	reinit_completion(i3c_probe_completion);
+	s_ctrl->io_master_info.i3c_probe_completion = i3c_probe_completion;
+	s_ctrl->io_master_info.qup_client->qup_io_active = false;
 
 	CAM_DBG(CAM_SENSOR,
 		"Sensor %s slot:%d sensor_id:0x%x - Switching I2C to I3C mode",
@@ -2308,30 +2417,13 @@ int cam_sensor_switch_i2c_to_i3c(struct cam_sensor_ctrl_t *s_ctrl)
 		return rc;
 	}
 
-	if (!s_ctrl->is_probe_succeed) {
-		time_left = cam_common_wait_for_completion_timeout(
-			i3c_probe_completion,
-			msecs_to_jiffies(CAM_I3C_DEV_PROBE_TIMEOUT_MS));
-		if (!time_left) {
-			CAM_WARN(CAM_SENSOR, "%s wait for I3C probe timedout",
-				s_ctrl->sensor_name);
-			return -ETIMEDOUT;
-		}
-	}
-
-	if (!s_ctrl->io_master_info.qup_client->i3c_client) {
-		CAM_ERR(CAM_SENSOR, "No i3c client found for %s", s_ctrl->sensor_name);
-		s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = false;
-		return -EINVAL;
-	}
-
 	camera_io_release(&(s_ctrl->io_master_info));
 	s_ctrl->io_master_info.master_type = I3C_MASTER;
 	CAM_DBG(CAM_SENSOR, "Switch %s from I2C to I3C done", s_ctrl->sensor_name);
 	rc = camera_io_init(&(s_ctrl->io_master_info));
 	if (rc < 0) {
 		s_ctrl->io_master_info.master_type = I2C_MASTER;
-		CAM_ERR(CAM_SENSOR, "io init failed: rc: %d", rc);
+		CAM_ERR(CAM_SENSOR, "io_init failed: rc: %d", rc);
 
 		if (camera_io_init(&(s_ctrl->io_master_info)) < 0)
 			CAM_ERR(CAM_SENSOR, "Failed to recover I2C master");
@@ -2377,7 +2469,6 @@ int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_sensor_power_ctrl_t *power_info;
 	struct cam_camera_slave_info   *slave_info;
 	struct cam_hw_soc_info         *soc_info = &s_ctrl->soc_info;
-	struct completion              *i3c_probe_completion = NULL;
 
 	if (!s_ctrl) {
 		CAM_ERR(CAM_SENSOR, "failed: %pK", s_ctrl);
@@ -2415,44 +2506,39 @@ int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 	}
 
-	if (s_ctrl->io_master_info.master_type == I3C_MASTER)
-		i3c_probe_completion = cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
-
-	/* Check before power_up if i3c sensor has the master handle, Which means
-	 * either Camera Daemon had restarted and probe cmd is issued again (or)
-	 * acquire is called from UMD
+	/*
+	 * For I3C: reinit the probe completion on io_master_info so the lazy
+	 * wait in camera_qup_ensure_ready uses a fresh signal this session.
 	 */
-	if ((s_ctrl->io_master_info.master_type == I3C_MASTER) &&
-		(s_ctrl->io_master_info.qup_client != NULL)) {
-		s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = true;
+	if (s_ctrl->io_master_info.master_type == I3C_MASTER) {
+		struct completion *i3c_probe_completion =
+			cam_sensor_get_i3c_completion(s_ctrl->soc_info.index);
+
+		reinit_completion(i3c_probe_completion);
+		s_ctrl->io_master_info.i3c_probe_completion = i3c_probe_completion;
+		if (s_ctrl->io_master_info.qup_client) {
+			s_ctrl->io_master_info.qup_client->qup_io_active = false;
+			s_ctrl->io_master_info.qup_client->i3c_wait_for_hotjoin = true;
+		}
+	}
+
+	rc = camera_io_init(&(s_ctrl->io_master_info));
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "io_init failed: rc: %d", rc);
+		goto powerup_failure;
 	}
 
 	power_info->enter_hw_standby = enter_hw_standby;
 	power_info->whether_in_hw_standby_state =
 		(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY);
-	rc = cam_sensor_core_power_up(power_info, soc_info, i3c_probe_completion);
+	rc = cam_sensor_core_power_up(power_info, soc_info);
 	if (rc < 0) {
 		CAM_ERR(CAM_SENSOR, "core power up failed:%d", rc);
+		camera_io_release(&(s_ctrl->io_master_info));
 		goto powerup_failure;
 	}
 
-	rc = camera_io_init(&(s_ctrl->io_master_info));
-	if (rc < 0) {
-		CAM_ERR(CAM_SENSOR, "cci_init failed: rc: %d", rc);
-		goto cci_failure;
-	}
-
 	return rc;
-
-cci_failure:
-	/* Here enter_hw_standby AND is_hw_standby_state opposite to power up just now,
-	 * because here need to power down the resource powered on just now only.
-	 */
-	power_info->enter_hw_standby = !power_info->enter_hw_standby;
-	power_info->whether_in_hw_standby_state =
-		!power_info->whether_in_hw_standby_state;
-	if (cam_sensor_util_power_down(power_info, soc_info))
-		CAM_ERR(CAM_SENSOR, "power down failure");
 
 powerup_failure:
 	if (s_ctrl->aon_camera_id != NOT_AON_CAM) {
@@ -3199,10 +3285,13 @@ static void cam_sensor_dump_request_info(struct cam_sensor_ctrl_t  *s_ctrl,
 
 int cam_sensor_dump_request(struct cam_req_mgr_dump_info *dump)
 {
-	int                       i, idx;
+	int                       i, idx, rc;
+	uint32_t                  j;
 	uint64_t                  req_id;
 	struct cam_sensor_ctrl_t *s_ctrl = NULL;
 	struct cam_sensor_last_applied_info last_applied_info;
+	struct i2c_settings_array *i2c_set = NULL;
+	struct i2c_settings_list  *i2c_list;
 
 	s_ctrl = (struct cam_sensor_ctrl_t *)
 		cam_get_device_priv(dump->dev_hdl);
@@ -3213,6 +3302,7 @@ int cam_sensor_dump_request(struct cam_req_mgr_dump_info *dump)
 
 	cam_sensor_fill_last_applied_info(s_ctrl, &last_applied_info);
 
+	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	CAM_INFO(CAM_SENSOR,
 		"Sensor:[%s-%d] dump req_info, last applied sensor req:%llu error_req:%llu",
 		s_ctrl->sensor_name, s_ctrl->soc_info.index,
@@ -3228,10 +3318,71 @@ int cam_sensor_dump_request(struct cam_req_mgr_dump_info *dump)
 		s_ctrl->sensor_res[idx].caps, s_ctrl->sensor_res[idx].fps);
 
 	req_id = s_ctrl->last_applied_req;
-	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	for (i = 0; (req_id > 0) && (i <= (s_ctrl->pipeline_delay + 1));
 		req_id--, i++)
 		cam_sensor_dump_request_info(s_ctrl, req_id);
+
+	i2c_set = &(s_ctrl->i2c_data.debug_settings);
+	if ((i2c_set->is_settings_valid) && (s_ctrl->sensor_state == CAM_SENSOR_START)) {
+		CAM_INFO(CAM_SENSOR,
+			"Sensor[%s-%d] executing debug settings from dump path",
+			s_ctrl->sensor_name, s_ctrl->soc_info.index);
+
+		list_for_each_entry(i2c_list, &(i2c_set->list_head), list) {
+			if (!s_ctrl->hw_no_ops) {
+				rc = cam_sensor_i2c_modes_util(
+					&(s_ctrl->io_master_info),
+					i2c_list);
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR,
+						"Sensor[%s] failed to apply debug settings rc:%d",
+						s_ctrl->sensor_name, rc);
+					goto dump_request_end;
+				}
+			}
+			if (i2c_list->op_code == CAM_SENSOR_I2C_READ_RANDOM) {
+				for (j = 0; j < i2c_list->i2c_settings.size; j++) {
+					CAM_INFO(CAM_SENSOR,
+						"Sensor:%s random_read: addr=0x%04x data=0x%02x",
+						s_ctrl->sensor_name,
+						i2c_list->i2c_settings.reg_setting[j].reg_addr,
+						i2c_list->i2c_settings.reg_setting[j].reg_data);
+				}
+			} else if (i2c_list->op_code == CAM_SENSOR_I2C_READ_SEQ) {
+				if (i2c_list->i2c_settings.read_buff) {
+					uint64_t read_data = 0;
+					uint8_t *rbuf = i2c_list->i2c_settings.read_buff;
+					uint32_t seq_size = i2c_list->i2c_settings.size;
+					uint32_t num_bytes = min_t(uint32_t,
+						seq_size,
+						(uint32_t)sizeof(uint64_t));
+					uint32_t reg_addr =
+						i2c_list->i2c_settings.reg_setting[0].reg_addr;
+
+					/* Dump the sequential data in groups of size num_bytes */
+					for (i = 0; i < seq_size; i += num_bytes) {
+						for (j = 0; j < num_bytes; j++) {
+							read_data = (read_data << 8) |
+								(uint64_t)rbuf[i + j];
+						}
+
+						CAM_INFO(CAM_SENSOR,
+							"Sensor:%s seq_read: addr=0x%04x data=0x%02llx",
+							s_ctrl->sensor_name,
+							reg_addr + (i * num_bytes),
+							read_data);
+						read_data = 0;
+					}
+				}
+			}
+		}
+	} else {
+		CAM_DBG(CAM_SENSOR,
+			"Sensor[%s-%d] debug_settings not programmed, skipping",
+			s_ctrl->sensor_name, s_ctrl->soc_info.index);
+	}
+
+dump_request_end:
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 
 	return 0;

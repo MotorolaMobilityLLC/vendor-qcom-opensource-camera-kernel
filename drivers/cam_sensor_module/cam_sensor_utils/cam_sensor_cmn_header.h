@@ -222,12 +222,13 @@ enum cam_sensor_module_debugfs_device_type {
 
 struct cam_sensor_i2c_reg_setting {
 	struct cam_sensor_i2c_reg_array *reg_setting;
+	uint8_t *read_buff;
 	uint32_t size;
+	uint32_t read_buff_len;
 	enum camera_sensor_i2c_type addr_type;
 	enum camera_sensor_i2c_type data_type;
 	unsigned short delay;
-	uint8_t *read_buff;
-	uint32_t read_buff_len;
+	bool alloc_kernel_buff;
 };
 
 struct cam_sensor_i2c_seq_reg {
@@ -264,6 +265,7 @@ struct i2c_data_settings {
 	struct i2c_settings_array reg_bank_unlock_settings;
 	struct i2c_settings_array reg_bank_lock_settings;
 	struct i2c_settings_array i2c_switch_i3c_settings;
+	struct i2c_settings_array debug_settings;
 };
 
 struct cam_sensor_power_ctrl_t {

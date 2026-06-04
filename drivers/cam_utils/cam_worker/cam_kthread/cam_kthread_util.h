@@ -41,26 +41,26 @@ enum cam_kthread_context {
 /**
  * struct cam_kthread_task
  *
- * @priority   : Caller can assign priority to task based on type.
+ * @priv       : When task is enqueued, caller can attach priv along which
+ *               it will get in process callback
  * @payload    : Depending of user of task this payload type will change
  * @process_cb : Registered callback called by worker when task enqueued is
  *               ready for processing in worker thread context
  * @parent     : Worker parent is link which is enqueuing taks to this kthread
  * @entry      : List head of this list entry is worker's empty_head
+ * @priority   : Caller can assign priority to task based on type.
  * @cancel     : If caller has got free task from pool but wants to abort
  *               or put back without using it
- * @priv       : When task is enqueued, caller can attach priv along which
- *               it will get in process callback
  */
 struct cam_kthread_task {
-	int32_t             priority;
+	void               *priv;
 	void               *payload;
 	int32_t           (*process_cb)(void *priv, void *data);
 	const char         *process_cb_name;
 	void               *parent;
 	struct list_head    entry;
+	int32_t             priority;
 	uint8_t             cancel;
-	void               *priv;
 };
 
 /**
@@ -92,7 +92,7 @@ struct cam_core_kthread {
 	enum cam_kthread_context in_irq;
 	ktime_t                  worker_scheduled_ts;
 	atomic_t                 flush_in_process;
-	char                     worker_name[128];
+	char                     worker_name[64];
 	struct completion        worker_completion;
 
 	/* task */

@@ -184,17 +184,17 @@ int cam_flash_i2c_power_ops(struct cam_flash_ctrl *fctrl,
 			}
 		}
 
-		rc = cam_sensor_core_power_up(power_info, soc_info, NULL);
+		rc = camera_io_init(&(fctrl->io_master_info));
 		if (rc) {
-			CAM_ERR(CAM_FLASH, "power up the core is failed:%d",
-				rc);
+			CAM_ERR(CAM_FLASH, "io_init failed: rc: %d", rc);
 			goto free_pwr_settings;
 		}
 
-		rc = camera_io_init(&(fctrl->io_master_info));
+		rc = cam_sensor_core_power_up(power_info, soc_info);
 		if (rc) {
-			CAM_ERR(CAM_FLASH, "cci_init failed: rc: %d", rc);
-			cam_sensor_util_power_down(power_info, soc_info);
+			CAM_ERR(CAM_FLASH, "power up the core is failed:%d",
+				rc);
+			camera_io_release(&(fctrl->io_master_info));
 			goto free_pwr_settings;
 		}
 		fctrl->is_regulator_enabled = true;

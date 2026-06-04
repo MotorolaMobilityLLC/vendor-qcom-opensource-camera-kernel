@@ -442,6 +442,8 @@ static int cam_ois_component_bind(struct device *dev,
 
 	g_i3c_ois_data[o_ctrl->soc_info.index].o_ctrl = o_ctrl;
 	init_completion(&g_i3c_ois_data[o_ctrl->soc_info.index].probe_complete);
+	o_ctrl->io_master_info.i3c_probe_completion =
+		&g_i3c_ois_data[o_ctrl->soc_info.index].probe_complete;
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(pdev->name, microsec);
@@ -561,8 +563,6 @@ struct i2c_driver cam_ois_i2c_driver = {
 		.suppress_bind_attrs = true,
 	},
 };
-
-static struct i3c_device_id ois_i3c_id[MAX_I3C_DEVICE_ID_ENTRIES + 1];
 
 static int cam_ois_i3c_driver_probe(struct i3c_device *client)
 {
@@ -697,7 +697,7 @@ static int cam_i3c_driver_remove(struct i3c_device *client)
 #endif
 
 static struct i3c_driver cam_ois_i3c_driver = {
-	.id_table = ois_i3c_id,
+	.id_table = NULL,
 	.probe = cam_ois_i3c_driver_probe,
 	.remove = cam_i3c_driver_remove,
 	.driver = {
@@ -710,9 +710,9 @@ static struct i3c_driver cam_ois_i3c_driver = {
 
 int cam_ois_driver_init(void)
 {
-	int rc = 0;
-	struct device_node                      *dev;
-	int num_entries = 0;
+	int rc = 0, num_i3c_native = 0, num_i2c_init = 0;
+	struct i3c_device_id *id_table_i3c_native = NULL, *id_table_i2c_init = NULL;
+	struct i3c_device_id *id_table = NULL;
 
 	rc = platform_driver_register(&cam_ois_platform_driver);
 	if (rc) {
@@ -726,27 +726,46 @@ int cam_ois_driver_init(void)
 		goto i2c_register_err;
 	}
 
-	memset(ois_i3c_id, 0, sizeof(struct i3c_device_id) * (MAX_I3C_DEVICE_ID_ENTRIES + 1));
+	rc = cam_sensor_util_build_i3c_id_table("qcom,ois",
+		&id_table_i3c_native, &num_i3c_native);
+	if (rc) {
+		CAM_ERR(CAM_OIS, "Failed to build I3C id table rc: %d", rc);
+		goto i3c_register_err;
+	}
 
-	dev = of_find_node_by_path(I3C_SENSOR_DEV_ID_DT_PATH);
-	if (!dev) {
-		CAM_DBG(CAM_OIS, "Couldnt Find the i3c-id-table dev node");
+	rc = cam_sensor_util_build_i3c_id_table("qcom,cam-i2c-ois",
+		&id_table_i2c_init, &num_i2c_init);
+	if (rc) {
+		CAM_ERR(CAM_OIS, "Failed to build I3C id table (i2c-init) rc: %d", rc);
+		CAM_MEM_FREE(id_table_i3c_native);
+		goto i3c_register_err;
+	}
+
+	if (!num_i3c_native && !num_i2c_init) {
+		CAM_DBG(CAM_OIS, "No I3C OIS devices found, skipping I3C driver registration");
 		return 0;
 	}
 
-	rc = cam_sensor_count_elems_i3c_device_id(dev, &num_entries,
-		"i3c-ois-id-table");
-	if (rc)
-		return 0;
-
-	rc = cam_sensor_fill_i3c_device_id(dev, num_entries,
-		"i3c-ois-id-table", ois_i3c_id);
-	if (rc)
+	id_table = CAM_MEM_ZALLOC_ARRAY(num_i3c_native + num_i2c_init + 1,
+		sizeof(*id_table), GFP_KERNEL);
+	if (!id_table) {
+		rc = -ENOMEM;
+		CAM_MEM_FREE(id_table_i3c_native);
+		CAM_MEM_FREE(id_table_i2c_init);
 		goto i3c_register_err;
+	}
+
+	cam_sensor_util_merge_i3c_id_tables(id_table,
+		id_table_i3c_native, num_i3c_native,
+		id_table_i2c_init, num_i2c_init);
+
+	cam_ois_i3c_driver.id_table = id_table;
 
 	rc = i3c_driver_register_with_owner(&cam_ois_i3c_driver, THIS_MODULE);
 	if (rc) {
 		CAM_ERR(CAM_OIS, "i3c_driver registration failed, rc: %d", rc);
+		CAM_MEM_FREE(id_table);
+		cam_ois_i3c_driver.id_table = NULL;
 		goto i3c_register_err;
 	}
 
@@ -762,18 +781,14 @@ i2c_register_err:
 
 void cam_ois_driver_exit(void)
 {
-	struct device_node *dev;
-
 	platform_driver_unregister(&cam_ois_platform_driver);
 	i2c_del_driver(&cam_ois_i2c_driver);
 
-	dev = of_find_node_by_path(I3C_SENSOR_DEV_ID_DT_PATH);
-	if (!dev) {
-		CAM_DBG(CAM_EEPROM, "Couldnt Find the i3c-id-table dev node");
-		return;
+	if (cam_ois_i3c_driver.id_table) {
+		i3c_driver_unregister(&cam_ois_i3c_driver);
+		CAM_MEM_FREE(cam_ois_i3c_driver.id_table);
+		cam_ois_i3c_driver.id_table = NULL;
 	}
-
-	i3c_driver_unregister(&cam_ois_i3c_driver);
 }
 
 MODULE_DESCRIPTION("CAM OIS driver");

@@ -1352,6 +1352,16 @@ static struct cam_vfe_bus_ver3_reg_offset_ubwc_client
 	.ubwc_comp_en_bit = BIT(1),
 };
 
+struct cam_vfe_bus_ver3_reg_offset_hw_fence_client
+	tfe_common_reg_v1_hw_fence_regs = {
+	.ipcc_addr   = 0x4C,
+	.ipcc_cfg_0  = 0x50,
+	.ipcc_cfg_1  = 0x54,
+	.fence_addr  = 0x58,
+	.fence_cfg_0 = 0x5C,
+	.fence_cfg_1 = 0x60,
+};
+
 static struct cam_vfe_bus_ver3_err_irq_desc tfe_common_reg_v1_bus_irq_err_desc[][32] = {
 	{
 		{
@@ -1485,6 +1495,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 		.g016_uv    = 1, .bayer16    = 1,
 	},
 	.ubwc_clients_mask                        = 0x3F,
+	.hwfence_cap                              = 0x3F8401C3,
+	.hw_fence_base_offset                     = 0x100,
+	.hw_fence_client_offset                   = 0x60,
+	.hw_fence_ctx_offset                      = 0x18,
 	.client_offsets = {
 			.cfg                      = 0x0,
 			.image_addr               = 0x4,
@@ -1515,7 +1529,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.addr_status_4            = 0x9c,
 			.bw_limiter_addr          = 0x1C,
 			.ubwc_regs                = &tfe_common_reg_v1_ubwc_regs,
-
+			.hw_fence_regs            = &tfe_common_reg_v1_hw_fence_regs,
 	},
 	.bus_client_reg = {
 		/* BUS Client 0 FULL_Y */
@@ -1542,6 +1556,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_FULL,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(5) | BIT_ULL(6) | BIT_ULL(7),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_0,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 1 FULL_C */
 		{
@@ -1559,6 +1577,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_FULL,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(5) | BIT_ULL(6) | BIT_ULL(7),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_1,
+			.hwfence_cap_mask         = CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 2 DS4_Y */
 		{
@@ -1576,6 +1597,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_DS4,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(8) | BIT_ULL(9) | BIT_ULL(10),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 3 DS4_C */
 		{
@@ -1593,6 +1615,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_DS4,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(8) | BIT_ULL(9) | BIT_ULL(10),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 4 DS16_Y */
 		{
@@ -1610,6 +1633,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_DS16,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(8) | BIT_ULL(9) | BIT_ULL(10),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 5 DS16_C */
 		{
@@ -1627,6 +1651,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_DS16,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(8) | BIT_ULL(9) | BIT_ULL(10),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 6 FD_Y */
 		{
@@ -1642,6 +1667,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_FD,
 			.cntxt_cfg_except         = true,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_2,
+			.hwfence_cap_mask         = CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 7 FD_C */
 		{
@@ -1657,6 +1685,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_FD,
 			.cntxt_cfg_except         = true,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_3,
+			.hwfence_cap_mask         = CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 8 PIXEL RAW */
 		{
@@ -1680,6 +1711,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RAW_DUMP,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_4,
+			.hwfence_cap_mask         = CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 9 STATS_AEC_BE */
 		{
@@ -1691,6 +1725,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_STATS_AEC_BE,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 10 STATS_AEC_BHIST */
 		{
@@ -1702,6 +1737,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 3,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 11 STATS_TINTLESS_BG */
 		{
@@ -1713,6 +1749,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_STATS_TL_BG,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 12 STATS_AWB_BG */
 		{
@@ -1724,6 +1761,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_STATS_AWB_BG,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 13 STATS_AWB_BFW */
 		{
@@ -1735,6 +1773,8 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_AWB_BFW,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
+			.hwfence_cap_mask         = 0x0,
 		},
 		/* BUS Client 14 STATS_AF_BHIST */
 		{
@@ -1746,6 +1786,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 3,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 15 STATS_ALSC_BG */
 		{
@@ -1757,6 +1798,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 3,
 			.mc_based                 =  true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 16 STATS_FLICKER_BAYERS */
 		{
@@ -1768,6 +1810,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 3,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 17 STATS_TMC_BHIST */
 		{
@@ -1779,6 +1822,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 3,
 			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
 		},
 		/* BUS Client 18 PDAF_0 */ /* Note: PDAF_SAD == 2PD*/
 		{
@@ -1789,7 +1833,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.mid                      = {44},
 			.num_mid                  = 1,
 			.pid_mask                 = BIT_ULL(5) | BIT_ULL(6) | BIT_ULL(7),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_1,
 			.early_done_mask          = BIT(18),
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_5,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED,
 		},
 		/* BUS Client 19 PDAF_1 */
 		{
@@ -1804,6 +1851,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.mid                      = {40},
 			.num_mid                  = 1,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_1,
 		},
 		/* BUS Client 20 PDAF_2 */
 		{
@@ -1822,6 +1870,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.mid                      = {41},
 			.num_mid                  = 1,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_1,
 		},
 		/* BUS Client 21 PDAF_3 */
 		{
@@ -1832,6 +1881,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.mid                      = {45},
 			.num_mid                  = 1,
 			.pid_mask                 = BIT_ULL(5) | BIT_ULL(6) | BIT_ULL(7),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_1,
 			.early_done_mask          = BIT(21),
 		},
 		/* BUS Client 22 PDAF_4 */
@@ -1847,6 +1897,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.mid                      = {42},
 			.num_mid                  = 1,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_1,
 			.early_done_mask          = BIT(22),
 		},
 
@@ -1866,6 +1917,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI0,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_2,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_6,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 24 RDI_1 */
 		{
@@ -1883,6 +1938,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI1,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_3,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_7,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 25 RDI_2 */
 		{
@@ -1900,6 +1959,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI2,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_4,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_8,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 26 RDI_3 */
 		{
@@ -1911,6 +1974,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI3,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_5,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_9,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 27 RDI_4 */
 		{
@@ -1922,6 +1989,10 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI4,
 			.pid_mask                 = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_6,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_10,
+			.hwfence_cap_mask         = CAM_HW_FENCE_FRAME_BASED |
+							CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 28 FD_SECURE_Y */
 		{
@@ -1937,6 +2008,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_FD2,
 			.cntxt_cfg_except         = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_11,
+			.hwfence_cap_mask         = CAM_HW_FENCE_SLICE_BASED,
 		},
 		/* BUS Client 29 FD_SECURE_C */
 		{
@@ -1952,6 +2026,9 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_FD2,
 			.cntxt_cfg_except         = true,
 			.pid_mask                 = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+			.source_group             = CAM_VFE_BUS_VER3_SRC_GRP_0,
+			.ipcc_id                  = CAM_VFE_BUS_VER3_IPCC_ID_12,
+			.hwfence_cap_mask         = CAM_HW_FENCE_SLICE_BASED,
 		},
 	},
 	.valid_wm_mask   = 0x3FFFFFFF,
@@ -2091,6 +2168,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 	.num_bus_errors        = 1,
 	.bus_err_desc          = &tfe_common_reg_v1_bus_irq_err_desc,
 	.num_comp_grp          = 10,
+	.num_ipcc_clients      = 5,
 	.support_consumed_addr = true,
 	.mc_comp_done_mask = {
 		BIT(24), 0x0, BIT(25), 0x0, 0x0, 0x0,
@@ -2103,6 +2181,19 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 	.top_irq_shift         = 0,
 	.max_out_res           = CAM_ISP_IFE_OUT_RES_BASE + 45,
 	.pack_align_shift      = 8,
+	.ipcc_addr_violation_shift  = 27,
+	.ipcc_data_violation_shift  = 26,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
+	.ipcc_client_send_offset      = 0xC,
+	.ipcc_protocol_reg_block_size = 0xC0000,
+	.ipcc_client_reg_block_size   = 0x1000,
+	.ipcc_offset_shift = 4,
+	.fence_entry_size_shift = 1,
+	.fence_offset_shift = 9,
+	.ipcc_dest_client_shift = 16,
+	.ipcc_mode_config_shift = 16,
 	.max_bw_counter_limit  = 0xFF,
 };
 

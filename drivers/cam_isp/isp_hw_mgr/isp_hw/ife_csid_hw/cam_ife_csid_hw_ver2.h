@@ -98,7 +98,8 @@ struct cam_ife_csid_ver2_debug_info {
 	uint32_t                              perf_cnt_res_id;
 	uint32_t                              perf_counter_val0[CAM_CSID_PERF_CNT_MAX];
 	uint32_t                              perf_counter_val1[CAM_CSID_PERF_CNT_MAX];
-	bool                                  enable_csid_sa_profile_mode;
+	enum cam_ife_csid_sa_mode             csid_sa_mode;
+	uint32_t                              sa_profile_count;
 	uint32_t                              csid_sa_line_offset_cnt;
 };
 
@@ -676,6 +677,8 @@ struct cam_ife_csid_ver2_common_reg_info {
 	uint32_t rup_aup_set_shift_val;
 	uint32_t shdr_slave_ppp_shift;
 	uint32_t shdr_slave_ppp1_shift;
+	uint32_t shdr_slave_rdi4_shift;
+	uint32_t shdr_slave_rdi3_shift;
 	uint32_t shdr_slave_rdi2_shift;
 	uint32_t shdr_slave_rdi1_shift;
 	uint32_t shdr_master_rdi0_shift;
@@ -875,6 +878,7 @@ struct cam_ife_csid_ver2_reg_info {
  * @frm_dt__chk_en:           Indicate if DT check is enabled
  * @crc_error_threshold:      CRC error threshold to be treated as fatal error
  * @expected_leading_dt:      Expected leading DT
+ * @sa_profile_count:         The profile mode frame count for sensor analyzer
  *
  */
 struct cam_ife_csid_ver2_hw {
@@ -926,6 +930,7 @@ struct cam_ife_csid_ver2_hw {
 	bool                                   frm_dt_chk_en;
 	uint32_t                               crc_error_threshold;
 	uint32_t                               expected_leading_dt;
+	uint32_t                               sa_profile_count;
 };
 
 /*

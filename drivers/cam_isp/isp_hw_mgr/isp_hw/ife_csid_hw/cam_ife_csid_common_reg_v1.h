@@ -1657,6 +1657,8 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.mup_shift_val                           = 4,
 	.shdr_slave_ppp_shift                    = 16,
 	.shdr_slave_ppp1_shift                   = 8,
+	.shdr_slave_rdi4_shift                   = 20,
+	.shdr_slave_rdi3_shift                   = 19,
 	.shdr_slave_rdi2_shift                   = 18,
 	.shdr_slave_rdi1_shift                   = 17,
 	.shdr_master_rdi0_shift                  = 4,

@@ -1243,6 +1243,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00000D1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs                = &tfe970_ubwc_regs_client_0,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_BAYER_UBWC_TP10)|
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -1284,6 +1285,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00000E1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_TP10) |
 				BIT_ULL(CAM_FORMAT_UBWC_TP10) |
 				BIT_ULL(CAM_FORMAT_GBR_TP10) |
@@ -1320,6 +1322,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00000F1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_TP10) |
 				BIT_ULL(CAM_FORMAT_UBWC_TP10) |
 				BIT_ULL(CAM_FORMAT_GBR_TP10) |
@@ -1356,6 +1359,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000101C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_TP10) |
 				BIT_ULL(CAM_FORMAT_UBWC_TP10) |
 				BIT_ULL(CAM_FORMAT_GBR_TP10) |
@@ -1392,6 +1396,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000111C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_TP10) |
 				BIT_ULL(CAM_FORMAT_UBWC_TP10) |
 				BIT_ULL(CAM_FORMAT_GBR_TP10) |
@@ -1428,6 +1433,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000121C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs                = &tfe970_ubwc_regs_client_5,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
@@ -1472,6 +1478,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000131C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs                = &tfe970_ubwc_regs_client_6,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
@@ -1517,6 +1524,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000141C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_1,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_NV21) |
 				BIT_ULL(CAM_FORMAT_NV12),
@@ -1552,6 +1560,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000151C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_1,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_NV21) |
 				BIT_ULL(CAM_FORMAT_NV12),
@@ -1587,6 +1596,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000161C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 10 STATS_AEC_BHIST */
@@ -1620,6 +1630,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000171C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 11 STATS_TINTLESS_BG */
@@ -1653,6 +1664,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000181C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 12 STATS_AWB_BG */
@@ -1686,6 +1698,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000191C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 13 STATS_AWB_BFW */
@@ -1719,6 +1732,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00001A1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 14 STATS_FLICKER_BAYERS */
@@ -1752,6 +1766,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00001B1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN32),
 		},
 		/* BUS Client 15 STATS_TMC_BHIST */
@@ -1785,6 +1800,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00001C1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 16 PDAF_0 */ /* Note: PDAF_SAD == 2PD*/
@@ -1818,6 +1834,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00001D1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_3,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 17 PDAF_1 */
@@ -1851,6 +1868,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00001E1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_3,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN16_8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_10) | BIT_ULL(CAM_FORMAT_PLAIN16_12) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_14) | BIT_ULL(CAM_FORMAT_PLAIN16_16) |
@@ -1887,6 +1905,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x00001F1C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_3,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
@@ -1924,6 +1943,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000201C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_4,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 20 RDI_0 */
@@ -1957,6 +1977,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000211C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_5,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_12) | BIT_ULL(CAM_FORMAT_MIPI_RAW_14) |
 				BIT_ULL(CAM_FORMAT_PLAIN128) | BIT_ULL(CAM_FORMAT_PLAIN8) |
@@ -1995,6 +2016,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000221C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_6,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_12) | BIT_ULL(CAM_FORMAT_MIPI_RAW_14) |
 				BIT_ULL(CAM_FORMAT_PLAIN128) | BIT_ULL(CAM_FORMAT_PLAIN8) |
@@ -2033,6 +2055,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000231C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_7,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_12) | BIT_ULL(CAM_FORMAT_MIPI_RAW_14) |
 				BIT_ULL(CAM_FORMAT_PLAIN128) | BIT_ULL(CAM_FORMAT_PLAIN8) |
@@ -2071,6 +2094,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.bw_limiter_addr          = 0x0000241C,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_8,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN128),
 		},
 	},
@@ -2221,6 +2245,11 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 	.top_irq_shift         = 0,
 	.max_out_res           = CAM_ISP_IFE_OUT_RES_BASE + 43,
 	.pack_align_shift      = 5,
+	.ipcc_addr_violation_shift  = 27,
+	.ipcc_data_violation_shift  = 26,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 	.max_bw_counter_limit  = 0xFF,
 	.skip_regdump          = true,
 	.skip_regdump_start_offset = 0x800,

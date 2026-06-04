@@ -33,6 +33,10 @@
 
 static const char drv_name[] = "vfe_bus";
 
+#define CAM_VFE_BUS_VER3_DUMP_WM_PREFIX_WORDS    4
+#define CAM_VFE_BUS_VER3_DUMP_WM_MC_DATA_WORDS  11
+#define CAM_VFE_BUS_VER3_DUMP_WM_TAIL_WORDS     10
+
 #define CAM_VFE_BUS_VER3_PAYLOAD_MAX             256
 
 #define CAM_VFE_RDI_BUS_DEFAULT_WIDTH               0xFFFF
@@ -40,6 +44,7 @@ static const char drv_name[] = "vfe_bus";
 
 #define MAX_BUF_UPDATE_REG_NUM   \
 	((sizeof(struct cam_vfe_bus_ver3_reg_offset_bus_client) +  \
+	sizeof(struct cam_vfe_bus_ver3_reg_offset_hw_fence_client) + \
 	sizeof(struct cam_vfe_bus_ver3_reg_offset_ubwc_client))/4)
 #define MAX_REG_VAL_PAIR_SIZE    \
 	(MAX_BUF_UPDATE_REG_NUM * 2 * CAM_PACKET_MAX_PLANES)
@@ -51,6 +56,15 @@ struct cam_vfe_bus_irq_violation_type {
 struct cam_vfe_bus_ver3_comp_grp_acquire_args {
 	enum cam_vfe_bus_ver3_comp_grp_type  comp_grp_id;
 	uint64_t                             composite_mask;
+};
+
+struct cam_vfe_bus_ver3_ipcc_info {
+	uint32_t    hw_client_ipcc_id;
+	uint32_t    ipcc_protocol_id;
+	uint32_t    len;
+	uint32_t    ipcc_dest_client_id;
+	dma_addr_t  ipcc_base_addr;
+	bool        ipcc_en;
 };
 
 struct cam_vfe_bus_ver3_common_data {
@@ -97,6 +111,19 @@ struct cam_vfe_bus_ver3_common_data {
 	uint32_t                                    pack_align_shift;
 	uint32_t                                    max_bw_counter_limit;
 	uint32_t                                    perf_cnt_frames;
+	uint32_t                                    image_size_violation_shift;
+	uint32_t                                    ccif_violation_shift;
+	uint32_t                                    constraint_violation_shift;
+	uint32_t                                    ipcc_addr_violation_shift;
+	uint32_t                                    ipcc_data_violation_shift;
+	uint32_t                                    ipcc_client_send_offset;
+	uint32_t                                    ipcc_protocol_reg_block_size;
+	uint32_t                                    ipcc_client_reg_block_size;
+	uint32_t                                    ipcc_offset_shift;
+	uint32_t                                    fence_offset_shift;
+	uint32_t                                    fence_entry_size_shift;
+	uint32_t                                    ipcc_dest_client_shift;
+	uint32_t                                    ipcc_mode_config_shift;
 };
 
 struct cam_vfe_bus_ver3_wm_cfg_data {
@@ -140,6 +167,7 @@ struct cam_vfe_bus_ver3_wm_resource_data {
 	struct cam_vfe_bus_ver3_wm_mc_data             *mc_data;
 	struct cam_vfe_bus_ver3_wm_ubwc_cfg_data        ubwc_cfg_data;
 	enum cam_vfe_bus_wr_wm_mode                     wm_mode;
+	struct cam_vfe_bus_ver3_ipcc_out_info           ipcc_out_info;
 	uint32_t             burst_len;
 	uint32_t             index;
 	uint32_t             irq_subsample_period;
@@ -157,6 +185,9 @@ struct cam_vfe_bus_ver3_wm_resource_data {
 	bool                 update_wm_format;
 	bool                 rcs_en;
 	bool                 update_wm_stride;
+	uint32_t             wm_ipcc_id;
+	uint32_t             hwfence_cap_mask;
+	uint32_t             hwfence_mode;
 };
 
 struct cam_vfe_bus_ver3_comp_grp_data {
@@ -183,6 +214,7 @@ struct cam_vfe_bus_ver3_vfe_out_data {
 	uint32_t                              source_group;
 	struct cam_vfe_bus_ver3_common_data  *common_data;
 	struct cam_vfe_bus_ver3_priv         *bus_priv;
+	struct cam_vfe_bus_ver3_ipcc_out_info ipcc_out_info[CAM_ISP_MULTI_CTXT_MAX];
 
 	uint32_t                         num_wm;
 	struct cam_isp_resource_node    *wm_res[PLANE_MAX];
@@ -205,6 +237,19 @@ struct cam_vfe_bus_ver3_vfe_out_data {
 	uint32_t                         dst_hw_ctxt_id_mask;
 	int                              mc_comp_irq_handle;
 	int                              early_done_irq_handle;
+	uint32_t                         hwfence_mode_offset;
+	uint32_t                         hwfenceinfo_update;
+	uint32_t                         hwfencemode_set;
+	uint32_t                         ipcc_id;
+	uint32_t                         ipcc_addr;
+	uint32_t                         fence_addr;
+	uint32_t                         ipcc_cfg_0;
+	uint32_t                         fence_cfg_0;
+	uint32_t                         ipcc_cfg_1;
+	uint32_t                         fence_cfg_1;
+	uint32_t                         hw_fence_base_offset;
+	uint32_t                         hw_fence_ctx_offset;
+	uint32_t                         hw_fence_client_offset;
 	bool                             limiter_enabled;
 	bool                             mc_based;
 	bool                             cntxt_cfg_except;
@@ -221,7 +266,8 @@ struct cam_vfe_bus_ver3_priv {
 	struct cam_isp_resource_node          *comp_grp;
 	struct cam_isp_resource_node          *vfe_out;
 	uint32_t  vfe_out_map_outtype[CAM_VFE_BUS_VER3_VFE_OUT_MAX];
-
+	int32_t                                srcgrp_fencemode_map[CAM_VFE_BUS_VER3_MAX_SRC_GRPS];
+	uint32_t                               num_ipcc_clients;
 	int                                    bus_irq_handle;
 	int                                    rup_irq_handle;
 	int                                    error_irq_handle;
@@ -230,6 +276,7 @@ struct cam_vfe_bus_ver3_priv {
 	uint32_t                               num_cons_err;
 	struct cam_vfe_constraint_error_info  *constraint_error_list;
 	struct cam_vfe_bus_ver3_hw_info       *bus_hw_info;
+	struct cam_vfe_bus_ver3_ipcc_info      ipcc_info;
 };
 
 static int cam_vfe_bus_ver3_handle_mc_comp_done_top_half(uint32_t evt_id,
@@ -1456,6 +1503,124 @@ static int cam_vfe_bus_ver3_release_wm(void   *bus_priv,
 	return rc;
 }
 
+static int cam_vfe_bus_ver3_get_valid_hwfence_mode(uint32_t mode)
+{
+	int32_t valid_hwfence_mode = -1;
+
+	if (mode == CAM_HW_FENCE_FRAME_BASED)
+		valid_hwfence_mode = 0x2;
+
+	else if (mode == CAM_HW_FENCE_SLICE_BASED)
+		valid_hwfence_mode = 0x0;
+
+	return valid_hwfence_mode;
+}
+
+static int cam_vfe_bus_ver3_config_hwfence_regs(
+		struct cam_vfe_bus_ver3_wm_resource_data  *rsrc_data,
+		dma_addr_t ipcc_computed_addr, uint32_t dest_hw_ipcc_id, uint32_t hw_cntxt_id)
+{
+	struct cam_vfe_bus_ver3_ipcc_out_info    *ipcc_out_info;
+	struct cam_vfe_bus_ver3_common_data      *common_data;
+	struct cam_vfe_bus_ver3_reg_offset_hw_fence_client *hw_fence_client;
+	uint32_t fence_addr = 0, fence_offset = 0, fence_cfg1 = 0;
+	uint32_t ipcc_addr = 0, ipcc_offset = 0, ipcc_cfg0 = 0;
+	uint32_t offset_reg = 0;
+	uint32_t valid_hwfence_mode;
+
+	common_data = rsrc_data->common_data;
+	hw_fence_client = (struct cam_vfe_bus_ver3_reg_offset_hw_fence_client *)
+				(rsrc_data->hw_regs->hw_fence_regs);
+	if (!rsrc_data->hwfence_mode) {
+
+		if (rsrc_data->out_rsrc_data->num_wm > 1) {
+			struct cam_vfe_bus_ver3_wm_resource_data *plane_y_data =
+				rsrc_data->out_rsrc_data->wm_res[PLANE_Y]->res_priv;
+			if (plane_y_data->hwfence_mode) {
+				CAM_DBG(CAM_ISP,
+					"VFE:%d WM:%d PLANE_C skipping fence reg clear, PLANE_Y hwfence_mode=%d",
+					common_data->core_index, rsrc_data->index,
+					plane_y_data->hwfence_mode);
+				return 0;
+			}
+		}
+
+		CAM_DBG(CAM_ISP, "HW fencing not enabled for this WM : %d",
+			rsrc_data->index);
+		offset_reg = rsrc_data->out_rsrc_data->hw_fence_base_offset +
+			(rsrc_data->out_rsrc_data->ipcc_id *
+			 rsrc_data->out_rsrc_data->hw_fence_client_offset) +
+			(hw_cntxt_id * rsrc_data->out_rsrc_data->hw_fence_ctx_offset);
+		cam_io_w(0x0, common_data->mem_base + common_data->bus_wr_base +
+			hw_fence_client->ipcc_cfg_0 + offset_reg);
+		cam_io_w(0x0, common_data->mem_base + common_data->bus_wr_base +
+			hw_fence_client->fence_cfg_1 + offset_reg);
+	} else {
+		ipcc_out_info =
+			&rsrc_data->out_rsrc_data->ipcc_out_info[hw_cntxt_id];
+
+		offset_reg = rsrc_data->out_rsrc_data->hw_fence_base_offset +
+			(rsrc_data->out_rsrc_data->ipcc_id *
+			 rsrc_data->out_rsrc_data->hw_fence_client_offset) +
+			(hw_cntxt_id * rsrc_data->out_rsrc_data->hw_fence_ctx_offset);
+		if (cam_smmu_is_expanded_memory()) {
+			fence_addr =
+				CAM_36BIT_INTF_GET_IOVA_BASE(ipcc_out_info->queue_addr);
+			fence_offset =
+				CAM_36BIT_INTF_GET_IOVA_OFFSET(ipcc_out_info->queue_addr);
+
+			ipcc_addr =
+				CAM_36BIT_INTF_GET_IOVA_BASE(ipcc_computed_addr);
+			ipcc_offset =
+				CAM_36BIT_INTF_GET_IOVA_OFFSET(ipcc_computed_addr);
+
+			CAM_INFO(CAM_ISP,
+					"VFE:%d WM:%d fence_addr: 0x%x offset: 0x%x ipcc addr: 0x%x offset: 0x%x",
+					common_data->core_index, rsrc_data->index, fence_addr,
+					fence_offset, ipcc_addr, ipcc_offset);
+		} else {
+			ipcc_addr = ipcc_computed_addr;
+			fence_addr = ipcc_out_info->queue_addr;
+
+			CAM_INFO(CAM_ISP, "VFE:%d WM:%d ipcc_addr  0x%X fence addr 0x%x",
+					common_data->core_index, rsrc_data->index, ipcc_addr,
+					fence_addr);
+		}
+
+		fence_offset = fence_offset << common_data->fence_offset_shift;
+
+		/* Update offset */
+		fence_cfg1 |= fence_offset;
+		/* Choose size */
+		fence_cfg1 |= 1 << common_data->fence_entry_size_shift;
+		/* Set enable */
+		fence_cfg1 |= 1;
+
+		ipcc_cfg0 = ipcc_offset << common_data->ipcc_offset_shift;
+		/* Mode config */
+		valid_hwfence_mode =
+			cam_vfe_bus_ver3_get_valid_hwfence_mode(rsrc_data->hwfence_mode);
+		ipcc_cfg0 |= valid_hwfence_mode << common_data->ipcc_mode_config_shift;
+		CAM_DBG(CAM_ISP, "valid_hwfence_mode %d ipcc_mode_config_shift %d",
+			valid_hwfence_mode,
+			common_data->ipcc_mode_config_shift);
+
+		ipcc_cfg0 |= 1;
+		cam_io_w(fence_cfg1, common_data->mem_base + common_data->bus_wr_base +
+			hw_fence_client->fence_cfg_1 + offset_reg);
+		cam_io_w(ipcc_cfg0, common_data->mem_base + common_data->bus_wr_base +
+			hw_fence_client->ipcc_cfg_0 + offset_reg);
+
+		CAM_INFO(CAM_ISP,
+			"Debug VFE:%d WM:%d hw_cntxt_id %d fence_cfg_1 reg addr %x Fence_cfg1: 0x%x ipcc_cfg_0 reg addr %x IPCC_cfg0: 0x%x",
+			common_data->core_index, rsrc_data->index, hw_cntxt_id,
+			hw_fence_client->fence_cfg_1 + offset_reg, fence_cfg1,
+			hw_fence_client->ipcc_cfg_0 + offset_reg, ipcc_cfg0);
+	}
+
+	return 0;
+}
+
 static int cam_vfe_bus_ver3_start_wm_util(
 	struct cam_vfe_bus_ver3_wm_resource_data   *rsrc_data, int hw_ctxt_id)
 {
@@ -1484,14 +1649,66 @@ static int cam_vfe_bus_ver3_start_wm_util(
 	return 0;
 }
 
+static int cam_vfe_bus_ver3_hwfence_mode_config(
+		struct cam_vfe_bus_ver3_wm_resource_data   *rsrc_data,
+		struct cam_vfe_bus_ver3_reg_offset_hw_fence_client *hw_fence_client)
+{
+	struct cam_vfe_bus_ver3_common_data        *common_data = rsrc_data->common_data;
+	void __iomem                               *reg_base;
+	uint32_t valid_hwfence_mode;
+	uint32_t offset_reg = 0;
+	int i;
+
+	reg_base =  common_data->mem_base + rsrc_data->client_base;
+	valid_hwfence_mode = cam_vfe_bus_ver3_get_valid_hwfence_mode(rsrc_data->hwfence_mode);
+	if (valid_hwfence_mode > 0) {
+		if (!hw_fence_client) {
+			CAM_ERR(CAM_ISP, "hw_fence_client is NULL");
+			return -EINVAL;
+		}
+		if (rsrc_data->out_rsrc_data->mc_based ||
+				rsrc_data->out_rsrc_data->cntxt_cfg_except) {
+			valid_hwfence_mode = valid_hwfence_mode <<
+				common_data->ipcc_mode_config_shift;
+			for (i = 0; i < CAM_ISP_MULTI_CTXT_MAX; i++) {
+				offset_reg = rsrc_data->out_rsrc_data->hw_fence_base_offset +
+					(rsrc_data->out_rsrc_data->ipcc_id *
+					 rsrc_data->out_rsrc_data->hw_fence_client_offset) +
+					(i * rsrc_data->out_rsrc_data->hw_fence_ctx_offset);
+				cam_io_w_mb(valid_hwfence_mode, common_data->mem_base +
+						common_data->bus_wr_base +
+						hw_fence_client->ipcc_cfg_0 + offset_reg);
+			}
+		} else {
+			offset_reg = rsrc_data->out_rsrc_data->hw_fence_base_offset +
+				(rsrc_data->out_rsrc_data->ipcc_id *
+				 rsrc_data->out_rsrc_data->hw_fence_client_offset) +
+				(0 * rsrc_data->out_rsrc_data->hw_fence_ctx_offset);
+			valid_hwfence_mode = valid_hwfence_mode <<
+				common_data->ipcc_mode_config_shift;
+			cam_io_w_mb(valid_hwfence_mode, common_data->mem_base +
+					common_data->bus_wr_base +
+					hw_fence_client->ipcc_cfg_0 + offset_reg);
+		}
+
+	}
+	CAM_DBG(CAM_ISP, "hwfence_mode_offset 0x%x valid_hwfence_mode 0x%x",
+			rsrc_data->out_rsrc_data->hwfence_mode_offset, valid_hwfence_mode);
+	return 0;
+}
+
 static int cam_vfe_bus_ver3_start_wm(struct cam_isp_resource_node *wm_res)
 {
 	const uint32_t enable_debug_status_1 = 11 << 8;
 	int i, j, rc = 0;
+	struct cam_vfe_bus_ver3_priv               *bus_priv = NULL;
 	uint32_t restore_ctxt_sel_val = 0;
+	struct cam_vfe_bus_ver3_reg_offset_hw_fence_client *hw_fence_client;
 	struct cam_vfe_bus_ver3_wm_resource_data   *rsrc_data = wm_res->res_priv;
 	struct cam_vfe_bus_ver3_common_data        *common_data = rsrc_data->common_data;
 	void __iomem                               *reg_base;
+	uint32_t dest_hw_ipcc_id;
+	dma_addr_t ipcc_computed_addr;
 
 	reg_base =  common_data->mem_base + rsrc_data->client_base;
 
@@ -1527,6 +1744,74 @@ static int cam_vfe_bus_ver3_start_wm(struct cam_isp_resource_node *wm_res)
 			CAM_ERR(CAM_ISP, "VFE:%u Failed in configuring WM:%s for start",
 				rsrc_data->common_data->core_index, wm_res->res_name);
 			goto end;
+		}
+	}
+	bus_priv = rsrc_data->out_rsrc_data->bus_priv;
+	dest_hw_ipcc_id = bus_priv->ipcc_info.ipcc_dest_client_id;
+	CAM_DBG(CAM_ISP, "hwfence_cap %d index %d", bus_priv->bus_hw_info->hwfence_cap,
+		rsrc_data->index);
+	if (bus_priv->bus_hw_info->hwfence_cap & (1 << rsrc_data->index)) {
+		hw_fence_client = (struct cam_vfe_bus_ver3_reg_offset_hw_fence_client *)
+			(rsrc_data->hw_regs->hw_fence_regs);
+
+		/* program fencing mode */
+		if (rsrc_data->hwfence_cap_mask && rsrc_data->hwfence_mode) {
+			rc = cam_vfe_bus_ver3_hwfence_mode_config(rsrc_data, hw_fence_client);
+			if (rc) {
+				CAM_ERR(CAM_ISP, "HW FENCE mode config failed");
+				return -EINVAL;
+			}
+		}
+
+		if (!rsrc_data->hwfence_cap_mask) {
+			CAM_ERR(CAM_ISP, "VFE:%u No HW Fence register to configure",
+				bus_priv->common_data.core_index);
+			return -EINVAL;
+		}
+
+		/*
+		 * IPC_PROTOCOLp_CLIENTc_SEND, p=0..4, c=0..18 |
+		 * (ipcc_base_addr + ipcc_client_send_offset) +
+		 * (ipcc_protocol_reg_block_size *p) +
+		 * (ipcc_client_reg_block_size *c)
+		 */
+		ipcc_computed_addr = (bus_priv->ipcc_info.ipcc_base_addr +
+			bus_priv->common_data.ipcc_client_send_offset) +
+			(bus_priv->common_data.ipcc_protocol_reg_block_size *
+			bus_priv->ipcc_info.ipcc_protocol_id) +
+			(bus_priv->common_data.ipcc_client_reg_block_size *
+			bus_priv->ipcc_info.hw_client_ipcc_id);
+
+		CAM_DBG(CAM_ISP,
+			"computed addr: 0x%llx base: 0x%llx offset: 0x%x ipcc_id: 0x%x",
+			ipcc_computed_addr, bus_priv->ipcc_info.ipcc_base_addr,
+			(bus_priv->common_data.ipcc_client_send_offset) +
+			(bus_priv->common_data.ipcc_protocol_reg_block_size *
+			bus_priv->ipcc_info.ipcc_protocol_id) +
+			(bus_priv->common_data.ipcc_client_reg_block_size *
+			bus_priv->ipcc_info.hw_client_ipcc_id),
+			bus_priv->ipcc_info.hw_client_ipcc_id);
+
+		if (rsrc_data->out_rsrc_data->mc_based ||
+			rsrc_data->out_rsrc_data->cntxt_cfg_except) {
+			for (i = 0; i < CAM_ISP_MULTI_CTXT_MAX; i++) {
+				rc = cam_vfe_bus_ver3_config_hwfence_regs(rsrc_data,
+					ipcc_computed_addr, dest_hw_ipcc_id, i);
+				if (rc) {
+					CAM_ERR(CAM_ISP,
+						"VFE : %u Failed to configure hw fence regs for WM : %u, hw_cntxt_id : %u",
+						rsrc_data->common_data->core_index,
+						wm_res->res_name, i);
+				}
+			}
+		} else {
+			rc = cam_vfe_bus_ver3_config_hwfence_regs(rsrc_data,
+					ipcc_computed_addr, dest_hw_ipcc_id, 0);
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"VFE : %u Failed to configure hw fence regs for WM : %u",
+					rsrc_data->common_data->core_index, wm_res->res_name);
+			}
 		}
 	}
 
@@ -1578,6 +1863,7 @@ static int cam_vfe_bus_ver3_stop_wm(struct cam_isp_resource_node *wm_res)
 {
 	struct cam_vfe_bus_ver3_wm_resource_data   *rsrc_data = wm_res->res_priv;
 	struct cam_vfe_bus_ver3_common_data        *common_data = rsrc_data->common_data;
+	struct cam_vfe_bus_ver3_priv               *bus_priv = rsrc_data->out_rsrc_data->bus_priv;
 	int i;
 
 	if (rsrc_data->out_rsrc_data->mc_based || rsrc_data->out_rsrc_data->cntxt_cfg_except) {
@@ -1598,6 +1884,9 @@ static int cam_vfe_bus_ver3_stop_wm(struct cam_isp_resource_node *wm_res)
 	CAM_DBG(CAM_ISP, "Stop VFE:%u WM:%d %s hw_ctxt_mask:0x%x",
 		rsrc_data->common_data->core_index, rsrc_data->index,
 		wm_res->res_name, rsrc_data->out_rsrc_data->dst_hw_ctxt_id_mask);
+
+	if (bus_priv->bus_hw_info->hwfence_cap & (1 << rsrc_data->index))
+		rsrc_data->hwfence_mode = 0;
 
 	wm_res->res_state = CAM_ISP_RESOURCE_STATE_RESERVED;
 	rsrc_data->init_cfg_done = false;
@@ -1675,6 +1964,13 @@ static int cam_vfe_bus_ver3_init_wm_resource(uint32_t index,
 	rsrc_data->default_line_based = line_based_config;
 	rsrc_data->common_data = &ver3_bus_priv->common_data;
 	rsrc_data->out_rsrc_data = out_rsrc_data;
+	rsrc_data->hwfence_cap_mask = ver3_hw_info->bus_client_reg[index].hwfence_cap_mask;
+	if (rsrc_data->hwfence_cap_mask) {
+		rsrc_data->wm_ipcc_id = ver3_hw_info->bus_client_reg[index].ipcc_id;
+		rsrc_data->ipcc_out_info.signal_id = -1;
+		rsrc_data->hwfence_mode = 0;
+	}
+
 	*comp_grp = &ver3_bus_priv->comp_grp[(&ver3_hw_info->bus_client_reg[index])->comp_group];
 
 	wm_res->res_state = CAM_ISP_RESOURCE_STATE_AVAILABLE;
@@ -2581,6 +2877,7 @@ static int cam_vfe_bus_ver3_stop_vfe_out(
 	int rc = 0, i;
 	struct cam_vfe_bus_ver3_vfe_out_data  *rsrc_data = NULL;
 	struct cam_vfe_bus_ver3_common_data   *common_data = NULL;
+	struct cam_vfe_bus_ver3_priv          *bus_priv = NULL;
 
 	if (!vfe_out) {
 		CAM_ERR(CAM_ISP, "Invalid input");
@@ -2588,9 +2885,13 @@ static int cam_vfe_bus_ver3_stop_vfe_out(
 	}
 
 	rsrc_data = vfe_out->res_priv;
+	bus_priv = rsrc_data->bus_priv;
 	common_data = rsrc_data->common_data;
 
 	common_data->use_last_consumed_addr = false;
+
+	for (i = 0; i < CAM_VFE_BUS_VER3_MAX_SRC_GRPS; i++)
+		bus_priv->srcgrp_fencemode_map[i] = -1;
 
 	if (vfe_out->res_state == CAM_ISP_RESOURCE_STATE_AVAILABLE ||
 		vfe_out->res_state == CAM_ISP_RESOURCE_STATE_RESERVED) {
@@ -2900,6 +3201,17 @@ static int cam_vfe_bus_ver3_init_vfe_out_res_dyn(struct cam_vfe_bus_ver3_priv *b
 			out_rsrc_data->mc_comp_irq_handle = 0;
 			out_rsrc_data->early_done_mask = c_reg->early_done_mask;
 			out_rsrc_data->source_group = c_reg->source_group;
+			if (bus_priv->bus_hw_info->hwfence_cap & (1 << i)) {
+				out_rsrc_data->hwfenceinfo_update = 0;
+				out_rsrc_data->ipcc_id = c_reg->ipcc_id;
+				for (j = 0; j < CAM_ISP_MULTI_CTXT_MAX; j++)
+					out_rsrc_data->ipcc_out_info[j].signal_id = -1;
+				out_rsrc_data->hw_fence_client_offset =
+					hw_info->hw_fence_client_offset;
+				out_rsrc_data->hw_fence_ctx_offset = hw_info->hw_fence_ctx_offset;
+				out_rsrc_data->hw_fence_base_offset =
+					hw_info->hw_fence_base_offset;
+			}
 		} else {
 			vfe_out =
 				&bus_priv->vfe_out[bus_priv->vfe_out_map_outtype[c_reg->out_type]];
@@ -3440,6 +3752,9 @@ static int cam_vfe_bus_ver3_user_dump(
 	struct cam_vfe_bus_ver3_wm_resource_data  *wm = NULL;
 	struct cam_hw_info                        *hw_info = NULL;
 	struct cam_isp_hw_dump_args               *dump_args;
+	size_t                                     min_len;
+	size_t                                     remain_len;
+	uint32_t                                   total_wm = 0;
 	uint32_t                                   i, j = 0;
 	int                                        rc = 0;
 
@@ -3454,8 +3769,26 @@ static int cam_vfe_bus_ver3_user_dump(
 
 	if (hw_info->hw_state == CAM_HW_STATE_POWER_DOWN) {
 		CAM_WARN(CAM_ISP,
-			"VFE:%u  BUS powered down", bus_priv->common_data.core_index);
+			"VFE:%u BUS VER3: BUS powered down", bus_priv->common_data.core_index);
 		return -EINVAL;
+	}
+
+	if (dump_args->buf_len <= dump_args->offset) {
+		CAM_WARN(CAM_ISP,
+			"VFE:%u BUS VER3: Dump buffer overshoot len %zu offset %zu",
+			bus_priv->common_data.core_index,
+			dump_args->buf_len, dump_args->offset);
+		return -ENOSPC;
+	}
+
+	min_len = (sizeof(struct cam_common_hw_dump_header) + sizeof(uint64_t));
+	remain_len = dump_args->buf_len - dump_args->offset;
+	if (remain_len < min_len) {
+		CAM_WARN(CAM_ISP,
+			"VFE:%u BUS VER3: Dump buffer exhaust remain %zu min %zu",
+			bus_priv->common_data.core_index,
+			remain_len, min_len);
+		return -ENOSPC;
 	}
 
 	rc = cam_common_user_dump_helper(dump_args, cam_common_user_dump_clock,
@@ -3465,6 +3798,29 @@ static int cam_vfe_bus_ver3_user_dump(
 		CAM_ERR(CAM_ISP, "VFE:%u BUS VER3: Clock dump failed, rc: %d",
 			bus_priv->common_data.core_index, rc);
 		return rc;
+	}
+
+	/* Aggregate worst-case bytes for all WM dumps across active out resources. */
+	for (i = 0; i < bus_priv->num_out; i++) {
+		rsrc_node = &bus_priv->vfe_out[i];
+		if (rsrc_node->res_state < CAM_ISP_RESOURCE_STATE_RESERVED)
+			continue;
+		rsrc_data = rsrc_node->res_priv;
+		if (!rsrc_data)
+			continue;
+		total_wm += rsrc_data->num_wm;
+	}
+	min_len = (size_t)total_wm * (sizeof(struct cam_common_hw_dump_header) +
+			(CAM_VFE_BUS_VER3_DUMP_WM_PREFIX_WORDS +
+			CAM_ISP_MULTI_CTXT_MAX * CAM_VFE_BUS_VER3_DUMP_WM_MC_DATA_WORDS +
+			CAM_VFE_BUS_VER3_DUMP_WM_TAIL_WORDS) * sizeof(uint32_t));
+
+	remain_len = dump_args->buf_len - dump_args->offset;
+	if (remain_len < min_len) {
+		CAM_WARN(CAM_ISP,
+			"VFE:%u BUS VER3: Dump buffer exhaust remain %zu min %zu (wm)",
+			bus_priv->common_data.core_index, remain_len, min_len);
+		return -ENOSPC;
 	}
 
 	for (i = 0; i < bus_priv->num_out; i++) {
@@ -3680,6 +4036,7 @@ static int cam_vfe_bus_ver3_handle_err_irq_bottom_half(
 	struct cam_isp_hw_error_event_info err_evt_info = {0};
 	struct cam_vfe_bus_irq_violation_type violation_type = {0};
 	uint32_t status = 0, image_size_violation = 0, ccif_violation = 0, constraint_violation = 0;
+	uint32_t ipcc_addr_violation = 0, ipcc_data_violation = 0;
 	uint64_t out_port_mask = 0;
 	int idx = -1;
 
@@ -3689,14 +4046,16 @@ static int cam_vfe_bus_ver3_handle_err_irq_bottom_half(
 	common_data = &bus_priv->common_data;
 
 	status = evt_payload->irq_reg_val[CAM_IFE_IRQ_BUS_VER3_REG_STATUS0];
-	image_size_violation = (status >> 31) & 0x1;
-	ccif_violation = (status >> 30) & 0x1;
-	constraint_violation = (status >> 28) & 0x1;
+	image_size_violation = (status >> common_data->image_size_violation_shift) & 0x1;
+	ccif_violation = (status >> common_data->ccif_violation_shift) & 0x1;
+	constraint_violation = (status >> common_data->constraint_violation_shift) & 0x1;
+	ipcc_addr_violation = (status >> common_data->ipcc_addr_violation_shift) & 0x1;
+	ipcc_data_violation = (status >> common_data->ipcc_data_violation_shift) & 0x1;
 
 	CAM_ERR(CAM_ISP,
-		"VFE[%u] BUS error image size violation: %s, CCIF violation: %s, Constraint violation: %s",
-		bus_priv->common_data.core_index, CAM_BOOL_TO_YESNO(image_size_violation),
-		CAM_BOOL_TO_YESNO(ccif_violation), CAM_BOOL_TO_YESNO(constraint_violation));
+		"VFE:%d BUS error image size violation %d CCIF violation %d constraint violation %d, IPCC address violation :%d, IPCC data violation: %d",
+		bus_priv->common_data.core_index, image_size_violation,
+		ccif_violation, constraint_violation, ipcc_addr_violation, ipcc_data_violation);
 
 	if (image_size_violation || constraint_violation) {
 		status = evt_payload->image_size_violation_status;
@@ -4410,10 +4769,17 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 	bool ubwc_enabled = false;
 	uint32_t image_buf_offset = 0, stride, slice_h;
 	int rc = 0;
+	struct cam_vfe_bus_ver3_ipcc_out_info    *ipcc_out_info;
+	struct cam_vfe_bus_ver3_common_data      *common_data;
+	struct cam_vfe_bus_ver3_reg_offset_hw_fence_client *hw_fence_client;
+	uint32_t fence_addr = 0, fence_offset = 0, offset_reg = 0;
+	uint32_t ipcc_addr = 0, ipcc_offset = 0, ipcc_cfg1 = 0, dest_hw_ipcc_id;
+	dma_addr_t ipcc_computed_addr;
 
 	update_buf = (struct cam_isp_hw_get_cmd_update *) cmd_args;
 	bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
 
+	dest_hw_ipcc_id = bus_priv->ipcc_info.ipcc_dest_client_id;
 	vfe_out_data = (struct cam_vfe_bus_ver3_vfe_out_data *)
 		update_buf->res->res_priv;
 	if (!vfe_out_data || !vfe_out_data->common_data->cdm_util_ops) {
@@ -4465,6 +4831,114 @@ static int cam_vfe_bus_ver3_update_wm(void *priv, void *cmd_args, uint32_t arg_s
 		}
 
 		wm_data = vfe_out_data->wm_res[i]->res_priv;
+
+		/* update hw fence registers */
+		if ((wm_data->hwfence_mode) &&
+			(wm_data->out_rsrc_data->ipcc_out_info[hw_cntxt_id].updated)) {
+
+			common_data = wm_data->common_data;
+			hw_fence_client = (struct cam_vfe_bus_ver3_reg_offset_hw_fence_client *)
+				(wm_data->hw_regs->hw_fence_regs);
+			offset_reg = wm_data->out_rsrc_data->hw_fence_base_offset +
+				(wm_data->out_rsrc_data->ipcc_id *
+				 wm_data->out_rsrc_data->hw_fence_client_offset) +
+				(hw_cntxt_id * wm_data->out_rsrc_data->hw_fence_ctx_offset);
+			CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
+				bus_priv->common_data.bus_wr_base +
+				hw_fence_client->fence_cfg_0 + offset_reg,
+				wm_data->out_rsrc_data->ipcc_out_info[hw_cntxt_id].wr_ptr);
+
+			CAM_DBG(CAM_ISP, "WM: %u, Fence_cfg0: %u fence_Addr 0x%x hw_cntxt_id %d",
+				wm_data->index,
+				wm_data->out_rsrc_data->ipcc_out_info[hw_cntxt_id].wr_ptr,
+				(hw_fence_client->fence_cfg_0 + offset_reg), hw_cntxt_id);
+
+			ipcc_computed_addr = (bus_priv->ipcc_info.ipcc_base_addr +
+				bus_priv->common_data.ipcc_client_send_offset) +
+				(bus_priv->common_data.ipcc_protocol_reg_block_size *
+				bus_priv->ipcc_info.ipcc_protocol_id) +
+				(bus_priv->common_data.ipcc_client_reg_block_size *
+				bus_priv->ipcc_info.hw_client_ipcc_id);
+
+			CAM_DBG(CAM_ISP,
+				"computed addr: 0x%llx base: 0x%llx offset: 0x%x ipcc_id: 0x%x",
+				ipcc_computed_addr, bus_priv->ipcc_info.ipcc_base_addr,
+				(bus_priv->common_data.ipcc_client_send_offset) +
+				(bus_priv->common_data.ipcc_protocol_reg_block_size *
+				bus_priv->ipcc_info.ipcc_protocol_id) +
+				(bus_priv->common_data.ipcc_client_reg_block_size *
+				bus_priv->ipcc_info.hw_client_ipcc_id),
+				bus_priv->ipcc_info.hw_client_ipcc_id);
+
+
+			if (!wm_data->hwfence_mode) {
+				CAM_ERR(CAM_ISP, "HW fencing not enabled for this WM : %d",
+						wm_data->index);
+
+				CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
+					bus_priv->common_data.bus_wr_base +
+					hw_fence_client->ipcc_cfg_0 + offset_reg, 0x0);
+
+				CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
+					bus_priv->common_data.bus_wr_base +
+					hw_fence_client->fence_cfg_1 + offset_reg, 0x0);
+			} else {
+				ipcc_out_info =
+					&wm_data->out_rsrc_data->ipcc_out_info[hw_cntxt_id];
+
+				if (cam_smmu_is_expanded_memory()) {
+					fence_addr =
+					CAM_36BIT_INTF_GET_IOVA_BASE(ipcc_out_info->queue_addr);
+					fence_offset =
+					CAM_36BIT_INTF_GET_IOVA_OFFSET(ipcc_out_info->queue_addr);
+
+					ipcc_addr =
+						CAM_36BIT_INTF_GET_IOVA_BASE(ipcc_computed_addr);
+					ipcc_offset =
+						CAM_36BIT_INTF_GET_IOVA_OFFSET(ipcc_computed_addr);
+
+					CAM_DBG(CAM_ISP,
+							"WM:%d fence_addr: 0x%x offset: 0x%x ipcc addr: 0x%x offset: 0x%x",
+							wm_data->index, fence_addr, fence_offset,
+							ipcc_addr, ipcc_offset);
+				} else {
+					ipcc_addr = ipcc_computed_addr;
+					fence_addr = ipcc_out_info->queue_addr;
+
+					CAM_DBG(CAM_ISP, "WM:%d ipcc_addr  0x%X fence addr 0x%x",
+							wm_data->index, ipcc_addr, fence_addr);
+				}
+
+				dest_hw_ipcc_id = dest_hw_ipcc_id <<
+					bus_priv->common_data.ipcc_dest_client_shift;
+				ipcc_cfg1 = dest_hw_ipcc_id | ipcc_out_info->signal_id;
+
+				CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
+					bus_priv->common_data.bus_wr_base +
+					hw_fence_client->fence_addr + offset_reg,
+					fence_addr);
+
+				CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
+					bus_priv->common_data.bus_wr_base +
+					hw_fence_client->ipcc_addr + offset_reg, ipcc_addr);
+
+				CAM_ISP_ADD_REG_VAL_PAIR(reg_val_pair, MAX_REG_VAL_PAIR_SIZE, j,
+					bus_priv->common_data.bus_wr_base +
+					hw_fence_client->ipcc_cfg_1 + offset_reg,
+					ipcc_cfg1);
+
+				CAM_DBG(CAM_ISP,
+					"WM:%d hw_cntxt_id %d ipcc_addr reg addr %x ipcc_addr  0x%X fence_addr reg addr %x fence addr 0x%x, ipcc_cfg_1 reg addr %x ipcc_cfg1: %u",
+					hw_cntxt_id, wm_data->index,
+					(hw_fence_client->ipcc_addr + offset_reg), ipcc_addr,
+					(hw_fence_client->fence_addr + offset_reg),
+					fence_addr,
+					(hw_fence_client->ipcc_cfg_1 + offset_reg),
+					ipcc_cfg1);
+			}
+
+			wm_data->out_rsrc_data->ipcc_out_info[hw_cntxt_id].updated = false;
+		}
 
 		if ((vfe_out_data->mc_based  || wm_data->out_rsrc_data->cntxt_cfg_except)
 			&& (wm_data->mc_data[hw_cntxt_id].cfg.updated))
@@ -4621,6 +5095,259 @@ error:
 		bus_priv->common_data.core_index, vfe_out_data->out_type,
 		update_buf->wm_update->num_buf, rc);
 	return rc;
+}
+
+static int cam_vfe_bus_ver3_update_hwfence_info(void *priv, void *cmd_args,
+		uint32_t arg_size)
+{
+	struct cam_vfe_bus_ver3_priv             *bus_priv = NULL;
+	struct cam_sync_hwfence_info             *hwfence_info = NULL;
+	struct cam_vfe_bus_ver3_vfe_out_data     *rsrc_data = NULL;
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_data;
+	int32_t num_hwfences, hw_ctxid = 0, signal_id, i, j, k;
+	uint32_t flag;
+
+	bus_priv = (struct cam_vfe_bus_ver3_priv *) priv;
+	hwfence_info = (struct cam_sync_hwfence_info *) cmd_args;
+
+	num_hwfences = hwfence_info->num_hwfences;
+	for (i = 0; i < num_hwfences; i++) {
+		signal_id = hwfence_info->wr_pntr_arr[i].signal_id;
+		flag = 0;
+		for (j = 0; j < bus_priv->num_out; j++) {
+			hw_ctxid = 0;
+			rsrc_data = (struct cam_vfe_bus_ver3_vfe_out_data   *)
+				bus_priv->vfe_out[j].res_priv;
+			if (!rsrc_data || !rsrc_data->hwfencemode_set)
+				continue;
+
+			if (rsrc_data->mc_based || rsrc_data->cntxt_cfg_except) {
+				for (k = 0; k < CAM_ISP_MULTI_CTXT_MAX; k++) {
+					if (rsrc_data->ipcc_out_info[k].signal_id == signal_id) {
+						hw_ctxid = k;
+						break;
+					}
+				}
+			}
+			for (k = 0; k < rsrc_data->num_wm; k++) {
+				wm_data = rsrc_data->wm_res[k]->res_priv;
+				if (!wm_data->hwfence_mode)
+					continue;
+
+				if (wm_data->out_rsrc_data->ipcc_out_info[hw_ctxid].signal_id !=
+					signal_id)
+					continue;
+				wm_data->out_rsrc_data->ipcc_out_info[hw_ctxid].wr_ptr =
+					hwfence_info->wr_pntr_arr[i].wr_pntr;
+				wm_data->out_rsrc_data->ipcc_out_info[hw_ctxid].updated = true;
+				flag = 1;
+				break;
+			}
+			if (flag == 1)
+				break;
+		}
+		CAM_DBG(CAM_ISP, "Wr_ptr updated for signal_id: %u", signal_id);
+	}
+
+	return 0;
+}
+
+static int cam_vfe_bus_ver3_hwfence_mode_cfg(void *priv, void *cmd_args,
+		uint32_t arg_size)
+{
+	struct cam_vfe_bus_ver3_priv              *bus_priv = NULL;
+	struct cam_isp_resource_node              *rsrc_node = NULL;
+	struct cam_vfe_bus_ver3_vfe_out_data      *rsrc_data = NULL;
+	struct cam_vfe_bus_hwfence_mode_cfg_args  *mode_cfg = NULL;
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_data = NULL;
+	enum cam_vfe_bus_ver3_vfe_out_type  vfe_out_res_id = CAM_VFE_BUS_VER3_VFE_OUT_MAX;
+	uint32_t  outmap_index = CAM_VFE_BUS_VER3_VFE_OUT_MAX;
+	int32_t  *srcgrp_fencemode_map, i;
+
+	bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
+	mode_cfg = (struct cam_vfe_bus_hwfence_mode_cfg_args *)	cmd_args;
+
+	vfe_out_res_id = cam_vfe_bus_ver3_get_out_res_id_and_index(bus_priv,
+			mode_cfg->res_type, &outmap_index);
+	rsrc_node = &bus_priv->vfe_out[outmap_index];
+	rsrc_data = rsrc_node->res_priv;
+	if (!rsrc_data) {
+		CAM_ERR(CAM_ISP, "VFE out data is null, res_id: %d",
+				vfe_out_res_id);
+		return -EINVAL;
+	}
+
+	if (rsrc_data->source_group != mode_cfg->src_grp) {
+		CAM_ERR(CAM_ISP,
+			"Source group mismatch, res_id: %d, expected src grp: %u, src_grp received: %u",
+			vfe_out_res_id, rsrc_data->source_group, mode_cfg->src_grp);
+		return -EINVAL;
+	}
+
+	srcgrp_fencemode_map = bus_priv->srcgrp_fencemode_map;
+
+	if (!(bus_priv->bus_hw_info->hwfence_cap & (1 << outmap_index))) {
+		CAM_ERR(CAM_ISP, "HW fencing not supported for res_id : %d", vfe_out_res_id);
+		return -EINVAL;
+	}
+	CAM_DBG(CAM_ISP, "fencing_mode %d", mode_cfg->fencing_mode);
+	for (i = 0; i < rsrc_data->num_wm; i++) {
+		wm_data = rsrc_data->wm_res[i]->res_priv;
+		if (!(bus_priv->bus_hw_info->hwfence_cap & (1 << wm_data->index))) {
+			CAM_ERR(CAM_ISP, "HW fencing not supported for res_id : %d",
+				vfe_out_res_id);
+			return -EINVAL;
+		}
+		if (wm_data->hwfence_cap_mask & mode_cfg->fencing_mode) {
+			if ((srcgrp_fencemode_map[mode_cfg->src_grp] == -1) ||
+					(srcgrp_fencemode_map[mode_cfg->src_grp] ==
+					 mode_cfg->fencing_mode)) {
+
+				wm_data->hwfence_mode = mode_cfg->fencing_mode;
+				srcgrp_fencemode_map[mode_cfg->src_grp] =
+					mode_cfg->fencing_mode;
+				rsrc_data->hwfencemode_set = 1;
+			} else {
+				CAM_ERR(CAM_ISP,
+						"Failed to assign different fencing mode for res under same source group, res_id : %u, src_grp: %u, fencing mode expected: %u, fencing mode received: %u",
+						mode_cfg->res_type, mode_cfg->src_grp,
+						srcgrp_fencemode_map[mode_cfg->src_grp],
+						mode_cfg->fencing_mode);
+
+				return -EINVAL;
+			}
+		}
+	}
+
+	if (!rsrc_data->hwfencemode_set) {
+		CAM_ERR(CAM_ISP,
+				"Fencing mode: %d not supported for res_id: %d",
+				mode_cfg->fencing_mode, mode_cfg->res_type);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int cam_vfe_bus_ver3_get_res_type_for_vfe_out_type(
+	struct cam_isp_resource_node *wm_res, uint32_t *ipcc_id)
+{
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_rsrc_data;
+	struct cam_vfe_bus_ver3_vfe_out_data *vfe_out_data;
+
+	wm_rsrc_data = wm_res->res_priv;
+	vfe_out_data = wm_rsrc_data->out_rsrc_data;
+	*ipcc_id = wm_rsrc_data->wm_ipcc_id;
+
+	switch (vfe_out_data->out_type) {
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI0:
+		return CAM_ISP_IFE_OUT_RES_RDI_0;
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI1:
+		return CAM_ISP_IFE_OUT_RES_RDI_1;
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI2:
+		return CAM_ISP_IFE_OUT_RES_RDI_2;
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI3:
+		return CAM_ISP_IFE_OUT_RES_RDI_3;
+	case CAM_VFE_BUS_VER3_VFE_OUT_RDI4:
+		return CAM_ISP_IFE_OUT_RES_RDI_4;
+	case CAM_VFE_BUS_VER3_VFE_OUT_FULL:
+		return CAM_ISP_IFE_OUT_RES_FULL;
+	case CAM_VFE_BUS_VER3_VFE_OUT_FD:
+		return CAM_ISP_IFE_OUT_RES_FD;
+	case CAM_VFE_BUS_VER3_VFE_OUT_RAW_DUMP:
+		return CAM_ISP_IFE_OUT_RES_RAW_DUMP;
+	case CAM_VFE_BUS_VER3_VFE_OUT_2PD:
+		return CAM_ISP_IFE_OUT_RES_2PD;
+	case CAM_VFE_BUS_VER3_VFE_OUT_PREPROCESS_RAW:
+		return CAM_ISP_IFE_LITE_OUT_RES_PREPROCESS_RAW;
+	case CAM_VFE_BUS_VER3_VFE_OUT_FD2:
+		return CAM_ISP_IFE_OUT_RES_FD2;
+	default:
+		return -EINVAL;
+	}
+}
+
+static int cam_vfe_bus_ver3_get_hwfence_device_info(void *priv, void *cmd_args,
+	uint32_t arg_size)
+{
+	int i, j, hw_ctx_id;
+	struct cam_hw_fence_device_info *hw_fence_device_info;
+	struct cam_vfe_bus_ver3_priv    *bus_priv;
+	struct cam_hw_fence_session_info *hw_fence_client_info;
+	struct cam_vfe_bus_ver3_vfe_out_data   *vfe_out_data = NULL;
+	struct cam_vfe_bus_ver3_ipcc_out_info *ipcc_out_info = NULL;
+	struct cam_vfe_bus_ver3_wm_resource_data *wm_data;
+	uint32_t hw_idx;
+	uint32_t resource_idx;
+	int32_t res_type, multi_ctx, max_ctx;
+
+	hw_fence_device_info = (struct cam_hw_fence_device_info *) cmd_args;
+	bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
+
+	hw_idx = hw_fence_device_info->num_valid_hws;
+	resource_idx = 0;
+
+	for (i = 0; i < bus_priv->num_out; i++) {
+		hw_ctx_id = 0;
+		vfe_out_data = (struct cam_vfe_bus_ver3_vfe_out_data   *)
+			bus_priv->vfe_out[i].res_priv;
+		if (!vfe_out_data)
+			continue;
+
+		for (j = 0; j < vfe_out_data->num_wm; j++) {
+			wm_data = vfe_out_data->wm_res[j]->res_priv;
+			if (!wm_data ||
+				!(bus_priv->bus_hw_info->hwfence_cap & (1 << wm_data->index)))
+				continue;
+
+			CAM_DBG(CAM_ISP, "Debug mc_based %d cntxt_cfg_except %d",
+				vfe_out_data->mc_based, vfe_out_data->cntxt_cfg_except);
+
+			multi_ctx = (vfe_out_data->mc_based || vfe_out_data->cntxt_cfg_except);
+			max_ctx   = multi_ctx ? CAM_ISP_MULTI_CTXT_MAX : 1;
+
+			for (hw_ctx_id = 0; hw_ctx_id < max_ctx; hw_ctx_id++) {
+				ipcc_out_info = &vfe_out_data->ipcc_out_info[hw_ctx_id];
+
+				if (!ipcc_out_info->session_cookie)
+					continue;
+				hw_fence_client_info =
+					&hw_fence_device_info->fence_info[hw_idx][resource_idx++];
+
+				res_type = cam_vfe_bus_ver3_get_res_type_for_vfe_out_type(
+					vfe_out_data->wm_res[j],
+					&hw_fence_client_info->client_ipcc_id);
+
+				if (res_type < 0) {
+					CAM_ERR(CAM_ISP,
+						"failed to get res type for invalid vfe_out_type: %d",
+						vfe_out_data->out_type);
+					return -EINVAL;
+				}
+
+				hw_fence_client_info->session_cookie =
+					ipcc_out_info->session_cookie;
+				hw_fence_client_info->hw_context      = hw_ctx_id;
+				hw_fence_client_info->supported_modes = wm_data->hwfence_cap_mask;
+				hw_fence_client_info->resource_type   = res_type;
+				hw_fence_client_info->source_group    = vfe_out_data->source_group;
+				hw_fence_client_info->plane           = j;
+
+				CAM_INFO(CAM_ISP,
+					"Sending data as query caps: supported_modes: %u, res: %u, plane: %u, source_group: %u, ipcc_id: %u, hw_context: %u, session_cookie: %llu",
+					hw_fence_client_info->supported_modes,
+					hw_fence_client_info->resource_type,
+					hw_fence_client_info->plane,
+					hw_fence_client_info->source_group,
+					hw_fence_client_info->client_ipcc_id,
+					hw_fence_client_info->hw_context,
+					hw_fence_client_info->session_cookie);
+			}
+		}
+	}
+
+	hw_fence_device_info->num_resources_per_hw[hw_idx] = resource_idx;
+	return 0;
 }
 
 static int cam_vfe_bus_ver3_update_hfr(void *priv, void *cmd_args,
@@ -6474,6 +7201,37 @@ static int cam_vfe_bus_ver3_trigger_err_irq(struct cam_vfe_bus_ver3_priv *bus_pr
 	return rc;
 }
 
+static int cam_vfe_bus_ver3_get_free_hw_ctxt_id(
+	struct cam_vfe_bus_ver3_vfe_out_data *out_rsrc, bool mc_based, bool cntxt_cfg_except,
+	int *hw_ctx_id, bool *found)
+{
+	int k = 0;
+
+	if (mc_based) {
+		for (k = 0; k < CAM_ISP_MULTI_CTXT_MAX; k++) {
+			if (out_rsrc->ipcc_out_info[k].signal_id == -1) {
+				*hw_ctx_id = k;
+				*found = true;
+				CAM_DBG(CAM_ISP, "hw_ctx_id %d found %d", *hw_ctx_id, *found);
+				return 0;
+			}
+		}
+	}
+
+	if (cntxt_cfg_except) {
+		for (k = 0; k < CAM_ISP_MULTI_CTXT_MAX - 1; k++) {
+			if (out_rsrc->ipcc_out_info[k].signal_id == -1) {
+				*hw_ctx_id = k;
+				*found = true;
+				CAM_DBG(CAM_ISP, "hw_ctx_id %d found %d", *hw_ctx_id, *found);
+				return 0;
+			}
+		}
+	}
+
+	return 0;
+}
+
 static int cam_vfe_bus_ver3_process_cmd(
 	struct cam_isp_resource_node *priv,
 	uint32_t cmd_type, void *cmd_args, uint32_t arg_size)
@@ -6585,7 +7343,7 @@ static int cam_vfe_bus_ver3_process_cmd(
 
 		if (vfe_bus_cap->support_buf_done_with_framehdr)
 			vfe_bus_cap->support_consumed_addr = false;
-
+		vfe_bus_cap->ipcc_en = bus_priv->ipcc_info.ipcc_en;
 		rc = 0;
 		break;
 	case CAM_ISP_HW_CMD_GET_LAST_CONSUMED_ADDR:
@@ -6649,7 +7407,106 @@ static int cam_vfe_bus_ver3_process_cmd(
 		bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
 		rc = cam_vfe_bus_ver3_common_wr_cfg(bus_priv, cmd_args, arg_size);
 		break;
+	case CAM_ISP_HW_CMD_IPCC_CONFIG: {
+		struct cam_vfe_bus_ipcc_config *ipcc_config;
 
+		bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
+		ipcc_config = (struct cam_vfe_bus_ipcc_config *)cmd_args;
+		bus_priv->ipcc_info.ipcc_base_addr = ipcc_config->ipcc_reg_iova;
+		bus_priv->ipcc_info.len = ipcc_config->len;
+
+		CAM_INFO(CAM_ISP,
+			"IFE: %u IPCC base addr: 0x%x len: 0x%x", bus_priv->common_data.core_index,
+			bus_priv->ipcc_info.ipcc_base_addr,
+			bus_priv->ipcc_info.len);
+		rc = 0;
+	}
+		break;
+	case CAM_ISP_HW_CMD_HWFENCE_CONFIG: {
+		struct cam_vfe_bus_ipcc_config           *ipcc_config;
+		struct cam_vfe_bus_ver3_vfe_out_data     *rsrc_data = NULL;
+		struct cam_vfe_bus_ver3_vfe_out_data     *out_rsrc = NULL;
+		struct cam_vfe_bus_ver3_wm_resource_data *wm_data = NULL;
+		int i, j, hw_ctxt_id;
+		bool found = false, config_flag = false;
+
+		bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
+		ipcc_config = (struct cam_vfe_bus_ipcc_config *)cmd_args;
+		for (i = 0; i < bus_priv->num_out; i++) {
+			hw_ctxt_id = 0;
+			found = false;
+			config_flag = false;
+			rsrc_data = (struct cam_vfe_bus_ver3_vfe_out_data *)
+				bus_priv->vfe_out[i].res_priv;
+			if (!rsrc_data)
+				continue;
+
+			for (j = 0; j < rsrc_data->num_wm && !config_flag; j++) {
+				wm_data = rsrc_data->wm_res[j]->res_priv;
+				if (!wm_data || !(bus_priv->bus_hw_info->hwfence_cap &
+					(1 << wm_data->index)))
+					continue;
+				out_rsrc = (struct cam_vfe_bus_ver3_vfe_out_data *)
+					wm_data->out_rsrc_data;
+				if (!found) {
+					CAM_DBG(CAM_ISP, "j %d mc_based %d cntxt cfg %d index %d",
+						j, rsrc_data->mc_based,
+						rsrc_data->cntxt_cfg_except,
+						wm_data->index);
+					cam_vfe_bus_ver3_get_free_hw_ctxt_id(out_rsrc,
+						rsrc_data->mc_based, rsrc_data->cntxt_cfg_except,
+						&hw_ctxt_id, &found);
+				}
+
+				if (out_rsrc->ipcc_out_info[hw_ctxt_id].signal_id != -1) {
+					CAM_INFO(CAM_ISP, "WM: %u already mapped to signal id",
+						wm_data->index);
+					continue;
+				}
+				out_rsrc->ipcc_out_info[hw_ctxt_id].signal_id =
+					ipcc_config->ipcc_signal_id;
+				out_rsrc->ipcc_out_info[hw_ctxt_id].queue_addr =
+					ipcc_config->ipcc_reg_iova;
+				out_rsrc->ipcc_out_info[hw_ctxt_id].hwfence_queue_size =
+					ipcc_config->len;
+				out_rsrc->ipcc_out_info[hw_ctxt_id].session_cookie =
+					ipcc_config->session_cookie;
+				rsrc_data->hwfenceinfo_update++;
+				config_flag = true;
+				CAM_DBG(CAM_ISP, "i %d j %d IFE %u WM %u hw_ctxt_id %d",
+					i, j, bus_priv->common_data.core_index,
+					wm_data->index, hw_ctxt_id);
+				CAM_DBG(CAM_ISP, "ipcc_id %u signal_id %u q_addr 0x%x cookie %x",
+					wm_data->wm_ipcc_id,
+					out_rsrc->ipcc_out_info[hw_ctxt_id].signal_id,
+					out_rsrc->ipcc_out_info[hw_ctxt_id].queue_addr,
+					out_rsrc->ipcc_out_info[hw_ctxt_id].session_cookie);
+				break;
+			}
+			if (config_flag == true)
+				break;
+		}
+		rc = 0;
+	}
+		break;
+	case CAM_ISP_HW_CMD_GET_NUM_IPCC_CLIENTS: {
+		uint32_t *num_ipcc_clients;
+
+		bus_priv = (struct cam_vfe_bus_ver3_priv  *) priv;
+		num_ipcc_clients = (uint32_t *) cmd_args;
+
+		*num_ipcc_clients = bus_priv->num_ipcc_clients;
+	}
+		break;
+	case CAM_ISP_HW_CMD_SET_HWFENCE_MODE:
+		rc = cam_vfe_bus_ver3_hwfence_mode_cfg(priv, cmd_args, arg_size);
+		break;
+	case CAM_ISP_HW_CMD_UPDATE_HWFENCE_INFO:
+		rc = cam_vfe_bus_ver3_update_hwfence_info(priv, cmd_args, arg_size);
+		break;
+	case CAM_ISP_HW_CMD_GET_HWFENCE_DEVICE_INFO:
+		rc = cam_vfe_bus_ver3_get_hwfence_device_info(priv, cmd_args, arg_size);
+		break;
 	default:
 		CAM_ERR_RATE_LIMIT(CAM_ISP, "VFE:%u Invalid camif process command:%d",
 			priv->hw_intf->hw_idx, cmd_type);
@@ -7138,6 +7995,7 @@ int cam_vfe_bus_ver3_init(
 	bus_priv->num_comp_grp                   = ver3_hw_info->num_comp_grp;
 	bus_priv->top_irq_shift                  = ver3_hw_info->top_irq_shift;
 	bus_priv->max_out_res                    = ver3_hw_info->max_out_res;
+	bus_priv->num_ipcc_clients               = ver3_hw_info->num_ipcc_clients;
 	bus_priv->common_data.num_sec_out        = 0;
 	bus_priv->common_data.secure_mode        = CAM_SECURE_MODE_NON_SECURE;
 	bus_priv->common_data.core_index         = soc_info->index;
@@ -7163,10 +8021,35 @@ int cam_vfe_bus_ver3_init(
 	bus_priv->common_data.disable_mmu_prefetch = false;
 	bus_priv->common_data.pack_align_shift =
 		ver3_hw_info->pack_align_shift;
+	bus_priv->common_data.ipcc_addr_violation_shift = ver3_hw_info->ipcc_addr_violation_shift;
+	bus_priv->common_data.ipcc_data_violation_shift = ver3_hw_info->ipcc_data_violation_shift;
+	bus_priv->common_data.image_size_violation_shift =
+		ver3_hw_info->image_size_violation_shift;
+	bus_priv->common_data.ccif_violation_shift = ver3_hw_info->ccif_violation_shift;
+	bus_priv->common_data.constraint_violation_shift =
+		ver3_hw_info->constraint_violation_shift;
 	bus_priv->common_data.max_bw_counter_limit =
 		ver3_hw_info->max_bw_counter_limit;
 	bus_priv->num_cons_err = ver3_hw_info->num_cons_err;
 	bus_priv->constraint_error_list = ver3_hw_info->constraint_error_list;
+	bus_priv->ipcc_info.ipcc_en = soc_private->ipcc_info.ipcc_en;
+	bus_priv->ipcc_info.ipcc_protocol_id = soc_private->ipcc_info.ipcc_protocol_id;
+	bus_priv->ipcc_info.ipcc_dest_client_id = soc_private->ipcc_info.ipcc_dest_client_id;
+	bus_priv->ipcc_info.hw_client_ipcc_id = soc_private->ipcc_info.ipcc_client_id;
+	bus_priv->common_data.ipcc_client_send_offset = ver3_hw_info->ipcc_client_send_offset;
+	bus_priv->common_data.ipcc_protocol_reg_block_size =
+		ver3_hw_info->ipcc_protocol_reg_block_size;
+	bus_priv->common_data.ipcc_client_reg_block_size =
+		ver3_hw_info->ipcc_client_reg_block_size;
+	bus_priv->common_data.ipcc_offset_shift = ver3_hw_info->ipcc_offset_shift;
+	bus_priv->common_data.fence_entry_size_shift = ver3_hw_info->fence_entry_size_shift;
+	bus_priv->common_data.fence_offset_shift = ver3_hw_info->fence_offset_shift;
+	bus_priv->common_data.ipcc_dest_client_shift = ver3_hw_info->ipcc_dest_client_shift;
+	bus_priv->common_data.ipcc_mode_config_shift = ver3_hw_info->ipcc_mode_config_shift;
+
+	for (i = 0; i < CAM_VFE_BUS_VER3_MAX_SRC_GRPS; i++)
+		bus_priv->srcgrp_fencemode_map[i] = -1;
+
 	bus_priv->common_data.soc_info = soc_info;
 	bus_priv->common_data.bus_wr_base = ver3_hw_info->bus_wr_base;
 	bus_priv->bus_hw_info = ver3_hw_info;

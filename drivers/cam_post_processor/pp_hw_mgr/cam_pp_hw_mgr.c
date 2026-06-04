@@ -2885,7 +2885,8 @@ static int __cam_pp_hw_mgr_flush_req(
 {
 	int rc = -EINVAL;
 	struct cam_pp_hw_mgr *hw_mgr = ctx_data->hw_mgr_priv;
-	int64_t request_id = *(int64_t *)flush_args->flush_req_pending[0];
+	struct cam_pp_hw_mgr_ctx_request *pp_req = flush_args->flush_req_pending[0];
+	int64_t request_id = pp_req->request_id;
 
 	for (int i = 0; i < hw_mgr->device_cfg->max_requests_per_stream; i++) {
 		if (!ctx_data->req_list[i])
@@ -2943,16 +2944,18 @@ static void __cam_pp_hw_mgr_flush_dump(
 	const char *ctx_id_string,
 	struct cam_hw_flush_args *flush_args)
 {
+	struct cam_pp_hw_mgr_ctx_request *pp_req;
+
 	for (int i = 0; i < flush_args->num_req_active; i++) {
-		CAM_DBG(CAM_PP, "Flushing active request %lld in ctx %s",
-			*(int64_t *)flush_args->flush_req_active[i],
-			ctx_id_string);
+		pp_req = flush_args->flush_req_active[i];
+		CAM_DBG(CAM_PP, "Flushing active request %llu in ctx %s",
+			pp_req->request_id, ctx_id_string);
 	}
 
 	for (int i = 0; i < flush_args->num_req_pending; i++) {
-		CAM_DBG(CAM_PP, "Flushing pending request %lld in ctx %s",
-			*(int64_t *)flush_args->flush_req_pending[i],
-			ctx_id_string);
+		pp_req = flush_args->flush_req_pending[i];
+		CAM_DBG(CAM_PP, "Flushing pending request %llu in ctx %s",
+			pp_req->request_id, ctx_id_string);
 	}
 }
 

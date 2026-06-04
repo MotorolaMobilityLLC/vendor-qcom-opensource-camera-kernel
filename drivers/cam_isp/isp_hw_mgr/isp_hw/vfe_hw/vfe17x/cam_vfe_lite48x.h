@@ -451,6 +451,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 			.debug_status_1           = 0x00001C80,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -489,6 +490,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 			.debug_status_1           = 0x00001D80,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_1,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -527,6 +529,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 			.debug_status_1           = 0x00001E80,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_2,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -565,6 +568,7 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 			.debug_status_1           = 0x00001F80,
 			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_3,
 			.ubwc_regs                = NULL,
+			.hw_fence_regs            = NULL,
 			.supported_formats        = BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_6) | BIT_ULL(CAM_FORMAT_MIPI_RAW_8) |
 				BIT_ULL(CAM_FORMAT_YUV422) | BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
@@ -588,6 +592,9 @@ static struct cam_vfe_bus_ver3_hw_info vfe48x_bus_hw_info = {
 	.max_out_res = CAM_ISP_IFE_OUT_RES_BASE + 25,
 	.supported_irq =  CAM_VFE_HW_IRQ_CAP_BUF_DONE | CAM_VFE_HW_IRQ_CAP_RUP,
 	.comp_cfg_needed = true,
+	.constraint_violation_shift = 28,
+	.ccif_violation_shift       = 30,
+	.image_size_violation_shift = 31,
 };
 
 static struct cam_vfe_irq_hw_info vfe48x_irq_hw_info = {

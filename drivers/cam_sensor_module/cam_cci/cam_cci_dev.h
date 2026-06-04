@@ -64,7 +64,7 @@
 
 #define CAM_CCI_WORKER_NAME "cam_cci_wq"
 
-#define CAM_CCI_WORKER_NUM_TASK 100
+#define CAM_CCI_WORKER_NUM_TASK 70
 
 #define MAX_CCI 3
 

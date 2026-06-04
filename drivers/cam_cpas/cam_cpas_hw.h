@@ -19,6 +19,7 @@
 #include "camnoc_common_query_header.h"
 
 #define CAM_CPAS_INFLIGHT_WORKS              5
+#define CAM_CPAS_WORKER_NUM_TASK             60
 #define CAM_CPAS_MAX_CLIENTS                 43
 #define CAM_CPAS_MAX_AXI_PORTS               6
 #define CAM_CPAS_MAX_DRV_PORTS               4

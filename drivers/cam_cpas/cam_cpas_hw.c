@@ -4346,6 +4346,8 @@ static void *cam_cpas_user_dump_state_monitor_array_info(
 	uint8_t *dst;
 	uint32_t num_vcds = CAM_CPAS_MAX_CESTA_VCD_NUM, camnoc_type, i;
 	uint8_t num_valid_camnoc = 0;
+	uint64_t num_rt_wr_niu = soc_private->enable_smart_qos ?
+		soc_private->smart_qos_info->num_rt_wr_nius : 0;
 
 	for (camnoc_type = 0; camnoc_type < CAM_CAMNOC_HW_TYPE_MAX; camnoc_type++) {
 		if (cpas_core->hw_info->camnoc_info[camnoc_type])
@@ -4367,8 +4369,7 @@ static void *cam_cpas_user_dump_state_monitor_array_info(
 	*addr++ = monitor->applied_camnoc_clk.hw_client[2].low,
 	*addr++ = monitor->applied_ahb_level;
 	*addr++ = num_valid_camnoc;
-	if (soc_private->enable_smart_qos)
-		*addr++ = soc_private->smart_qos_info->num_rt_wr_nius;
+	*addr++ = num_rt_wr_niu;
 	*addr++ = num_vcds;
 	*addr++ = cpas_core->num_axi_ports;
 
@@ -4418,17 +4419,15 @@ static void *cam_cpas_user_dump_state_monitor_array_info(
 		}
 	}
 
-	if (soc_private->enable_smart_qos) {
-		for (i = 0; i < soc_private->smart_qos_info->num_rt_wr_nius; i++) {
-			niu_node = soc_private->smart_qos_info->rt_wr_niu_node[i];
-			dst = (uint8_t *)addr;
-			hdr = (struct cam_common_hw_dump_header *)dst;
-			scnprintf(hdr->tag,
-				CAM_COMMON_HW_DUMP_TAG_MAX_LEN, "%s:", niu_node->node_name);
-			addr = (uint64_t *)(dst + sizeof(struct cam_common_hw_dump_header));
-			*addr++ = monitor->rt_wr_niu_pri_lut_high[i];
-			*addr++ = monitor->rt_wr_niu_pri_lut_low[i];
-		}
+	for (i = 0; i < num_rt_wr_niu; i++) {
+		niu_node = soc_private->smart_qos_info->rt_wr_niu_node[i];
+		dst = (uint8_t *)addr;
+		hdr = (struct cam_common_hw_dump_header *)dst;
+		scnprintf(hdr->tag,
+			CAM_COMMON_HW_DUMP_TAG_MAX_LEN, "%s:", niu_node->node_name);
+		addr = (uint64_t *)(dst + sizeof(struct cam_common_hw_dump_header));
+		*addr++ = monitor->rt_wr_niu_pri_lut_high[i];
+		*addr++ = monitor->rt_wr_niu_pri_lut_low[i];
 	}
 
 	vcd_reg_debug_info = &monitor->vcd_reg_debug_info;
@@ -4458,7 +4457,8 @@ static int cam_cpas_dump_state_monitor_array_info(
 	struct cam_common_hw_dump_args  dump_args;
 	size_t                          buf_len;
 	size_t                          remain_len;
-	uint32_t                        min_len = 0, camnoc_type;
+	size_t                          min_len = 0;
+	uint32_t                        camnoc_type;
 	uintptr_t                       cpu_addr;
 	struct cam_cpas *cpas_core = (struct cam_cpas *) cpas_hw->core_info;
 	int64_t                         state_head = 0;
@@ -4521,11 +4521,10 @@ static int cam_cpas_dump_state_monitor_array_info(
 			}
 		}
 
-		if (soc_private->enable_smart_qos) {
-			for (j = 0; j < soc_private->smart_qos_info->num_rt_wr_nius; j++)
-				min_len += sizeof(struct cam_common_hw_dump_header) +
-					CAM_CPAS_DUMP_NUM_WORDS_RT_WR_NIUS * sizeof(uint64_t);
-		}
+		for (j = 0; j < (soc_private->enable_smart_qos ?
+			soc_private->smart_qos_info->num_rt_wr_nius : 0); j++)
+			min_len += sizeof(struct cam_common_hw_dump_header) +
+				CAM_CPAS_DUMP_NUM_WORDS_RT_WR_NIUS * sizeof(uint64_t);
 
 		for (j = 0; j < CAM_CPAS_MAX_CESTA_VCD_NUM; j++)
 			min_len += CAM_CPAS_DUMP_NUM_WORDS_VCD_CURR_LVL * sizeof(uint64_t);
@@ -4534,7 +4533,7 @@ static int cam_cpas_dump_state_monitor_array_info(
 	}
 
 	if (remain_len < min_len) {
-		CAM_WARN(CAM_CPAS, "Dump buffer exhaust remain %zu min %u",
+		CAM_WARN(CAM_CPAS, "Dump buffer exhaust remain %zu min %zu",
 			remain_len, min_len);
 		cam_mem_put_cpu_buf(dump_info->buf_handle);
 		return -ENOSPC;
@@ -6295,7 +6294,7 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	cpas_hw_intf->hw_ops.process_cmd = cam_cpas_hw_process_cmd;
 
 	worker_init_args.name = CAM_CPAS_WORKER_NAME;
-	worker_init_args.num_tasks = 100;
+	worker_init_args.num_tasks = CAM_CPAS_WORKER_NUM_TASK;
 	worker_init_args.max_active = CAM_CPAS_INFLIGHT_WORKS;
 	worker_init_args.in_irq = WORKER_USAGE_IRQ;
 	worker_init_args.flag = CAM_WORKER_FLAG_MEM_RECLAIM | CAM_WORKER_FLAG_UNBOUND;

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef __CAM_TPG_DEV_H__
@@ -78,6 +78,7 @@ struct tpg_device_ops {
 enum cam_tpg_state {
 	CAM_TPG_STATE_INIT,
 	CAM_TPG_STATE_ACQUIRE,
+	CAM_TPG_STATE_STANDBY,
 	CAM_TPG_STATE_START,
 	CAM_TPG_STATE_STATE_MAX
 };
@@ -115,6 +116,8 @@ struct tpg_crm_intf_params {
  * @waiting_request_q : waiting request queue
  * @active_request_q : active request queue
  * @tpg_irq_state : tpg irq state
+ * @resume_notified : flag indicating synced resume notification
+ *                    has been sent to CRM while in STANDBY
  */
 struct cam_tpg_device {
 	char                       device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
@@ -131,6 +134,7 @@ struct cam_tpg_device {
 	atomic_t                   tpg_irq_state;
 	struct list_head           waiting_request_q;
 	struct list_head           active_request_q;
+	bool                       resume_notified;
 };
 
 

@@ -64,6 +64,7 @@ enum cam_smmu_region_id {
 	CAM_SMMU_REGION_QDSS,
 	CAM_SMMU_REGION_FWUNCACHED,
 	CAM_SMMU_REGION_DEVICE,
+	CAM_SMMU_REGION_FENCE_QUEUE,
 };
 
 enum cam_smmu_subregion_id {
@@ -613,5 +614,16 @@ inline bool cam_smmu_is_fault_ids_valid(struct cam_smmu_pf_info *pf_info);
  * @brief : Dump SMMU information
  */
 void *cam_smmu_user_dump(int idx, void *vaddr, void *addr);
+
+/**
+ * @brief : API to map a known phy_addr in the fence queue region
+ */
+int cam_smmu_map_phy_mem_in_fence_queue_region(int smmu_hdl, phys_addr_t phy_addr,
+	size_t size, dma_addr_t *iova);
+
+/**
+ * @brief : API to unmap an entry from the fence queue region
+ */
+int cam_smmu_unmap_phy_mem_in_fence_queue_region(int smmu_hdl);
 
 #endif /* _CAM_SMMU_API_H_ */

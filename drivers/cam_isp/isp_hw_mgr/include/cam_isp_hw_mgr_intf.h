@@ -389,6 +389,8 @@ struct cam_isp_path_exp_order_update_internal {
  * @force_disable_drv:      Force to disable drv
  * @expected_leading_dt:    Expected leading DT
  * @fcg_info:               Track FCG config for further usage in config stage
+ * @hwfence_en:             Indicates if HW fence is enabled
+ * @hwfence_info:           HW fence info for the given sync object
  *
  */
 struct cam_isp_prepare_hw_update_data {
@@ -416,6 +418,8 @@ struct cam_isp_prepare_hw_update_data {
 	bool                                           force_disable_drv;
 	uint32_t                                       expected_leading_dt;
 	struct cam_isp_fcg_config_info                 fcg_info;
+	bool                                           hwfence_en;
+	struct cam_sync_hwfence_info                  *hwfence_info;
 };
 
 

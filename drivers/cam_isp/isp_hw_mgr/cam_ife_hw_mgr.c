@@ -31,6 +31,7 @@
 #include "cam_presil_hw_access.h"
 #include "cam_ife_csid_common.h"
 #include "cam_worker_wrapper_api.h"
+#include "cam_sync_api.h"
 
 #define CAM_IFE_SAFE_DISABLE 0
 #define CAM_IFE_SAFE_ENABLE 1
@@ -49,6 +50,8 @@
 
 #define MAX_PARAMS_FOR_IRQ_INJECT     5
 #define IRQ_INJECT_DISPLAY_BUF_LEN    4096
+
+#define CAM_IFE_MGR_DUMP_STREAM_INFO_NUM_WORDS  10
 
 typedef int (*cam_isp_irq_inject_cmd_parse_handler)(
 	struct cam_isp_irq_inject_param *irq_inject_param,
@@ -1254,50 +1257,106 @@ static inline void cam_ife_mgr_free_cdm_cmd(
 	*cdm_cmd = NULL;
 }
 
-static int cam_ife_mgr_get_hw_caps(void *hw_mgr_priv, void *hw_caps_args)
+static int cam_convert_hw_idx_to_ife_hw_num(int hw_idx)
+{
+	if (hw_idx < g_num_ife_available) {
+		switch (hw_idx) {
+		case 0: return CAM_ISP_IFE0_HW;
+		case 1: return CAM_ISP_IFE1_HW;
+		case 2: return CAM_ISP_IFE2_HW;
+		}
+	} else if (hw_idx < g_num_ife_available + g_num_ife_lite_available) {
+		switch (hw_idx - g_num_ife_available) {
+		case 0: return CAM_ISP_IFE0_LITE_HW;
+		case 1: return CAM_ISP_IFE1_LITE_HW;
+		case 2: return CAM_ISP_IFE2_LITE_HW;
+		case 3: return CAM_ISP_IFE3_LITE_HW;
+		case 4: return CAM_ISP_IFE4_LITE_HW;
+		}
+	} else {
+		CAM_ERR(CAM_ISP, "hw idx %d out-of-bounds", hw_idx);
+	}
+	return 0;
+}
+
+static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args, uint32_t version)
 {
 	int rc = 0;
-	int i;
+	int i, j;
 	struct cam_ife_hw_mgr             *hw_mgr = hw_mgr_priv;
 	struct cam_query_cap_cmd          *query = hw_caps_args;
 	struct cam_isp_query_cap_cmd       query_isp;
+	struct cam_isp_query_cap_cmd_v2   *query_isp_v2 = NULL;
 	struct cam_isp_dev_cap_info       *ife_full_hw_info = NULL;
 	struct cam_isp_dev_cap_info       *ife_lite_hw_info = NULL;
 	struct cam_isp_dev_cap_info       *csid_full_hw_info = NULL;
 	struct cam_isp_dev_cap_info       *csid_lite_hw_info = NULL;
 	struct cam_ife_csid_hw_caps       *ife_csid_caps = {0};
-
+	struct cam_hw_intf                *hw_intf = NULL;
+	struct cam_hw_fence_device_info   *hw_fence_device_info = NULL;
+	uint32_t                           dev_type, fence_info_hw_idx;
+	int                               *num_dev = NULL;
+	int                                num_res = 0;
+	bool                               is_ife_full_hw = false;
+	bool                               is_ife_lite_hw = false;
+	bool                               is_csid_full_hw = false;
+	bool                               is_csid_lite_hw = false;
 	CAM_DBG(CAM_ISP, "enter");
 
-	if (sizeof(struct cam_isp_query_cap_cmd) != query->size) {
-		CAM_ERR(CAM_ISP,
-			"Input query cap size:%u does not match expected query cap size: %u",
-			query->size, sizeof(struct cam_isp_query_cap_cmd));
-		return -EFAULT;
+	if (version == 0) {
+		if (copy_from_user(&query_isp,
+			u64_to_user_ptr(query->caps_handle),
+			sizeof(struct cam_isp_query_cap_cmd))) {
+			rc = -EFAULT;
+			return rc;
+		}
+
+		query_isp.device_iommu.non_secure = hw_mgr->mgr_common.img_iommu_hdl;
+		query_isp.device_iommu.secure = hw_mgr->mgr_common.img_iommu_hdl_secure;
+		query_isp.cdm_iommu.non_secure = hw_mgr->mgr_common.cmd_iommu_hdl;
+		query_isp.cdm_iommu.secure = hw_mgr->mgr_common.cmd_iommu_hdl_secure;
+		query_isp.num_dev = 0;
+		ife_lite_hw_info = &query_isp.dev_caps[query_isp.num_dev];
+		ife_full_hw_info = &query_isp.dev_caps[query_isp.num_dev];
+		csid_lite_hw_info = &query_isp.dev_caps[query_isp.num_dev];
+		csid_full_hw_info = &query_isp.dev_caps[query_isp.num_dev];
+		num_dev = &query_isp.num_dev;
+	} else {
+		query_isp_v2 = CAM_MEM_ZALLOC(sizeof(struct cam_isp_query_cap_cmd_v2), GFP_KERNEL);
+		if (!query_isp_v2) {
+			CAM_ERR(CAM_ISP, "Allocation failed for query_isp");
+			return -EINVAL;
+		}
+		if (copy_from_user(query_isp_v2,
+			u64_to_user_ptr(query->caps_handle),
+			sizeof(struct cam_isp_query_cap_cmd_v2))) {
+			rc = -EFAULT;
+			CAM_MEM_FREE(query_isp_v2);
+			return rc;
+		}
+		query_isp_v2->device_iommu.non_secure = hw_mgr->mgr_common.img_iommu_hdl;
+		query_isp_v2->device_iommu.secure = hw_mgr->mgr_common.img_iommu_hdl_secure;
+		query_isp_v2->cdm_iommu.non_secure = hw_mgr->mgr_common.cmd_iommu_hdl;
+		query_isp_v2->cdm_iommu.secure = hw_mgr->mgr_common.cmd_iommu_hdl_secure;
+		query_isp_v2->num_dev = 0;
+		ife_lite_hw_info = &query_isp_v2->dev_caps[query_isp_v2->num_dev];
+		ife_full_hw_info = &query_isp_v2->dev_caps[query_isp_v2->num_dev];
+		csid_lite_hw_info = &query_isp_v2->dev_caps[query_isp_v2->num_dev];
+		csid_full_hw_info = &query_isp_v2->dev_caps[query_isp_v2->num_dev];
+		num_dev = &query_isp_v2->num_dev;
+		hw_fence_device_info = &query_isp_v2->hw_fence_device_info;
+		query_isp_v2->hw_fence_device_info.num_valid_hws = 0;
+		query_isp_v2->hw_fence_device_info.version       = 0;
+		query_isp_v2->hw_fence_device_info.fencing_type  = CAM_HW_FENCING;
 	}
-
-	if (copy_from_user(&query_isp,
-		u64_to_user_ptr(query->caps_handle),
-		sizeof(struct cam_isp_query_cap_cmd))) {
-		rc = -EFAULT;
-		return rc;
-	}
-
-	query_isp.device_iommu.non_secure = hw_mgr->mgr_common.img_iommu_hdl;
-	query_isp.device_iommu.secure = hw_mgr->mgr_common.img_iommu_hdl_secure;
-	query_isp.cdm_iommu.non_secure = hw_mgr->mgr_common.cmd_iommu_hdl;
-	query_isp.cdm_iommu.secure = hw_mgr->mgr_common.cmd_iommu_hdl_secure;
-	query_isp.num_dev = 0;
-
 	for (i = 0; i < CAM_IFE_HW_NUM_MAX; i++) {
 		if (!hw_mgr->ife_devices[i])
 			continue;
 
 		if (hw_mgr->ife_dev_caps[i].is_lite) {
-			if (ife_lite_hw_info == NULL) {
+			if (!is_ife_lite_hw) {
 				ife_lite_hw_info =
-					&query_isp.dev_caps[query_isp.num_dev];
-				query_isp.num_dev++;
+					&ife_lite_hw_info[*num_dev];
 
 				ife_lite_hw_info->hw_type = CAM_ISP_HW_IFE_LITE;
 				ife_lite_hw_info->hw_version.major =
@@ -1308,15 +1367,16 @@ static int cam_ife_mgr_get_hw_caps(void *hw_mgr_priv, void *hw_caps_args)
 					hw_mgr->ife_dev_caps[i].incr;
 				ife_lite_hw_info->hw_version.reserved = 0;
 				ife_lite_hw_info->num_hw = 0;
+				(*num_dev)++;
+				is_ife_lite_hw = true;
 			}
 
 			ife_lite_hw_info->num_hw++;
 
 		} else {
-			if (ife_full_hw_info == NULL) {
+			if (!is_ife_full_hw) {
 				ife_full_hw_info =
-					&query_isp.dev_caps[query_isp.num_dev];
-				query_isp.num_dev++;
+					&ife_full_hw_info[*num_dev];
 
 				ife_full_hw_info->hw_type = (hw_mgr->isp_device_type
 					== CAM_TFE_MC_DEVICE_TYPE) ?
@@ -1329,9 +1389,32 @@ static int cam_ife_mgr_get_hw_caps(void *hw_mgr_priv, void *hw_caps_args)
 					hw_mgr->ife_dev_caps[i].incr;
 				ife_full_hw_info->hw_version.reserved = 0;
 				ife_full_hw_info->num_hw = 0;
+				(*num_dev)++;
+				is_ife_full_hw = true;
 			}
 
 			ife_full_hw_info->num_hw++;
+		}
+		if (version == 1 && g_ife_hw_mgr.isp_caps.ipcc_en) {
+			hw_intf = hw_mgr->ife_devices[i]->hw_intf;
+			if (hw_intf->hw_ops.process_cmd) {
+				rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+					CAM_ISP_HW_CMD_GET_HWFENCE_DEVICE_INFO,
+					&query_isp_v2->hw_fence_device_info,
+					sizeof(struct cam_hw_fence_device_info));
+			}
+			hw_fence_device_info->num_valid_hws++;
+			dev_type = cam_convert_hw_idx_to_ife_hw_num(hw_intf->hw_idx);
+			if (dev_type == -1) {
+				CAM_ERR(CAM_ISP, "Invalid dev type");
+				CAM_MEM_FREE(query_isp_v2);
+				return -EINVAL;
+			}
+			fence_info_hw_idx = hw_fence_device_info->num_valid_hws - 1;
+			num_res = hw_fence_device_info->num_resources_per_hw[fence_info_hw_idx];
+			for (j = 0; j < num_res; j++)
+				hw_fence_device_info->fence_info[fence_info_hw_idx][j].dev_type =
+					dev_type;
 		}
 	}
 
@@ -1343,10 +1426,9 @@ static int cam_ife_mgr_get_hw_caps(void *hw_mgr_priv, void *hw_caps_args)
 			&hw_mgr->csid_hw_caps[i];
 
 		if (ife_csid_caps->is_lite) {
-			if (csid_lite_hw_info == NULL) {
+			if (!is_csid_lite_hw) {
 				csid_lite_hw_info =
-					&query_isp.dev_caps[query_isp.num_dev];
-				query_isp.num_dev++;
+					&csid_lite_hw_info[*num_dev];
 
 				csid_lite_hw_info->hw_type =
 					CAM_ISP_HW_CSID_LITE;
@@ -1358,15 +1440,16 @@ static int cam_ife_mgr_get_hw_caps(void *hw_mgr_priv, void *hw_caps_args)
 					ife_csid_caps->version_incr;
 				csid_lite_hw_info->hw_version.reserved = 0;
 				csid_lite_hw_info->num_hw = 0;
+				(*num_dev)++;
+				is_csid_lite_hw = true;
 			}
 
 			csid_lite_hw_info->num_hw++;
 
 		} else {
-			if (csid_full_hw_info == NULL) {
+			if (!is_csid_full_hw) {
 				csid_full_hw_info =
-					&query_isp.dev_caps[query_isp.num_dev];
-				query_isp.num_dev++;
+					&csid_full_hw_info[*num_dev];
 
 				csid_full_hw_info->hw_type = CAM_ISP_HW_CSID;
 				csid_full_hw_info->hw_version.major =
@@ -1377,17 +1460,55 @@ static int cam_ife_mgr_get_hw_caps(void *hw_mgr_priv, void *hw_caps_args)
 					ife_csid_caps->version_incr;
 				csid_full_hw_info->hw_version.reserved = 0;
 				csid_full_hw_info->num_hw = 0;
+				(*num_dev)++;
+				is_csid_full_hw = true;
 			}
 
 			csid_full_hw_info->num_hw++;
 		}
 	}
-
-	if (copy_to_user(u64_to_user_ptr(query->caps_handle),
-		&query_isp, sizeof(struct cam_isp_query_cap_cmd)))
-		rc = -EFAULT;
-
+	if (version == 0) {
+		if (copy_to_user(u64_to_user_ptr(query->caps_handle),
+			&query_isp, sizeof(struct cam_isp_query_cap_cmd)))
+			rc = -EFAULT;
+	} else {
+		if (copy_to_user(u64_to_user_ptr(query->caps_handle),
+			query_isp_v2, sizeof(struct cam_isp_query_cap_cmd_v2)))
+			rc = -EFAULT;
+		CAM_MEM_FREE(query_isp_v2);
+	}
 	CAM_DBG(CAM_ISP, "exit rc :%d", rc);
+
+	return rc;
+}
+
+static int cam_ife_mgr_get_hw_caps(void *hw_mgr_priv,
+	void *hw_caps_args)
+{
+	int rc = 0;
+	uint32_t version = 0;
+
+	rc = cam_ife_mgr_get_hw_caps_common(hw_mgr_priv, hw_caps_args, version);
+	if (rc)
+		CAM_ERR(CAM_ISP, "Device Query cap version:%d failed:%d", version, rc);
+
+	return rc;
+}
+
+static int cam_ife_mgr_get_hw_caps_v2(void *hw_mgr_priv,
+	void *hw_caps_args)
+{
+	int rc = 0;
+	uint32_t version;
+	struct cam_query_cap_cmd *query = hw_caps_args;
+
+	if (copy_from_user(&version, u64_to_user_ptr(query->caps_handle), sizeof(version))) {
+		rc = -EFAULT;
+		return rc;
+	}
+	rc = cam_ife_mgr_get_hw_caps_common(hw_mgr_priv, hw_caps_args, version);
+	if (rc)
+		CAM_ERR(CAM_ISP, "Device Query cap version:%d failed:%d", version, rc);
 
 	return rc;
 }
@@ -3485,28 +3606,6 @@ static int cam_convert_hw_idx_to_sfe_hw_num(int hw_idx)
 			hw_idx, g_num_sfe_available);
 	}
 
-	return 0;
-}
-
-static int cam_convert_hw_idx_to_ife_hw_num(int hw_idx)
-{
-	if (hw_idx < g_num_ife_available) {
-		switch (hw_idx) {
-		case 0: return CAM_ISP_IFE0_HW;
-		case 1: return CAM_ISP_IFE1_HW;
-		case 2: return CAM_ISP_IFE2_HW;
-		}
-	} else if (hw_idx < g_num_ife_available + g_num_ife_lite_available) {
-		switch (hw_idx - g_num_ife_available) {
-		case 0: return CAM_ISP_IFE0_LITE_HW;
-		case 1: return CAM_ISP_IFE1_LITE_HW;
-		case 2: return CAM_ISP_IFE2_LITE_HW;
-		case 3: return CAM_ISP_IFE3_LITE_HW;
-		case 4: return CAM_ISP_IFE4_LITE_HW;
-		}
-	} else {
-		CAM_ERR(CAM_ISP, "hw idx %d out-of-bounds", hw_idx);
-	}
 	return 0;
 }
 
@@ -7970,6 +8069,44 @@ static inline int cam_ife_mgr_apply_fcg_update(
 	return rc;
 }
 
+static int cam_hw_mgr_csid_sa_config(
+	struct cam_ife_hw_mgr_ctx *ife_ctx)
+{
+	int                                           rc = -EINVAL;
+	uint32_t                                      i;
+	struct cam_isp_hw_mgr_res                    *hw_mgr_res;
+	struct cam_hw_intf                           *hw_intf;
+	uint64_t                                      request_id;
+
+	request_id = ife_ctx->applied_req_id;
+
+	list_for_each_entry(hw_mgr_res,
+		&ife_ctx->res_list_ife_csid, list) {
+		for (i = 0; i < CAM_ISP_HW_SPLIT_MAX; i++) {
+			if (!hw_mgr_res->hw_res[i])
+				continue;
+
+			hw_intf = hw_mgr_res->hw_res[i]->hw_intf;
+			if (hw_intf->hw_ops.process_cmd) {
+				rc = hw_intf->hw_ops.process_cmd(
+					hw_intf->hw_priv,
+					CAM_IFE_CSID_SA_CONFIG,
+					&request_id,
+					sizeof(uint64_t));
+				if (rc)
+					CAM_ERR(CAM_ISP, "Failed to config sa rc:%d", rc);
+				else
+					CAM_DBG(CAM_ISP, "Config csid sa successs");
+
+				goto end;
+			}
+		}
+	}
+
+end:
+	return rc;
+}
+
 /* entry function: config_hw */
 static int cam_ife_mgr_config_hw(
 	void *hw_mgr_priv,
@@ -8341,6 +8478,17 @@ skip_bw_clk_update:
 				}
 		}
 
+		/* Config sensor analyzer for mode switch request in PROFILE_CONTINUOUS mode */
+		if (hw_update_data->mup_en &&
+			(g_ife_hw_mgr.debug_cfg.csid_sa_mode ==
+			CAM_IFE_CSID_SA_MODE_PROFILE_CONTINUOUS)) {
+			rc = cam_hw_mgr_csid_sa_config(ctx);
+			if (rc)
+				CAM_WARN(CAM_ISP,
+					"Failed to config csid rc %d, req %llu, ctx_idx=%u",
+					rc, cfg->request_id, ctx->ctx_index);
+		}
+
 		rc = cam_cdm_submit_bls(ctx->cdm_handle, cdm_cmd);
 		if (rc) {
 			CAM_ERR(CAM_ISP,
@@ -8633,6 +8781,10 @@ static int cam_ife_mgr_stop_hw(void *hw_mgr_priv, void *stop_hw_args)
 	else
 		csid_halt_type = CAM_CSID_HALT_IMMEDIATELY;
 
+	if (ctx->flags.hwfence_en) {
+		CAM_MEM_FREE(ctx->hwfence_info);
+		ctx->hwfence_info = NULL;
+	}
 	/* Note:stop resource will remove the irq mask from the hardware */
 
 	CAM_DBG(CAM_ISP, "Halting CSIDs, ctx id:%u", ctx->ctx_index);
@@ -8998,7 +9150,8 @@ static void cam_ife_hw_mgr_set_hw_debug_config(
 	csid_debug_args.set_domain_id_enabled = hw_mgr->debug_cfg.enable_csid_set_domain_id;
 	csid_debug_args.domain_id_value = hw_mgr->debug_cfg.csid_domain_id_value;
 	csid_debug_args.enable_cdr_sweep_debug = hw_mgr->debug_cfg.enable_cdr_sweep_debug;
-	csid_debug_args.enable_csid_sa_profile_mode = hw_mgr->debug_cfg.enable_csid_sa_profile_mode;
+	csid_debug_args.csid_sa_mode = hw_mgr->debug_cfg.csid_sa_mode;
+	csid_debug_args.sa_profile_count = hw_mgr->debug_cfg.sa_profile_count;
 	csid_debug_args.csid_sa_line_offset_cnt = hw_mgr->debug_cfg.csid_sa_line_offset_cnt;
 
 	if (hw_mgr->debug_cfg.is_csid_perf_cnt_enabled) {
@@ -9555,6 +9708,9 @@ static int cam_ife_mgr_release_hw(void *hw_mgr_priv,
 	CAM_MEM_FREE(ctx->sfe_bus_comp_grp);
 	ctx->vfe_bus_comp_grp = NULL;
 	ctx->sfe_bus_comp_grp = NULL;
+	CAM_MEM_FREE(ctx->hwfence_info);
+	ctx->hwfence_info = NULL;
+	ctx->flags.hwfence_en = false;
 
 	cam_packet_util_put_unique_tbl(ctx->src_tbl, ctx->dst_tbl);
 	ctx->src_tbl = NULL;
@@ -12467,6 +12623,96 @@ static int cam_isp_blob_ife_rdi_lcr_config(
 	return rc;
 }
 
+static int cam_isp_blob_hw_fence_mode_config(
+	uint32_t                                      blob_type,
+	struct cam_isp_generic_blob_info              *blob_info,
+	struct cam_isp_resource_hw_fence_config       *hw_fence_config,
+	struct cam_hw_prepare_update_args             *prepare)
+{
+	struct cam_ife_hw_mgr_ctx                 *ctx = NULL;
+	struct cam_isp_hw_mgr_res                 *hw_mgr_res;
+	struct cam_isp_port_hw_fence_config       *port_hw_fence_config;
+	struct cam_isp_prepare_hw_update_data     *prepare_hw_data;
+	struct cam_hw_intf                        *hw_intf = NULL;
+	struct cam_vfe_bus_hwfence_mode_cfg_args  mode_cfg = {0};
+	int rc = -EINVAL;
+	uint32_t i, res_id_out;
+
+	prepare_hw_data = (struct cam_isp_prepare_hw_update_data *)
+		prepare->priv;
+	ctx = prepare->ctxt_to_hw_map;
+
+	if (!g_ife_hw_mgr.isp_caps.ipcc_en) {
+		rc = -EOPNOTSUPP;
+		goto end;
+	}
+
+	if (prepare_hw_data->packet_opcode_type != CAM_ISP_PACKET_INIT_DEV) {
+		CAM_ERR(CAM_ISP,
+			"HW Fence config blob not supported for packet type: %u req: %llu ctx: %u",
+			prepare_hw_data->packet_opcode_type,
+			prepare->packet->header.request_id,
+			ctx->ctx_index);
+		goto end;
+	}
+
+	for (i = 0; i < hw_fence_config->num_res; i++) {
+		port_hw_fence_config = &hw_fence_config->port_hw_fence_config[i];
+		res_id_out = port_hw_fence_config->res_type & 0xFF;
+
+		if (res_id_out >= max_ife_out_res) {
+			CAM_ERR(CAM_ISP, "Invalid port type:%x, ctx_idx: %u",
+					port_hw_fence_config->res_type, ctx->ctx_index);
+			rc = -EINVAL;
+			goto end;
+		}
+
+		hw_mgr_res = &ctx->res_list_ife_out[res_id_out];
+		if (!hw_mgr_res) {
+			CAM_ERR(CAM_ISP, "Invalid hw_mgr_res");
+			rc = -EINVAL;
+			goto end;
+		}
+
+		mode_cfg.fencing_mode = port_hw_fence_config->fencing_mode;
+		mode_cfg.res_type = port_hw_fence_config->res_type;
+		mode_cfg.src_grp = port_hw_fence_config->src_grp;
+
+		hw_intf = g_ife_hw_mgr.ife_devices[blob_info->base_info->idx]->hw_intf;
+		if (hw_intf && hw_intf->hw_ops.process_cmd) {
+
+			rc = hw_intf->hw_ops.process_cmd(
+				hw_intf->hw_priv, CAM_ISP_HW_CMD_SET_HWFENCE_MODE,
+				&mode_cfg, sizeof(struct cam_vfe_bus_hwfence_mode_cfg_args));
+			if (rc) {
+				CAM_ERR(CAM_ISP,
+					"HW fence mode config failed res_id: %u, rc: %d, ctx_idx: %u, res_type: %u, fence_mode: %u",
+					hw_mgr_res->res_id, rc, ctx->ctx_index,
+					mode_cfg.res_type,
+					mode_cfg.fencing_mode);
+				goto end;
+			} else
+				CAM_DBG(CAM_ISP,
+					"HW fence mode: %u update for res_id: %u, ctx_idx: %u, req_id: %u",
+					port_hw_fence_config->fencing_mode,
+					port_hw_fence_config->res_type, ctx->ctx_index,
+					prepare->packet->header.request_id);
+		}
+	}
+	if (!ctx->hwfence_info) {
+		ctx->hwfence_info = CAM_MEM_ZALLOC_ARRAY(prepare->max_hw_update_entries,
+			sizeof(struct cam_sync_hwfence_info), GFP_KERNEL);
+		if (!ctx->hwfence_info) {
+			CAM_ERR(CAM_ISP, "Memory allocation failed for hwfence_info");
+			rc = -ENOMEM;
+			goto end;
+		}
+	}
+	ctx->flags.hwfence_en = true;
+end:
+	return rc;
+}
+
 static inline int cam_isp_validate_bw_limiter_blob(
 	uint32_t blob_size,
 	struct cam_isp_out_rsrc_bw_limiter_config *bw_limit_config)
@@ -14159,6 +14405,34 @@ static int cam_isp_packet_generic_blob_handler(void *user_data,
 	case CAM_COMMON_BUS_WR_CFG_BLOB: {
 		rc = cam_ife_hw_mgr_handle_common_wr_cfg_blob(ife_mgr_ctx, blob_size,
 			blob_info, blob_data, blob_type);
+	}
+		break;
+	case CAM_ISP_GENERIC_BLOB_TYPE_HWFENCE_MODE_CONFIG: {
+		struct cam_isp_resource_hw_fence_config *hw_fence_config;
+
+		if (blob_size <
+			sizeof(struct cam_isp_resource_hw_fence_config)) {
+			CAM_ERR(CAM_ISP, "Invalid blob size %u", blob_size);
+			return -EINVAL;
+		}
+		hw_fence_config = (struct cam_isp_resource_hw_fence_config *)blob_data;
+
+		if (blob_size < (sizeof(struct cam_isp_resource_hw_fence_config) +
+			(hw_fence_config->num_res - 1) *
+			sizeof(struct cam_isp_port_hw_fence_config))) {
+			CAM_ERR(CAM_ISP, "Invalid blob size %u expected %lu ctx_idx: %u",
+				blob_size,
+				sizeof(struct cam_isp_resource_hw_fence_config) +
+				(hw_fence_config->num_res - 1) *
+				sizeof(struct cam_isp_port_hw_fence_config),
+				ife_mgr_ctx->ctx_index);
+			return -EINVAL;
+		}
+
+		rc = cam_isp_blob_hw_fence_mode_config(blob_type, blob_info,
+			hw_fence_config, prepare);
+		if (rc)
+			CAM_ERR(CAM_ISP, "HW Fence update failed, rc: %d", rc);
 	}
 		break;
 	default:
@@ -15878,6 +16152,8 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 	prepare->num_in_map_entries = 0;
 	prepare->num_out_map_entries = 0;
 	prepare->num_reg_dump_buf = 0;
+	prepare_hw_data->hwfence_en = ctx->flags.hwfence_en;
+	prepare_hw_data->hwfence_info = ctx->hwfence_info;
 
 	/* Assign IFE RD for non SFE targets */
 	if (ctx->ctx_type != CAM_IFE_CTX_TYPE_SFE)
@@ -16892,6 +17168,8 @@ static int cam_ife_mgr_cmd(void *hw_mgr_priv, void *cmd_args)
 	struct cam_isp_prepare_hw_update_data *hw_update_data;
 	struct cam_isp_hw_per_req_info *per_req_info = NULL;
 	struct cam_isp_hw_drv_info *drv_info = NULL;
+	struct cam_common_hw_dump_args *ife_dump_args;
+	size_t min_len, remain_len;
 
 	if (!hw_mgr_priv || !cmd_args) {
 		CAM_ERR(CAM_ISP, "Invalid arguments");
@@ -16981,6 +17259,28 @@ static int cam_ife_mgr_cmd(void *hw_mgr_priv, void *cmd_args)
 				&isp_hw_cmd_args->u.sof_ts.prev, true);
 			break;
 		case CAM_ISP_HW_MGR_DUMP_STREAM_INFO:
+			ife_dump_args =
+				(struct cam_common_hw_dump_args *)isp_hw_cmd_args->cmd_data;
+
+			if (ife_dump_args->buf_len <= ife_dump_args->offset) {
+				CAM_WARN(CAM_ISP,
+					"IFE stream info: Dump buffer overshoot len %zu offset %zu",
+					ife_dump_args->buf_len, ife_dump_args->offset);
+				rc = -ENOSPC;
+				break;
+			}
+
+			min_len = sizeof(struct cam_common_hw_dump_header) +
+				CAM_IFE_MGR_DUMP_STREAM_INFO_NUM_WORDS * sizeof(int32_t);
+			remain_len = ife_dump_args->buf_len - ife_dump_args->offset;
+			if (remain_len < min_len) {
+				CAM_WARN(CAM_ISP,
+					"IFE stream info: Dump buffer exhaust remain %zu min %zu",
+					remain_len, min_len);
+				rc = -ENOSPC;
+				break;
+			}
+
 			rc = cam_common_user_dump_helper(
 				(void *)(isp_hw_cmd_args->cmd_data),
 				cam_ife_mgr_user_dump_stream_info, ctx,
@@ -19788,6 +20088,43 @@ DEFINE_DEBUGFS_ATTRIBUTE(cam_ife_csid_testbus_debug,
 	cam_ife_get_csid_testbus_debug,
 	cam_ife_set_csid_testbus_debug, "%16llu");
 
+/*
+ * 0:                 Continuous mode
+ * 1:                 Profile mode
+ * count, such as 6 : Profile continuous mode, will keep profile for count number frames
+ *                    after start or mode swith, then switch to continuous mode
+ */
+static int cam_ife_set_csid_sa_mode(void *data, u64 val)
+{
+	g_ife_hw_mgr.debug_cfg.csid_sa_mode = val;
+
+	if (val >= CAM_IFE_CSID_SA_MODE_PROFILE_CONTINUOUS) {
+		g_ife_hw_mgr.debug_cfg.csid_sa_mode = CAM_IFE_CSID_SA_MODE_PROFILE_CONTINUOUS;
+		g_ife_hw_mgr.debug_cfg.sa_profile_count = val;
+	}
+
+	CAM_INFO(CAM_ISP, "Set CSID SA mode value:%lld, csid_sa_mode:%u, sa_profile_count:%u",
+		val,
+		g_ife_hw_mgr.debug_cfg.csid_sa_mode,
+		g_ife_hw_mgr.debug_cfg.sa_profile_count);
+
+	return 0;
+}
+
+static int cam_ife_get_csid_sa_mode(void *data, u64 *val)
+{
+	*val = g_ife_hw_mgr.debug_cfg.csid_sa_mode;
+	CAM_INFO(CAM_ISP, "Get CSID SA mode value:%u, sa_profile_count:%u",
+		g_ife_hw_mgr.debug_cfg.csid_sa_mode,
+		g_ife_hw_mgr.debug_cfg.sa_profile_count);
+
+	return 0;
+}
+
+DEFINE_DEBUGFS_ATTRIBUTE(cam_ife_csid_sa_mode,
+	cam_ife_get_csid_sa_mode,
+	cam_ife_set_csid_sa_mode, "%16llu");
+
 static inline int cam_ife_hw_mgr_dump_irq_desc(
 	struct cam_ife_hw_mgr *hw_mgr,
 	struct cam_isp_irq_inject_param *param)
@@ -20415,9 +20752,8 @@ static int cam_ife_hw_mgr_debug_register(void)
 		&g_ife_hw_mgr.debug_cfg.force_acq_csid);
 	debugfs_create_file("toggle_no_fault_stream_err", 0644,
 		g_ife_hw_mgr.debug_cfg.dentry, NULL, &cam_ife_hw_mgr_toggle_no_fault_stream_err);
-	debugfs_create_bool("enable_csid_sa_profile_mode", 0644,
-		g_ife_hw_mgr.debug_cfg.dentry,
-		&g_ife_hw_mgr.debug_cfg.enable_csid_sa_profile_mode);
+	debugfs_create_file("csid_sa_mode", 0644,
+		g_ife_hw_mgr.debug_cfg.dentry, NULL, &cam_ife_csid_sa_mode);
 	debugfs_create_u32("csid_sa_line_offset_cnt", 0644,
 		g_ife_hw_mgr.debug_cfg.dentry,
 		&g_ife_hw_mgr.debug_cfg.csid_sa_line_offset_cnt);
@@ -20555,6 +20891,38 @@ end:
 	return dumped_len;
 }
 
+void cam_ife_hw_mgr_send_ipcc_region_info(struct cam_ife_hw_mgr *ife_hw_mgr,
+	dma_addr_t iova, size_t len)
+{
+	int j, rc;
+	struct cam_hw_intf *hw_intf;
+	struct cam_vfe_bus_ipcc_config ipcc_config;
+	uint32_t num_ipcc_clients;
+
+	ipcc_config.ipcc_reg_iova = iova;
+	ipcc_config.len = len;
+
+	for (j = 0; j < CAM_IFE_HW_NUM_MAX; j++) {
+		if (!ife_hw_mgr->ife_devices[j])
+			continue;
+
+		hw_intf = ife_hw_mgr->ife_devices[j]->hw_intf;
+		if (hw_intf && hw_intf->hw_ops.process_cmd) {
+			hw_intf->hw_ops.process_cmd(
+					hw_intf->hw_priv, CAM_ISP_HW_CMD_GET_NUM_IPCC_CLIENTS,
+					&num_ipcc_clients, sizeof(uint32_t));
+			if (num_ipcc_clients) {
+				rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+						CAM_ISP_HW_CMD_IPCC_CONFIG, &ipcc_config,
+						sizeof(struct cam_vfe_bus_ipcc_config));
+				if (rc)
+					CAM_WARN(CAM_ISP, "Failed to send ipcc config to IFE:%u",
+							hw_intf->hw_idx);
+			}
+		}
+	}
+}
+
 static void cam_ife_hw_mgr_attach_sfe_sys_cache_id(
 	bool shared, uint32_t type, uint32_t *hw_id, uint32_t num_sfe)
 {
@@ -20684,6 +21052,13 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 	struct cam_isp_hw_cap isp_cap = {0};
 	struct cam_isp_hw_path_port_map path_port_map;
 	struct cam_worker_wrapper_init_args worker_wrapper_init_para = {0};
+	size_t len;
+	dma_addr_t iova, iova_queue;
+	struct cam_vfe_bus_ipcc_config hwfenceinfo;
+	struct cam_hw_intf *hw_intf;
+	struct cam_sync_hwfence_session_initialize_params init_params;
+	uint32_t num_ipcc_clients = 0;
+	bool ipcc_enable = false;
 
 	memset(&g_ife_hw_mgr, 0, sizeof(g_ife_hw_mgr));
 	memset(&path_port_map, 0, sizeof(path_port_map));
@@ -20777,6 +21152,8 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 	g_ife_hw_mgr.isp_caps.skip_regdump_data.skip_regdump_stop_offset =
 		isp_cap.skip_regdump_data.skip_regdump_stop_offset;
 	g_ife_hw_mgr.isp_caps.out_port_data = isp_cap.out_port_data;
+	g_ife_hw_mgr.isp_caps.num_src_groups = isp_cap.num_src_groups;
+	g_ife_hw_mgr.isp_caps.ipcc_en = isp_cap.ipcc_en;
 	memset(&isp_cap, 0x0, sizeof(struct cam_isp_hw_cap));
 
 	for (i = 0; i < path_port_map.num_entries; i++) {
@@ -21014,6 +21391,7 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 	/* fill return structure */
 	hw_mgr_intf->hw_mgr_priv = &g_ife_hw_mgr;
 	hw_mgr_intf->hw_get_caps = cam_ife_mgr_get_hw_caps;
+	hw_mgr_intf->hw_get_caps_v2 = cam_ife_mgr_get_hw_caps_v2;
 	hw_mgr_intf->hw_acquire = cam_ife_mgr_acquire;
 	hw_mgr_intf->hw_start = cam_ife_mgr_start_hw;
 	hw_mgr_intf->hw_stop = cam_ife_mgr_stop_hw;
@@ -21058,6 +21436,85 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 		"CAM_ISP", NULL);
 	cam_ife_mgr_test_irq_lines_at_probe(&g_ife_hw_mgr);
 
+	if (!cam_sync_is_hw_fencing_enabled()) {
+		CAM_DBG(CAM_ISP, "HW fencing not enabled in DT, skipping synx init");
+		goto skip_hw_fence_init;
+	}
+
+	for (i = 0; i < CAM_IFE_HW_NUM_MAX; i++) {
+		if (!g_ife_hw_mgr.ife_devices[i])
+			break;
+		rc = 0;
+		iova_queue = 0;
+
+		init_params.client_core = CAM_SYNC_HW_FENCE_CLIENT_IFE0_CTX0 + i;
+		init_params.fencing_protocol = true;
+
+		hw_intf = g_ife_hw_mgr.ife_devices[i]->hw_intf;
+		if (hw_intf && hw_intf->hw_ops.process_cmd) {
+			hw_intf->hw_ops.process_cmd(
+				hw_intf->hw_priv, CAM_ISP_HW_CMD_GET_NUM_IPCC_CLIENTS,
+				&num_ipcc_clients, sizeof(uint32_t));
+			CAM_DBG(CAM_ISP, "num_ipcc_clients: %u", num_ipcc_clients);
+		}
+
+		for (j = 0; j < num_ipcc_clients; j++) {
+			init_params.signal_id = j;
+			snprintf(init_params.name, sizeof(init_params.name),
+				"HWFence_Synx_IFE_%d_%d",
+				i, j);
+
+			rc = cam_sync_initialize_hw_fence_session(&init_params);
+			if (rc) {
+				CAM_ERR(CAM_ISP, "Error cam_sync_initialize_hw_fence_session rc %d",
+				rc);
+				goto hw_fence_session_cleanup;
+			}
+			rc  = cam_smmu_map_phy_mem_in_fence_queue_region(
+				g_ife_hw_mgr.mgr_common.img_iommu_hdl,
+				init_params.fenceq_dev_addr, init_params.len, &iova_queue);
+			if (rc) {
+				CAM_ERR(CAM_ISP, "Failed to map fence queue region rc %d",
+				rc);
+				goto hw_fence_session_cleanup;
+			}
+			hwfenceinfo.client_id = init_params.client_core + init_params.signal_id;
+			hwfenceinfo.ipcc_reg_iova = iova_queue + init_params.offset;
+			hwfenceinfo.len = init_params.len - init_params.offset;
+			hwfenceinfo.ipcc_signal_id = init_params.signal_id;
+			hwfenceinfo.session_cookie = init_params.session_cookie;
+			ipcc_enable = true;
+			CAM_INFO(CAM_ISP, "hw_num %d client_id %d iova %p signal_id %d cookie 0x%x",
+				i, hwfenceinfo.client_id, hwfenceinfo.ipcc_reg_iova,
+				hwfenceinfo.ipcc_signal_id, hwfenceinfo.session_cookie);
+
+			if (hw_intf && hw_intf->hw_ops.process_cmd) {
+				rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+					CAM_ISP_HW_CMD_HWFENCE_CONFIG, &hwfenceinfo,
+					sizeof(struct cam_vfe_bus_ipcc_config));
+				if (rc)
+					CAM_WARN(CAM_ISP,
+						"Failed to send hw fence config to IFE: %u",
+						hw_intf->hw_idx);
+			}
+
+			memset(&hwfenceinfo, 0, sizeof(hwfenceinfo));
+		}
+
+		memset(&init_params, 0, sizeof(init_params));
+	}
+	if (ipcc_enable) {
+		rc = cam_smmu_map_phy_mem_region(g_ife_hw_mgr.mgr_common.img_iommu_hdl,
+			CAM_SMMU_REGION_DEVICE, 0, &iova, &len);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to map Device region mem, rc: %u", rc);
+			goto hw_fence_session_cleanup;
+		}
+
+		CAM_DBG(CAM_ISP, "Device region found, sending info to bus");
+		cam_ife_hw_mgr_send_ipcc_region_info(&g_ife_hw_mgr, iova, len);
+	}
+skip_hw_fence_init:
 	/* Allocate memory for perf counters */
 	if (g_ife_hw_mgr.isp_caps.num_ife_perf_counters) {
 		g_ife_hw_mgr.debug_cfg.ife_perf_counter_val = CAM_MEM_ZALLOC_ARRAY(
@@ -21097,6 +21554,11 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 	CAM_DBG(CAM_ISP, "Exit");
 
 	return 0;
+
+hw_fence_session_cleanup:
+	cam_sync_hw_fence_session_cleanup();
+	if (ipcc_enable)
+		cam_smmu_unmap_phy_mem_in_fence_queue_region(g_ife_hw_mgr.mgr_common.img_iommu_hdl);
 end:
 	if (rc) {
 		for (i = 0; i < CAM_IFE_CTX_MAX; i++) {
@@ -21109,7 +21571,6 @@ end:
 			g_ife_hw_mgr.ctx_pool[i].common.worker_ctx = NULL;
 		}
 	}
-
 	cam_smmu_destroy_handle(g_ife_hw_mgr.mgr_common.img_iommu_hdl_secure);
 	g_ife_hw_mgr.mgr_common.img_iommu_hdl_secure = -1;
 
@@ -21124,6 +21585,12 @@ void cam_ife_hw_mgr_deinit(void)
 	int i = 0;
 
 	cam_worker_wrapper_deinit(g_ife_hw_mgr.worker_ctx);
+	if (g_ife_hw_mgr.isp_caps.ipcc_en) {
+		cam_sync_hw_fence_session_cleanup();
+		cam_smmu_unmap_phy_mem_region(g_ife_hw_mgr.mgr_common.img_iommu_hdl,
+			CAM_SMMU_REGION_DEVICE, 0);
+	}
+
 	g_ife_hw_mgr.debug_cfg.dentry = NULL;
 	CAM_MEM_FREE(g_ife_hw_mgr.debug_cfg.sfe_perf_counter_val);
 	CAM_MEM_FREE(g_ife_hw_mgr.debug_cfg.ife_perf_counter_val);
@@ -21144,7 +21611,8 @@ void cam_ife_hw_mgr_deinit(void)
 
 	cam_smmu_destroy_handle(g_ife_hw_mgr.mgr_common.img_iommu_hdl_secure);
 	g_ife_hw_mgr.mgr_common.img_iommu_hdl_secure = -1;
-
+	/* Clean the fence queue region memory */
+	cam_smmu_unmap_phy_mem_in_fence_queue_region(g_ife_hw_mgr.mgr_common.img_iommu_hdl);
 	cam_smmu_destroy_handle(g_ife_hw_mgr.mgr_common.img_iommu_hdl);
 	g_ife_hw_mgr.mgr_common.img_iommu_hdl = -1;
 	g_ife_hw_mgr.num_caches_found = 0;

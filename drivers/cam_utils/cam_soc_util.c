@@ -3599,13 +3599,18 @@ static int cam_soc_util_get_dt_hw_standby_info(
 	if (soc_info->gpio_data && soc_info->gpio_data->cam_gpio_common_tbl)
 		count += soc_info->gpio_data->cam_gpio_common_tbl_size;
 
+	if (!of_find_property(of_node, "hw-standby-needed", NULL)) {
+		CAM_DBG(CAM_UTIL, "hw-standby-needed not present, standby feature disabled");
+		return 0;
+	}
+
 	hw_standby_info_count = of_property_count_u32_elems(of_node, "hw-standby-needed");
 	if (hw_standby_info_count == 0) {
-		CAM_DBG(CAM_UTIL, "hw standby feature disabled");
-		return 0;
+		CAM_ERR(CAM_UTIL,
+			"hw-standby-needed property present but contains no u32 elements");
+		return -EINVAL;
 	} else if (hw_standby_info_count < 0) {
-		CAM_WARN(CAM_UTIL, "hw-standby-needed property count failed: %d",
-			hw_standby_info_count);
+		CAM_ERR(CAM_UTIL, "hw-standby-needed count failed: %d", hw_standby_info_count);
 		return -EINVAL;
 	}
 
@@ -3621,7 +3626,7 @@ static int cam_soc_util_get_dt_hw_standby_info(
 		soc_info->rgltr_gpio_hw_standby, hw_standby_info_count);
 
 	if (rc) {
-		CAM_DBG(CAM_UTIL, "hw-standby-needed property get failed, rc: %d", rc);
+		CAM_ERR(CAM_UTIL, "hw-standby-needed read failed, rc: %d", rc);
 		return rc;
 	}
 
