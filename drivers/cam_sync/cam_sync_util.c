@@ -56,7 +56,6 @@ int cam_sync_put_ext_fence_payload(
 		return -EINVAL;
 	}
 
-	list_del_init(&tmp_payload->list);
 	list_add_tail(&tmp_payload->list, &sync_dev->free_ext_fence_list);
 	*ext_fence_payload = NULL;
 	spin_unlock_bh(&sync_dev->payload_lock);
@@ -848,20 +847,16 @@ void cam_sync_util_dispatch_signaled_cb(int32_t sync_obj,
 				CAM_SYNC_PAYLOAD_WORDS * sizeof(__u64),
 				event_cause);
 
-			list_del_init(&payload_info->list);
-
 			if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNC_OBJ,
 				&cam_sync_monitor_mask))
 				cam_generic_fence_update_monitor_array(sync_obj,
 					&sync_dev->table_lock, sync_dev->mon_data,
 					CAM_FENCE_OP_UNREGISTER_ON_SIGNAL);
-			/*
-			 * We can free the list node here because
-			 * sending V4L event will make a deep copy
-			 * anyway
-			 */
-			CAM_MEM_FREE(payload_info);
 		}
+
+		list_del_init(&payload_info->list);
+		/* Free unconditionally; internal HW fence objects must also release the node. */
+		CAM_MEM_FREE(payload_info);
 	}
 
 	/*

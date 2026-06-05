@@ -264,6 +264,7 @@ static int cam_sync_create_util(
 					ext_fence_info->dma_fence_info.dma_fence_fd,
 					*sync_obj, rc);
 				/* Return payload to free list on error */
+				ext_fence_info->dma_fence_info.is_valid = false;
 				list_del_init(&ext_fence_info->list);
 				cam_sync_put_ext_fence_payload(&ext_fence_info);
 				clear_bit(idx, sync_dev->bitmap);
@@ -2854,7 +2855,7 @@ static int cam_generic_fence_create_hw_fence(
 					"Invalid native fence for synx: 0x%x",
 					fence_cfg->synx_obj);
 			rc =  PTR_ERR(native_fence);
-			goto end;
+			goto free_synx;
 		}
 		rc = cam_dma_fence_get_fd(fence_cfg->name, native_fence,
 				&fence_cfg->dma_fence_fd, &dma_fence_row_idx, true);
@@ -2894,6 +2895,7 @@ free_synx: {
 		fence_cfg->synx_obj = -1;
 	}
 free_fence_payload:
+	list_del_init(&ext_fence_info->list);
 	cam_sync_put_ext_fence_payload(&ext_fence_info);
 end:
 	fence_cfg->reason_code = rc;
@@ -2959,7 +2961,7 @@ end:
 static int cam_generic_fence_handle_one_to_many_create(
 	struct cam_generic_fence_cmd_args *fence_cmd_args)
 {
-	int rc, i, merged_primary;
+	int rc, i, merged_primary = 0;
 	struct sync_child_info *child_info;
 	size_t total_computed_size = 0, current_size = 0;
 	size_t fence_cfg_size, associated_arr_size;
@@ -3243,6 +3245,7 @@ int cam_sync_hw_fence_session_cleanup(void)
 {
 	int i, j, rc = 0, ret = 0;
 	uint32_t client_entry_idx;
+	int32_t cookie = 0;
 	struct cam_sync_hw_fence_client_entries *client_entry;
 
 	if (!sync_dev->hw_fencing_en)
@@ -3254,12 +3257,12 @@ int cam_sync_hw_fence_session_cleanup(void)
 			spin_lock(hw_fence_info.hw_fence_locks[client_entry_idx]);
 			client_entry = hw_fence_info.hw_fence_tbl[client_entry_idx];
 			if (client_entry && client_entry->active) {
+				cookie = client_entry->cookie;
 				spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
 				mutex_lock(&hw_fence_info.client_bitmap_lock);
 				clear_bit(j, hw_fence_info.client_bitmaps[i]);
 				mutex_unlock(&hw_fence_info.client_bitmap_lock);
-				rc = cam_sync_deinitialize_hw_fence_session(
-					client_entry->cookie);
+				rc = cam_sync_deinitialize_hw_fence_session(cookie);
 				if (rc)
 				{
 					CAM_WARN(CAM_SYNC,
@@ -3301,7 +3304,8 @@ int cam_sync_initialize_hw_fence_session(
 			CAM_MEM_ZALLOC(map_size, GFP_KERNEL);
 		if (!hw_fence_info.client_bitmaps[init_params->client_core]) {
 			mutex_unlock(&hw_fence_info.client_bitmap_lock);
-			return -ENOMEM;
+			rc = -ENOMEM;
+			goto deinitialize_session;
 		}
 
 		bitmap_zero(hw_fence_info.client_bitmaps[init_params->client_core],
@@ -3357,6 +3361,13 @@ int cam_sync_initialize_hw_fence_session(
 				PTR_ERR(notifier));
 			rc =  PTR_ERR(notifier);
 			mutex_unlock(&sync_dev->table_lock);
+			spin_lock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+			hw_fence_info.hw_fence_tbl[client_entry_idx] = NULL;
+			spin_unlock(hw_fence_info.hw_fence_locks[client_entry_idx]);
+			mutex_lock(&hw_fence_info.client_bitmap_lock);
+			clear_bit(idx, hw_fence_info.client_bitmaps[init_params->client_core]);
+			mutex_unlock(&hw_fence_info.client_bitmap_lock);
+			CAM_MEM_FREE(client_entry);
 			goto deinitialize_session;
 		}
 		sync_dev->notifier = notifier;
@@ -4092,6 +4103,10 @@ hw_fence_info_destroy:
 	if (hw_fence_all_locks) {
 		CAM_MEM_FREE(hw_fence_all_locks);
 		hw_fence_all_locks = NULL;
+	}
+	if (sync_dev->ext_fence_info) {
+		CAM_MEM_FREE(sync_dev->ext_fence_info);
+		sync_dev->ext_fence_info = NULL;
 	}
 worker_destroy:
 	cam_worker_wrapper_deinit(sync_dev->worker_ctx);

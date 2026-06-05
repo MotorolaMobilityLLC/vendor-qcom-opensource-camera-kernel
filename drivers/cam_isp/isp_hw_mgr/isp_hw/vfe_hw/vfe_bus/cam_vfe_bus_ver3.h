@@ -406,22 +406,32 @@ struct cam_vfe_bus_ver3_vfe_out_hw_info {
  * @skip_regdump_stop_offset:        End offset for skipping reg dump
  * @client_base:                     Base address for clients
  * @client_reg_size:                 Reg size for clients
+ * @ipcc_addr_violation_shift:       Shift value for IPCC addr violation
+ * @ipcc_data_violation_shift:       Shift value for IPCC data violation
+ * @image_size_violation_shift:      Shift value for image size violation
+ * @ccif_violation_shift:            Shift value for CCIF violation
+ * @constraint_violation_shift:      Shift value for constraint violation
+ * @hwfence_cap:                     Indicate if bus support HW fence
+ * @hw_fence_base_offset:            Base offset for HW fence
+ * @hw_fence_client_offset:          Client offset for HW fence
+ * @hw_fence_ctx_offset:             Context offset for HW fence
+ * @num_ipcc_clients:                Max number of IFE Bus Clients supporting HW Fencing
+ * @ipcc_client_send_offset:         IPCC client send offset
+ * @ipcc_protocol_reg_block_size:    IPCC protocol register block size
+ * @ipcc_client_reg_block_size:      IPCC client register block size
+ * @ipcc_offset_shift:               Shift value for IPCC offset
+ * @fence_entry_size_shift:          Shift value for fence entry size
+ * @fence_offset_shift:              Shift value for fence offset
+ * @ipcc_dest_client_shift:          Shift value for IPCC destination client
+ * @ipcc_mode_config_shift:          Shift value for IPCC mode config
  * @support_consumed_addr:           Indicate if bus support consumed address
  * @support_buf_done_with_framehdr:  Indicate if bus supports frameheader to
  *                                   verify buf done
  * @comp_cfg_needed:                 Composite group config is needed for hw
- * @support_burst_limit:             flag for supporting bust limit
+ * @support_burst_limit:             Flag for supporting burst limit
  * @skip_regdump:                    Skip regdump
  * @support_dyn_offset:              Flag for supporting dynamic offset
  * @support_lossy_thresh2:           Flag for supporting lossy_thresh2 register
- * @num_ipcc_clients                 Max number of IFE Bus Clients supporting HW Fencing
- * @ipcc_addr_violation_shift        Shift value for IPCC addr violation
- * @ipcc_data_violation_shift        Shift value for IPCC data violation
- * @image_size_violation_shift       Shift value for image size violation
- * @ccif_violation_shift             Shift value for CCIF violation
- * @constraint_violation_shift       Shift value for constraint violation
- * @hwfence_cap                      Indicate if bus support HW fence
- * @hw_fence_ctx_offset              Indicate context offset for HW fence
  */
 struct cam_vfe_bus_ver3_hw_info {
 	struct cam_vfe_bus_ver3_reg_offset_bus_client client_offsets;

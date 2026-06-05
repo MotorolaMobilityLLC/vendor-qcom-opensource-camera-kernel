@@ -1323,10 +1323,11 @@ int cam_isp_add_io_buffers(struct cam_isp_io_buf_info   *io_info)
 
 	if (io_info->prepare->packet->num_io_configs && prepare_hw_data->hwfence_en) {
 		rc = cam_isp_process_hw_fences(io_info->prepare, io_info->hw_intf, io_cfg);
-		if (rc)
+		if (rc) {
 			CAM_ERR(CAM_ISP, "HW Fences could not be processed, req_id: %llu",
 				io_info->prepare->packet->header.request_id);
-
+			goto err;
+		}
 	}
 
 	for (i = 0; i < io_info->prepare->packet->num_io_configs; i++) {

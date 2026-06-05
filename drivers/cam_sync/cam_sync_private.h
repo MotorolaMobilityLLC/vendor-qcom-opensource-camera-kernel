@@ -50,7 +50,7 @@
 #define CAM_SYNC_TYPE_GROUP             1
 
 /* Maximum number of external fence payloads */
-#define CAM_SYNC_MAX_EXT_FENCE_PAYLOADS 256
+#define CAM_SYNC_MAX_EXT_FENCE_PAYLOADS 512
 
 /* Number of monitor table elements */
 #define CAM_SYNC_MONITOR_TABLE_SIZE     16
