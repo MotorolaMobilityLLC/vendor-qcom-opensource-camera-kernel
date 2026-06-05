@@ -1193,3 +1193,15 @@ bool cam_in_interrupt_context(void)
 	return in_irq();
 #endif
 }
+
+int cam_compat_dma_fence_signal_locked(struct dma_fence *fence)
+{
+#if KERNEL_VERSION(7, 0, 0) <= LINUX_VERSION_CODE
+	/* Use check_and_signal API, convert bool to int return */
+	bool already_signaled = dma_fence_check_and_signal_locked(fence);
+
+	return already_signaled ? -EINVAL : 0;
+#else
+	return dma_fence_signal_locked(fence);
+#endif
+}

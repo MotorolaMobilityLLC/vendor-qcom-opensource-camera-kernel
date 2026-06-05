@@ -21,6 +21,7 @@
 #include <linux/dma-iommu.h>
 #endif
 #include <linux/spi/spi.h>
+#include <linux/dma-fence.h>
 
 #include "cam_csiphy_dev.h"
 #include "cam_cpastop_hw.h"
@@ -200,5 +201,19 @@ void cam_mem_heap_remove_kernel_pool(void *handle);
  * Return: true if in interrupt context, false otherwise
  */
 bool cam_in_interrupt_context(void);
+
+/**
+ * cam_compat_dma_fence_signal_locked() - Signal a DMA fence
+ * @fence: The fence to signal
+ *
+ * Wraps DMA fence signaling API to handle changes across kernel versions.
+ * - < 7.0.0: Uses dma_fence_signal_locked() returning int
+ * - >= 7.0.0: Uses dma_fence_check_and_signal_locked() returning bool
+ *
+ * This wrapper always returns int for backward compatibility.
+ *
+ * Return: 0 on success, negative value if already signaled
+ */
+int cam_compat_dma_fence_signal_locked(struct dma_fence *fence);
 
 #endif /* _CAM_COMPAT_H_ */
