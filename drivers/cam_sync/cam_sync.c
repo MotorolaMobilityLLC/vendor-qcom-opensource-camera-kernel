@@ -2630,7 +2630,7 @@ end:
 	return rc;
 }
 
-int __cam_sync_update_hw_fence_queue_pntr_util_locked(
+static int __cam_sync_update_hw_fence_queue_pntr_util_locked(
 	struct cam_sync_hwfence_info *hwfence_info)
 {
 	int rc = 0;
@@ -3175,7 +3175,7 @@ static int cam_generic_fence_parser(
 	return rc;
 }
 
-void cam_sync_send_ssr_error_v4l2_event(uint32_t id, uint32_t event_cause)
+static void cam_sync_send_ssr_error_v4l2_event(uint32_t id, uint32_t event_cause)
 {
 	struct v4l2_event event;
 

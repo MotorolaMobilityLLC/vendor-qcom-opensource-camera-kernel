@@ -719,7 +719,7 @@ end:
 	return rc;
 }
 
-void __cam_dma_fence_save_previous_monitor_data(int dma_row_idx)
+static void __cam_dma_fence_save_previous_monitor_data(int dma_row_idx)
 {
 	struct cam_generic_fence_monitor_data *row_mon_data;
 	struct cam_dma_fence_row *row;

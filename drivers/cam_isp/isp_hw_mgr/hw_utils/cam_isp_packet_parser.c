@@ -903,7 +903,7 @@ static int cam_isp_io_buf_get_entries_util(
 	return 0;
 }
 
-int cam_isp_process_hw_fences(struct cam_hw_prepare_update_args *prepare,
+static int cam_isp_process_hw_fences(struct cam_hw_prepare_update_args *prepare,
 	struct cam_hw_intf    *hw_intf,
 	struct cam_buf_io_cfg *io_cfg)
 {
