@@ -7679,9 +7679,9 @@ static void cam_ife_csid_ver2_send_secure_info(
 	struct cam_csid_hw_start_args *start_args,
 	struct cam_ife_csid_ver2_hw    *csid_hw)
 {
-	struct cam_ife_csid_secure_info        secure_info;
-	struct cam_ife_csid_ver2_reg_info     *csid_reg;
-	int                                    phy_sel = 0;
+	struct cam_subdev_msg_phy_secure_params    secure_info;
+	struct cam_ife_csid_ver2_reg_info         *csid_reg;
+	int                                        phy_sel = 0;
 
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
 			csid_hw->core_info->csid_reg;
