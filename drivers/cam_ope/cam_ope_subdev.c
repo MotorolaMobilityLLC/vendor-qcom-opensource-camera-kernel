@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022, 2024-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
@@ -195,10 +195,10 @@ static int cam_ope_subdev_component_bind(struct device *dev,
 	g_ope_dev.sd.pdev = pdev;
 	g_ope_dev.sd.internal_ops = &cam_ope_subdev_internal_ops;
 	g_ope_dev.sd.close_seq_prior = CAM_SD_CLOSE_MEDIUM_PRIORITY;
-	rc = cam_subdev_probe(&g_ope_dev.sd, pdev, OPE_DEV_NAME,
-		CAM_OPE_DEVICE_TYPE);
+
+	rc = cam_subdev_node_create(&g_ope_dev.sd);
 	if (rc) {
-		CAM_ERR(CAM_OPE, "OPE cam_subdev_probe failed:%d", rc);
+		CAM_ERR(CAM_OPE, "OPE node create failed: %d", rc);
 		return rc;
 	}
 
@@ -241,6 +241,15 @@ static int cam_ope_subdev_component_bind(struct device *dev,
 	mutex_init(&g_ope_dev.ope_lock);
 
 	node->sd_handler = cam_ope_subdev_close_internal;
+
+	rc = cam_subdev_probe(&g_ope_dev.sd, pdev, OPE_DEV_NAME,
+		CAM_OPE_DEVICE_TYPE);
+	if (rc) {
+		CAM_ERR(CAM_OPE, "OPE cam_subdev_probe failed:%d", rc);
+		i = OPE_CTX_MAX;
+		goto probe_fail;
+	}
+
 	CAM_DBG(CAM_OPE, "Subdev component bound successfully");
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
@@ -248,13 +257,15 @@ static int cam_ope_subdev_component_bind(struct device *dev,
 
 	return rc;
 
+probe_fail:
+	cam_node_deinit((struct cam_node *)g_ope_dev.sd.token);
 ctx_fail:
 	for (--i; i >= 0; i--)
 		cam_ope_context_deinit(&g_ope_dev.ctx_ope[i]);
 hw_init_fail:
 	CAM_MEM_FREE(hw_mgr_intf);
 hw_alloc_fail:
-	cam_subdev_remove(&g_ope_dev.sd);
+	cam_subdev_node_destroy(&g_ope_dev.sd);
 	return rc;
 }
 

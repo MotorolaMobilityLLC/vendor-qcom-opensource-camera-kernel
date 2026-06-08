@@ -174,9 +174,10 @@ static int __cam_pp_subdev_component_bind(struct device *dev,
 
 	subdev->sd.internal_ops = &cam_pp_subdev_internal_ops;
 	subdev->sd.close_seq_prior = CAM_SD_CLOSE_MEDIUM_PRIORITY;
-	rc = cam_subdev_probe(&subdev->sd, pdev, subdev->subdev_cfg->name, subdev->subdev_type);
+
+	rc = cam_subdev_node_create(&subdev->sd);
 	if (rc) {
-		CAM_ERR(CAM_PP, "Post processor subdev probe failed for %s",
+		CAM_ERR(CAM_PP, "Post processor node create failed for %s",
 			subdev->subdev_cfg->name);
 		goto err;
 	}
@@ -188,7 +189,7 @@ static int __cam_pp_subdev_component_bind(struct device *dev,
 		CAM_ERR(CAM_PP,
 			"Mem Allocation failed for PP base context for %s max_contexts: %u",
 			subdev->subdev_cfg->name, subdev->subdev_cfg->max_supported_streams);
-		goto unregister;
+		goto free_node;
 	}
 
 	subdev->ctx_pp = CAM_MEM_ZALLOC_ARRAY(subdev->subdev_cfg->max_supported_streams,
@@ -199,7 +200,7 @@ static int __cam_pp_subdev_component_bind(struct device *dev,
 			subdev->subdev_cfg->name, subdev->subdev_cfg->max_supported_streams);
 		CAM_MEM_FREE(subdev->ctx);
 		subdev->ctx = NULL;
-		goto unregister;
+		goto free_node;
 	}
 
 	rc = cam_pp_hw_mgr_init(subdev->subdev_cfg, pdev->dev.of_node,
@@ -227,7 +228,7 @@ static int __cam_pp_subdev_component_bind(struct device *dev,
 	if (rc) {
 		CAM_ERR(CAM_PP, "PP node init failed for %s with rc: %d",
 			subdev->subdev_cfg->name, rc);
-		goto all_ctx_deinit;
+		goto ctx_deinit;
 	}
 
 	node->sd_handler = __cam_pp_subdev_close_internal;
@@ -236,6 +237,13 @@ static int __cam_pp_subdev_component_bind(struct device *dev,
 
 	mutex_init(&subdev->pp_mutex);
 
+	rc = cam_subdev_probe(&subdev->sd, pdev, subdev->subdev_cfg->name, subdev->subdev_type);
+	if (rc) {
+		CAM_ERR(CAM_PP, "Post processor subdev probe failed for %s",
+			subdev->subdev_cfg->name);
+		goto probe_fail;
+	}
+
 	CAM_DBG(CAM_PP, "%s component bound successfully", subdev->subdev_cfg->name);
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
@@ -243,8 +251,8 @@ static int __cam_pp_subdev_component_bind(struct device *dev,
 
 	return 0;
 
-all_ctx_deinit:
-	i = subdev->subdev_cfg->max_supported_streams;
+probe_fail:
+	cam_node_deinit((struct cam_node *)subdev->sd.token);
 ctx_deinit:
 	for (--i; i >= 0; i--)
 		cam_pp_context_deinit(&subdev->ctx_pp[i]);
@@ -254,8 +262,8 @@ free_ctx_data:
 	CAM_MEM_FREE(subdev->ctx_pp);
 	subdev->ctx = NULL;
 	subdev->ctx_pp = NULL;
-unregister:
-	cam_subdev_remove(&subdev->sd);
+free_node:
+	cam_subdev_node_destroy(&subdev->sd);
 err:
 	return rc;
 }

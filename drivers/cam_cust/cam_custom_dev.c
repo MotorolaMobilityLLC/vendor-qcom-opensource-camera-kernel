@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
@@ -131,10 +131,9 @@ static int cam_custom_component_bind(struct device *dev,
 	}
 #endif
 
-	rc = cam_subdev_probe(&g_custom_dev.sd, pdev, CAM_CUSTOM_DEV_NAME,
-		CAM_CUSTOM_DEVICE_TYPE);
+	rc = cam_subdev_node_create(&g_custom_dev.sd);
 	if (rc) {
-		CAM_ERR(CAM_CUSTOM, "Custom device cam_subdev_probe failed!");
+		CAM_ERR(CAM_CUSTOM, "Custom node create failed!");
 		goto err;
 	}
 	node = (struct cam_node *) g_custom_dev.sd.token;
@@ -144,7 +143,7 @@ static int cam_custom_component_bind(struct device *dev,
 		&hw_mgr_intf, &iommu_hdl);
 	if (rc != 0) {
 		CAM_ERR(CAM_CUSTOM, "Can not initialized Custom HW manager!");
-		goto unregister;
+		goto node_fail;
 	}
 
 	for (i = 0; i < CAM_CUSTOM_HW_MAX_INSTANCES; i++) {
@@ -155,7 +154,7 @@ static int cam_custom_component_bind(struct device *dev,
 			i, iommu_hdl);
 		if (rc) {
 			CAM_ERR(CAM_CUSTOM, "Custom context init failed!");
-			goto unregister;
+			goto ctx_init_fail;
 		}
 	}
 
@@ -163,7 +162,7 @@ static int cam_custom_component_bind(struct device *dev,
 		CAM_CUSTOM_HW_MAX_INSTANCES, CAM_CUSTOM_DEV_NAME);
 	if (rc) {
 		CAM_ERR(CAM_CUSTOM, "Custom HW node init failed!");
-		goto unregister;
+		goto ctx_init_fail;
 	}
 
 	node->sd_handler = cam_custom_subdev_close_internal;
@@ -172,14 +171,28 @@ static int cam_custom_component_bind(struct device *dev,
 
 	mutex_init(&g_custom_dev.custom_dev_mutex);
 
+	rc = cam_subdev_probe(&g_custom_dev.sd, pdev, CAM_CUSTOM_DEV_NAME,
+		CAM_CUSTOM_DEVICE_TYPE);
+	if (rc) {
+		CAM_ERR(CAM_CUSTOM, "Custom device cam_subdev_probe failed!");
+		goto probe_fail;
+	}
+
 	CAM_DBG(CAM_CUSTOM, "%s component bound successfully", pdev->name);
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(pdev->name, microsec);
 
 	return 0;
-unregister:
-	rc = cam_subdev_remove(&g_custom_dev.sd);
+probe_fail:
+	cam_node_deinit((struct cam_node *)g_custom_dev.sd.token);
+ctx_init_fail:
+	for (--i; i >= 0; i--) {
+		if (cam_custom_dev_context_deinit(&g_custom_dev.ctx_custom[i]))
+			CAM_ERR(CAM_CUSTOM, "Custom context %d deinit failed", i);
+	}
+node_fail:
+	cam_subdev_node_destroy(&g_custom_dev.sd);
 err:
 	return rc;
 }

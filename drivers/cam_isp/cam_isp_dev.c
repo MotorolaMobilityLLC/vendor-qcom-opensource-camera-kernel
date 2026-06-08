@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
@@ -199,31 +199,25 @@ static int cam_isp_dev_component_bind(struct device *dev,
 
 	g_isp_dev.sd.internal_ops = &cam_isp_subdev_internal_ops;
 	g_isp_dev.sd.close_seq_prior = CAM_SD_CLOSE_HIGH_PRIORITY;
-	/* Initialize the v4l2 subdevice first. (create cam_node) */
 	if (strnstr(compat_str, "ife", strlen(compat_str))) {
-		rc = cam_subdev_probe(&g_isp_dev.sd, pdev, CAM_ISP_DEV_NAME,
-		CAM_IFE_DEVICE_TYPE);
 		g_isp_dev.isp_device_type = CAM_IFE_DEVICE_TYPE;
 		g_isp_dev.max_context = CAM_IFE_CTX_MAX;
 	} else if (strnstr(compat_str, "mc_tfe", strlen(compat_str))) {
-		rc  = cam_subdev_probe(&g_isp_dev.sd, pdev, CAM_ISP_DEV_NAME,
-		CAM_TFE_MC_DEVICE_TYPE);
 		g_isp_dev.isp_device_type = CAM_TFE_MC_DEVICE_TYPE;
 		g_isp_dev.max_context = CAM_IFE_CTX_MAX;
 	} else if (strnstr(compat_str, "tfe", strlen(compat_str))) {
-		rc = cam_subdev_probe(&g_isp_dev.sd, pdev, CAM_ISP_DEV_NAME,
-		CAM_TFE_DEVICE_TYPE);
 		g_isp_dev.sd.msg_cb = cam_isp_subdev_handle_message;
 		g_isp_dev.isp_device_type = CAM_TFE_DEVICE_TYPE;
 		g_isp_dev.max_context = CAM_TFE_CTX_MAX;
-	} else  {
+	} else {
 		CAM_ERR(CAM_ISP, "Invalid ISP hw type %s", compat_str);
 		rc = -EINVAL;
 		goto err;
 	}
 
+	rc = cam_subdev_node_create(&g_isp_dev.sd);
 	if (rc) {
-		CAM_ERR(CAM_ISP, "ISP cam_subdev_probe failed!");
+		CAM_ERR(CAM_ISP, "ISP node create failed!");
 		goto err;
 	}
 	node = (struct cam_node *) g_isp_dev.sd.token;
@@ -236,7 +230,7 @@ static int cam_isp_dev_component_bind(struct device *dev,
 		CAM_ERR(CAM_ISP,
 			"Mem Allocation failed for ISP base context");
 		rc = -ENOMEM;
-		goto unregister;
+		goto free_node;
 	}
 
 	g_isp_dev.ctx_isp = CAM_MEM_ZALLOC_ARRAY(g_isp_dev.max_context,
@@ -248,7 +242,7 @@ static int cam_isp_dev_component_bind(struct device *dev,
 		CAM_MEM_FREE(g_isp_dev.ctx);
 		g_isp_dev.ctx = NULL;
 		rc = -ENOMEM;
-		goto unregister;
+		goto free_node;
 	}
 
 	rc = cam_isp_hw_mgr_init(compat_str, &hw_mgr_intf, &iommu_hdl,
@@ -267,7 +261,7 @@ static int cam_isp_dev_component_bind(struct device *dev,
 			g_isp_dev.isp_device_type, iommu_hdl);
 		if (rc) {
 			CAM_ERR(CAM_ISP, "ISP context init failed!");
-			goto free_mem;
+			goto ctx_init_fail;
 		}
 	}
 
@@ -279,7 +273,7 @@ static int cam_isp_dev_component_bind(struct device *dev,
 
 	if (rc) {
 		CAM_ERR(CAM_ISP, "ISP node init failed!");
-		goto free_mem;
+		goto deinit_ctx;
 	}
 
 	node->sd_handler = cam_isp_subdev_close_internal;
@@ -297,7 +291,14 @@ static int cam_isp_dev_component_bind(struct device *dev,
 	rc = cam_vmrm_populate_driver_node_info(&driver_node);
 	if (rc) {
 		CAM_ERR(CAM_VMRM, " isp driver node populate failed: %d", rc);
-		goto free_mem;
+		goto probe_fail;
+	}
+
+	rc = cam_subdev_probe(&g_isp_dev.sd, pdev, CAM_ISP_DEV_NAME,
+		g_isp_dev.isp_device_type);
+	if (rc) {
+		CAM_ERR(CAM_ISP, "ISP cam_subdev_probe failed!");
+		goto probe_fail;
 	}
 
 	CAM_DBG(CAM_ISP, "Component bound successfully");
@@ -307,14 +308,28 @@ static int cam_isp_dev_component_bind(struct device *dev,
 
 	return 0;
 
+probe_fail:
+	cam_node_deinit((struct cam_node *)g_isp_dev.sd.token);
+deinit_ctx:
+	for (i = 0; i < g_isp_dev.max_context; i++) {
+		if (cam_isp_context_deinit(&g_isp_dev.ctx_isp[i]))
+			CAM_ERR(CAM_ISP, "ISP context %d deinit failed", i);
+	}
+	goto deinit_hw;
+ctx_init_fail:
+	for (--i; i >= 0; i--) {
+		if (cam_isp_context_deinit(&g_isp_dev.ctx_isp[i]))
+			CAM_ERR(CAM_ISP, "ISP context %d deinit failed", i);
+	}
+deinit_hw:
+	cam_isp_hw_mgr_deinit(compat_str);
 free_mem:
 	CAM_MEM_FREE(g_isp_dev.ctx);
 	g_isp_dev.ctx = NULL;
 	CAM_MEM_FREE(g_isp_dev.ctx_isp);
 	g_isp_dev.ctx_isp = NULL;
-
-unregister:
-	cam_subdev_remove(&g_isp_dev.sd);
+free_node:
+	cam_subdev_node_destroy(&g_isp_dev.sd);
 err:
 	return rc;
 }

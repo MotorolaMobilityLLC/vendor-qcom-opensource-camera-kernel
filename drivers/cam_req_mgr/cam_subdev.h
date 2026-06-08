@@ -195,6 +195,30 @@ void cam_subdev_notify_message(u32 subdev_type,
 		void *data);
 
 /**
+ * cam_subdev_node_create()
+ *
+ * @brief:      Allocate and assign the cam_node for a subdevice. Must be
+ *              called before cam_subdev_probe() when the node is needed
+ *              prior to subdev registration.
+ *
+ * @sd:         Camera subdevice object
+ *
+ */
+int cam_subdev_node_create(struct cam_subdev *sd);
+
+/**
+ * cam_subdev_node_destroy()
+ *
+ * @brief:      Free the cam_node allocated by cam_subdev_node_create() and
+ *              clear the sd->token pointer. Call this on any error path where
+ *              cam_subdev_probe() was not reached or failed.
+ *
+ * @sd:         Camera subdevice object
+ *
+ */
+void cam_subdev_node_destroy(struct cam_subdev *sd);
+
+/**
  * cam_subdev_probe()
  *
  * @brief:      Camera Subdevice node probe function for v4l2 setup
