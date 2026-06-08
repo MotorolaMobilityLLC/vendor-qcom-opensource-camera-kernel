@@ -821,7 +821,6 @@ static int tpg_hw_apply_req_from_waiting_queue_locked(
 	struct list_head *pos = NULL, *pos_next = NULL;
 	struct tpg_hw_request *req = NULL;
 	struct tpg_hw_request *prev_req = NULL;
-	bool first_req = true;
 
 	if (!hw) {
 		CAM_ERR(CAM_TPG, "Invalid Params");
@@ -830,8 +829,7 @@ static int tpg_hw_apply_req_from_waiting_queue_locked(
 
 	list_for_each_safe(pos, pos_next, &hw->waiting_request_q) {
 		req = list_entry(pos, struct tpg_hw_request, list);
-		if (first_req) {
-			first_req = false;
+		if (is_post_flush) {
 			if (req->request_type != TPG_HW_REQ_TYPE_NOP)
 				hw->settings_update = 1;
 		}
