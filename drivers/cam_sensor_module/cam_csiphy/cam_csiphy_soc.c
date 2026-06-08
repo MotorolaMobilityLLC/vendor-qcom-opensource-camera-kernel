@@ -128,6 +128,53 @@ int32_t cam_csiphy_common_status_reg_dump(struct csiphy_device *csiphy_dev,
 			buffer[reg_id] = val;
 	}
 
+	/*
+	 * For 2-phase (DPHY) mode, capture 2PHASE_STATUS8 and STATUS9 for
+	 * each data lane (LN0-LN3) and the clock lane, using the same lane
+	 * base offset calculation as cam_csiphy_dump_status_reg():
+	 *   lane0_base = phy_base + csiphy_2ph_status0_offset
+	 *   laneN_base = lane(N-1)_base + size_offset_betn_lanes
+	 *   clk_base   = lane3_base + size_offset_betn_lanes / 2
+	 * STATUS8 is at lane_base + (8 * 4), STATUS9 at lane_base + (9 * 4).
+	 */
+	if (!g_phy_data[csiphy_dev->soc_info.index].is_3phase) {
+		struct cam_cphy_dphy_status_reg_params_t *status_regs =
+			csiphy_reg->status_reg_params;
+		void __iomem *lane0_base, *lane1_base, *lane2_base,
+			     *lane3_base, *clk_base;
+
+		/* Capture combo mode status for qmargin reporting */
+		csiphy_dev->qmargin_data.is_combo_mode = csiphy_dev->combo_mode;
+
+		lane0_base = phy_base + status_regs->csiphy_2ph_status0_offset;
+		lane1_base = lane0_base + csiphy_reg->size_offset_betn_lanes;
+		lane2_base = lane1_base + csiphy_reg->size_offset_betn_lanes;
+		lane3_base = lane2_base + csiphy_reg->size_offset_betn_lanes;
+		clk_base   = lane3_base + (csiphy_reg->size_offset_betn_lanes / 2);
+
+		csiphy_dev->qmargin_data.ln_2ph_calibration_status[0] =
+			cam_io_r(lane0_base + status_regs->csiphy_2ph_cal_status_offset);
+		csiphy_dev->qmargin_data.ln_2ph_calibration_status[1] =
+			cam_io_r(lane1_base + status_regs->csiphy_2ph_cal_status_offset);
+		csiphy_dev->qmargin_data.ln_2ph_calibration_status[2] =
+			cam_io_r(lane2_base + status_regs->csiphy_2ph_cal_status_offset);
+		csiphy_dev->qmargin_data.ln_2ph_calibration_status[3] =
+			cam_io_r(lane3_base + status_regs->csiphy_2ph_cal_status_offset);
+		csiphy_dev->qmargin_data.ln_2ph_calibration_status[4] =
+			cam_io_r(clk_base   + status_regs->csiphy_2ph_cal_status_offset);
+
+		csiphy_dev->qmargin_data.ln_2ph_deskew_cal_code[0] =
+			cam_io_r(lane0_base + status_regs->csiphy_2ph_cal_code_offset);
+		csiphy_dev->qmargin_data.ln_2ph_deskew_cal_code[1] =
+			cam_io_r(lane1_base + status_regs->csiphy_2ph_cal_code_offset);
+		csiphy_dev->qmargin_data.ln_2ph_deskew_cal_code[2] =
+			cam_io_r(lane2_base + status_regs->csiphy_2ph_cal_code_offset);
+		csiphy_dev->qmargin_data.ln_2ph_deskew_cal_code[3] =
+			cam_io_r(lane3_base + status_regs->csiphy_2ph_cal_code_offset);
+		csiphy_dev->qmargin_data.ln_2ph_deskew_cal_code[4] =
+			cam_io_r(clk_base   + status_regs->csiphy_2ph_cal_code_offset);
+	}
+
 	return rc;
 }
 

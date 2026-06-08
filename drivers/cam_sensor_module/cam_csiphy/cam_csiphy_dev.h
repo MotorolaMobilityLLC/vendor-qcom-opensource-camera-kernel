@@ -58,10 +58,41 @@
 #define CSIPHY_STANDARD_CHANNEL_PARAMS   BIT(13)
 #define CSIPHY_DNP_PARAMS                BIT(14)
 #define CSIPHY_2PH_SEC_CLK_LN_SETTINGS   BIT(15)
+#define CSIPHY_2PH_QMARGIN_DATA          BIT(16)
+
+/*
+ * Qmargin destination field ID encoded in bits [19:17] of csiphy_param_type.
+ * Only meaningful when CSIPHY_2PH_QMARGIN_DATA is also set.
+ * hwreg tables use the composite macros below so the core dispatch function
+ * never needs to compare raw register offsets.
+ */
+#define CSIPHY_QMARGIN_FIELD_SHIFT       28
+#define CSIPHY_QMARGIN_FIELD_MASK        (0xFU << CSIPHY_QMARGIN_FIELD_SHIFT)
+
+enum csiphy_qmargin_field_id {
+	CSIPHY_QMARGIN_FIELD_PGM_DELAY  = 1,
+	CSIPHY_QMARGIN_FIELD_DESKEW_CAL_MODE  = 2,
+	CSIPHY_QMARGIN_FIELD_DESKEW_CAL_OFFSET  = 3,
+	CSIPHY_QMARGIN_FIELD_DESKEW_CAL_LIMIT  = 4,
+};
+
+#define CSIPHY_2PH_QMARGIN_PGM_DELAY \
+	(CSIPHY_2PH_QMARGIN_DATA | \
+	 (CSIPHY_QMARGIN_FIELD_PGM_DELAY << CSIPHY_QMARGIN_FIELD_SHIFT))
+#define CSIPHY_2PH_QMARGIN_DESKEW_CAL_MODE \
+	(CSIPHY_2PH_QMARGIN_DATA | \
+	 (CSIPHY_QMARGIN_FIELD_DESKEW_CAL_MODE << CSIPHY_QMARGIN_FIELD_SHIFT))
+#define CSIPHY_2PH_QMARGIN_DESKEW_CAL_OFFSET \
+	(CSIPHY_2PH_QMARGIN_DATA | \
+	 (CSIPHY_QMARGIN_FIELD_DESKEW_CAL_OFFSET << CSIPHY_QMARGIN_FIELD_SHIFT))
+#define CSIPHY_2PH_QMARGIN_DESKEW_CAL_LIMIT \
+	(CSIPHY_2PH_QMARGIN_DATA | \
+	 (CSIPHY_QMARGIN_FIELD_DESKEW_CAL_LIMIT << CSIPHY_QMARGIN_FIELD_SHIFT))
 
 #define CSIPHY_MAX_INSTANCES_PER_PHY     3
 
 #define CAM_CSIPHY_MAX_DPHY_LANES            4
+#define CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES     5
 #define CAM_CSIPHY_MAX_CPHY_LANES            3
 #define CAM_CSIPHY_MAX_DPHY_CLK_LANES        2
 #define CAM_CSIPHY_MAX_CPHY_DPHY_COMBO_LN    3
@@ -165,6 +196,8 @@ struct cam_csiphy_aon_sel_params_t {
  * struct cam_cphy_dphy_status_reg_params_t
  * @csiphy_3ph_status0_offset              : CSIPhy 3ph status addr
  * @csiphy_2ph_status0_offset              : CSIPhy 2ph status addr
+ * @csiphy_2ph_cal_status_offset           : CSIPhy 2ph per-lane calibration status offset (STATUS8)
+ * @csiphy_2ph_cal_code_offset             : CSIPhy 2ph per-lane deskew cal code offset (STATUS9)
  * @refgen_offset                          : Refgen offset
  * @cphy_lane_status                       : CPHY Lane status6 register offsets for each lane
  * @csiphy_3ph_status_size                 : CSIPhy 3ph status registers size
@@ -173,6 +206,8 @@ struct cam_csiphy_aon_sel_params_t {
 struct cam_cphy_dphy_status_reg_params_t {
 	uint32_t csiphy_3ph_status0_offset;
 	uint32_t csiphy_2ph_status0_offset;
+	uint32_t csiphy_2ph_cal_status_offset;
+	uint32_t csiphy_2ph_cal_code_offset;
 	uint32_t refgen_status_offset;
 	uint32_t cphy_lane_status[CAM_CSIPHY_MAX_CPHY_LANES];
 	uint16_t csiphy_3ph_status_size;
@@ -411,6 +446,7 @@ struct cam_csiphy_dev_cdr_sweep_params {
  *
  * @csi2_rx_status       : RX status register value of CSID PHY is
  *                         connected to
+ * @csi2_rx_status_2     : CSI2 RX status 2 register value
  * @csi2_total_crc_err   : Total CRC errors seen by CSID while
  *                         streaming
  * @csi2_total_pkts_rcvd : Total packets received by CSID while
@@ -421,6 +457,7 @@ struct cam_csiphy_dev_cdr_sweep_params {
  */
 struct csiphy_qmargin_csid_output {
 	uint32_t csi2_rx_status;
+	uint32_t csi2_rx_status_2;
 	uint32_t csi2_total_crc_err;
 	uint32_t csi2_total_pkts_rcvd;
 	bool csi2_err_seen;
@@ -428,14 +465,39 @@ struct csiphy_qmargin_csid_output {
 };
 
 /**
+ * struct csiphy_dphy_qmargin_config - Per-lane 2-phase (DPHY) qmargin config
+ *
+ * @regs            : Register definition (addr, data, delay, param_type)
+ * @lane_idx        : Lane index (0-3 for data lanes, 4 for clock lane)
+ * @is_2ph_clk_lane : 1 if this is a clock lane, 0 if data lane
+ * @is_lane_enable  : 1 if this lane is enabled/active
+ */
+struct csiphy_dphy_qmargin_config {
+	struct csiphy_reg_t regs;
+	uint32_t lane_idx;
+	bool is_2ph_clk_lane;
+	bool is_lane_enable;
+};
+
+/**
  * struct csiphy_qmargin_sweep_data
  *
  * @qmargin_csid_output         : Set of CSID register values sent over
  *                                by CSID through cam_subdev_notify_message
- * @cdr_regs                    : Default CDR values needed by Qmargin
+ * @cdr_regs                    : Default CDR values needed by Qmargin (3-phase)
  * @csiphy_qmargin_output_regs  : Register values needed by Qmargin to
  *                                determine sweep results
- * @bw                          : BW at which PHY is streaming at
+ * @bw                          : BW at which PHY is streaming at (3-phase)
+ * @pgm_delay                   : PGM delay config for data and clock lanes (2-phase)
+ * @deskew_cal_mode               : Deskew CTRL23 config per lane (2-phase)
+ * @deskew_cal_offset               : Deskew CTRL24 config per lane (2-phase)
+ * @deskew_cal_limit               : Deskew CTRL25 config per lane (2-phase)
+ * @is_combo_mode               : 1 if operating in combo mode
+ * @lane_cnt                    : number of active DPHY lanes
+ * @ln_2ph_calibration_status   : 2PHASE_STATUS8 per DPHY lane (indices 0-3 for
+ *                                data lanes, index 4 for clock lane)
+ * @ln_2ph_deskew_cal_code       : 2PHASE_STATUS9 per DPHY lane (indices 0-3 for
+ *                                data lanes, index 4 for clock lane)
  */
 struct csiphy_qmargin_sweep_data {
 	struct csiphy_qmargin_csid_output qmargin_csid_output;
@@ -443,6 +505,14 @@ struct csiphy_qmargin_sweep_data {
 	unsigned int csiphy_qmargin_output_regs[
 		CSIPHY_QMARGIN_CMN_STATUS_REG_COUNT];
 	uint64_t bw;
+	struct csiphy_dphy_qmargin_config pgm_delay[CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES];
+	struct csiphy_dphy_qmargin_config deskew_cal_mode[CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES];
+	struct csiphy_dphy_qmargin_config deskew_cal_offset[CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES];
+	struct csiphy_dphy_qmargin_config deskew_cal_limit[CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES];
+	uint32_t is_combo_mode;
+	uint8_t  lane_cnt;
+	uint32_t ln_2ph_calibration_status[CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES];
+	uint32_t ln_2ph_deskew_cal_code[CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES];
 };
 
 /**

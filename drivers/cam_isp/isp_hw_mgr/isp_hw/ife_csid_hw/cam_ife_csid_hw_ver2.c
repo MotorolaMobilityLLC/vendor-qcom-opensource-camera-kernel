@@ -458,6 +458,8 @@ static void cam_ife_csid_ver2_send_cdr_sweep_csi2_rx_vals(
 	csid_cdr_sweep_info.csi2_rx_status = csi2_rx_val ? csi2_rx_val :
 		cam_io_r_mb(base + csi2_reg->irq_status_addr[
 			CAM_IFE_CSID_RX_IRQ_STATUS_REG0]);
+	csid_cdr_sweep_info.csi2_rx_status_2 = cam_io_r_mb(base +
+		csi2_reg->irq_status_addr[CAM_IFE_CSID_RX2_IRQ_STATUS_REG1]);
 	csid_cdr_sweep_info.lane_cfg = csid_hw->rx_cfg.lane_cfg;
 	csid_cdr_sweep_info.epd_enabled = csid_hw->rx_cfg.epd_supported;
 	csid_cdr_sweep_info.csi2_err_seen = (csi2_rx_val != 0);

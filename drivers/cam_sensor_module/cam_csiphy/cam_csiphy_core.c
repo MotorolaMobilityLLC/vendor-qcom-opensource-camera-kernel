@@ -42,27 +42,16 @@
 #define CSIPHY_QMARGIN_DEFAULT_STR   "default"
 #define SETTLE_CNT_ADJUSTMENT_OFFSET 10
 
-struct g_csiphy_data {
-	void __iomem                     *base_address;
-	uint64_t                          data_rate_aux_mask;
-	struct cam_csiphy_aon_sel_params_t *aon_sel_param;
-	struct csiphy_qmargin_sweep_data *qmargin_data;
-	uint32_t                          cpas_handle;
-	uint32_t                          computed_cdr_value;
-	uint32_t                          aon_cam_id;
-	uint8_t                           is_3phase;
-	bool                              is_configured_for_main;
-};
-
 struct csiphy_lane_settings_param {
 	uint32_t num_offsets;
 	uint32_t lane_reg_offset;
 	struct csiphy_reg_t *reg_array;
+	bool is_2ph_clk_lane;
 };
 
 static DEFINE_MUTEX(active_csiphy_cnt_mutex);
 static DEFINE_MUTEX(main_aon_selection);
-static struct g_csiphy_data g_phy_data[MAX_CSIPHY] = {0};
+struct g_csiphy_data g_phy_data[MAX_CSIPHY] = {0};
 static int active_csiphy_hw_cnt;
 static char csiphy_onthego_regs[20];
 static int csiphy_onthego_reg_count[MAX_CSIPHY];
@@ -200,29 +189,53 @@ static int csiphy_qmargin_get_defaults(char *buffer, int phy_idx)
 	char *p = buffer;
 	struct csiphy_reg_t *cdr_regs;
 	struct csiphy_qmargin_csid_output *qmargin_csid_output;
+	struct csiphy_qmargin_sweep_data *qmargin_data;
 
 	if (!g_phy_data[phy_idx].qmargin_data) {
 		CAM_ERR(CAM_CSIPHY, "Invalid PHY idx: %u", phy_idx);
 		return 0;
 	}
 
-	cdr_regs = &g_phy_data[phy_idx].qmargin_data->cdr_regs[0];
-	qmargin_csid_output = &(g_phy_data[phy_idx].qmargin_data->qmargin_csid_output);
+	qmargin_data = g_phy_data[phy_idx].qmargin_data;
+	cdr_regs = &qmargin_data->cdr_regs[0];
+	qmargin_csid_output = &qmargin_data->qmargin_csid_output;
 
-	if (g_phy_data[phy_idx].qmargin_data->bw != 0) {
+	if (g_phy_data[phy_idx].is_3phase) {
+		/* CPHY: print BW, EPD, and CDR defaults */
+		if (qmargin_data->bw != 0) {
+			bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
+				"PHY%d_BW: %llu\n", phy_idx, qmargin_data->bw);
+			bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
+				"PHY%d_EPD_ENABLED: %s\n", phy_idx,
+				CAM_BOOL_TO_YESNO(qmargin_csid_output->epd_enabled));
+		}
+		for (i = 0; i < CAM_CSIPHY_MAX_CPHY_LANES; i++) {
+			if (!cdr_regs[i].reg_addr)
+				return bytes_written;
+
+			bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
+				"PHY%d_CDR_%d, ADDR: 0x%x, DEFAULT: 0x%x\n",
+				phy_idx, i, cdr_regs[i].reg_addr, cdr_regs[i].reg_data);
+		}
+	} else {
 		bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
-			"PHY%d_BW: 0x%llx\n", phy_idx,
-			g_phy_data[phy_idx].qmargin_data->bw);
+			"PHY%d_NUM_LANES: %d\n", phy_idx, qmargin_data->lane_cnt);
 		bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
 			"PHY%d_EPD_ENABLED: %s\n", phy_idx,
 			CAM_BOOL_TO_YESNO(qmargin_csid_output->epd_enabled));
-	}
-	for (i = 0; i < CAM_CSIPHY_MAX_CPHY_LANES; i++) {
-		if (!cdr_regs[i].reg_addr)
-			return bytes_written;
 		bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
-			"PHY%d_CDR_%d, ADDR: 0x%x, DEFAULT: 0x%x\n",
-			phy_idx, i, cdr_regs[i].reg_addr, cdr_regs[i].reg_data);
+			"PHY%d_BW: %llu\n", phy_idx, qmargin_data->bw);
+		/* DPHY: print PGM_DELAY defaults per enabled lane */
+		for (i = 0; i <= CAM_CSIPHY_MAX_DPHY_LANES; i++) {
+			if (!qmargin_data->pgm_delay[i].is_lane_enable)
+				continue;
+			bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
+				"PHY%d_LN%d_PGM_DELAY_DEFAULT: addr=0x%x data=0x%x clk_ln=%d\n",
+				phy_idx, i,
+				qmargin_data->pgm_delay[i].regs.reg_addr,
+				qmargin_data->pgm_delay[i].regs.reg_data,
+				qmargin_data->pgm_delay[i].is_2ph_clk_lane);
+		}
 	}
 
 	bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written, "\n");
@@ -237,12 +250,14 @@ static int csiphy_qmargin_get(char *buffer, const struct kernel_param *kp)
 	struct csiphy_qmargin_csid_output *qmargin_csid_output;
 	unsigned int *csiphy_qmargin_output_regs;
 	char num[10];
+	char lane_name[12];
 
 	for (i = 0; i < MAX_CSIPHY; i++) {
-		if (strstr(csiphy_qmargin, CSIPHY_QMARGIN_DEFAULT_STR))
-			bytes_written += csiphy_qmargin_get_defaults(p + bytes_written, i);
+		snprintf(num, sizeof(num), "%d", i);
 
-		snprintf(num, 10, "%d", i);
+		if (strstr(csiphy_qmargin, CSIPHY_QMARGIN_DEFAULT_STR) &&
+			strstr(csiphy_qmargin, num))
+			bytes_written += csiphy_qmargin_get_defaults(p + bytes_written, i);
 
 		if (strstr(csiphy_qmargin, num) && g_phy_data[i].qmargin_data) {
 			qmargin_csid_output = &(g_phy_data[i].qmargin_data->qmargin_csid_output);
@@ -251,6 +266,9 @@ static int csiphy_qmargin_get(char *buffer, const struct kernel_param *kp)
 			bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
 				"PHY%d_CSI2_RX: 0x%x\n",
 				i, qmargin_csid_output->csi2_rx_status);
+			bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
+				"PHY%d_CSI2_RX2: 0x%x\n",
+				i, qmargin_csid_output->csi2_rx_status_2);
 			bytes_written += scnprintf(p + bytes_written, PAGE_SIZE - bytes_written,
 				"PHY%d_CSI2_CRC: 0x%x\n",
 				i, qmargin_csid_output->csi2_total_crc_err);
@@ -265,6 +283,68 @@ static int csiphy_qmargin_get(char *buffer, const struct kernel_param *kp)
 			}
 			bytes_written += scnprintf(p + bytes_written, PAGE_SIZE -
 				bytes_written, "\n");
+
+			/* Dump DPHY-specific (2-phase) data per lane */
+			if (!g_phy_data[i].is_3phase) {
+				struct csiphy_qmargin_sweep_data *qdata =
+					g_phy_data[i].qmargin_data;
+
+				bytes_written += scnprintf(p + bytes_written,
+					PAGE_SIZE - bytes_written,
+					"\nPHY%d_IS_COMBO_MODE: %u\n",
+					i, qdata->is_combo_mode);
+				bytes_written += scnprintf(p + bytes_written,
+					PAGE_SIZE - bytes_written,
+					"PHY%d_NUM_LANES: %u\n",
+					i, qdata->lane_cnt);
+
+				for (j = 0; j < CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES; j++) {
+					if (!qdata->pgm_delay[j].is_lane_enable)
+						continue;
+					if (j == CAM_CSIPHY_MAX_DPHY_LANES)
+						snprintf(lane_name, sizeof(lane_name),
+							"PHY%d_LNCK_", i);
+					else
+						snprintf(lane_name, sizeof(lane_name),
+							"PHY%d_LN%d_", i, j*2);
+
+					bytes_written += scnprintf(p + bytes_written,
+						PAGE_SIZE - bytes_written,
+						"%s_PGM_DELAY: addr=0x%x data=0x%x clk_ln=%d\n",
+						lane_name,
+						qdata->pgm_delay[j].regs.reg_addr,
+						qdata->pgm_delay[j].regs.reg_data,
+						qdata->pgm_delay[j].is_2ph_clk_lane);
+					bytes_written += scnprintf(p + bytes_written,
+						PAGE_SIZE - bytes_written,
+						"%s_DESKEW_CTRL23: addr=0x%x data=0x%x\n",
+						lane_name,
+						qdata->deskew_cal_mode[j].regs.reg_addr,
+						qdata->deskew_cal_mode[j].regs.reg_data);
+					bytes_written += scnprintf(p + bytes_written,
+						PAGE_SIZE - bytes_written,
+						"%s_DESKEW_CTRL24: addr=0x%x data=0x%x\n",
+						lane_name,
+						qdata->deskew_cal_offset[j].regs.reg_addr,
+						qdata->deskew_cal_offset[j].regs.reg_data);
+					bytes_written += scnprintf(p + bytes_written,
+						PAGE_SIZE - bytes_written,
+						"%s_DESKEW_CTRL25: addr=0x%x data=0x%x\n",
+						lane_name,
+						qdata->deskew_cal_limit[j].regs.reg_addr,
+						qdata->deskew_cal_limit[j].regs.reg_data);
+					bytes_written += scnprintf(p + bytes_written,
+						PAGE_SIZE - bytes_written,
+						"%s_STATUS8: 0x%x\n",
+						lane_name, qdata->ln_2ph_calibration_status[j]);
+					bytes_written += scnprintf(p + bytes_written,
+						PAGE_SIZE - bytes_written,
+						"%s_STATUS9: 0x%x\n\n",
+						lane_name, qdata->ln_2ph_deskew_cal_code[j]);
+				}
+				bytes_written += scnprintf(p + bytes_written,
+					PAGE_SIZE - bytes_written, "\n");
+			}
 		}
 
 		if (g_phy_data[i].qmargin_data) {
@@ -332,10 +412,18 @@ void cam_csiphy_update_qmargin_csid_vals(void *data, int phy_idx)
 		return;
 
 	qmargin_csid_output->csi2_rx_status = qmargin_csid_update->csi2_rx_status;
+	qmargin_csid_output->csi2_rx_status_2 = qmargin_csid_update->csi2_rx_status_2;
 	qmargin_csid_output->csi2_total_crc_err = qmargin_csid_update->csi2_rx_total_crc_err;
 	qmargin_csid_output->csi2_total_pkts_rcvd = qmargin_csid_update->csi2_rx_total_pkts_rcvd;
 	qmargin_csid_output->csi2_err_seen = qmargin_csid_update->csi2_err_seen;
 	qmargin_csid_output->epd_enabled = qmargin_csid_update->epd_enabled;
+	CAM_DBG(CAM_CSIPHY,
+		"csi2_rx_status: 0x%x rx_staus2: 0x%x crc_err: 0x0%x pkts: 0x%x csid_err: 0x%x",
+		qmargin_csid_update->csi2_rx_status,
+		qmargin_csid_update->csi2_rx_status_2,
+		qmargin_csid_update->csi2_rx_total_crc_err,
+		qmargin_csid_update->csi2_rx_total_pkts_rcvd,
+		qmargin_csid_update->csi2_err_seen);
 }
 
 static int32_t cam_csiphy_get_instance_offset(struct csiphy_device *csiphy_dev, int32_t dev_handle)
@@ -1081,6 +1169,31 @@ static int __cam_csiphy_parse_lane_info_cmd_buf(
 			CAM_CSIPHY_DATARATE_SHORT_CHANNEL;
 	}
 
+	g_phy_data[csiphy_dev->soc_info.index].qmargin_data->lane_cnt =
+		csiphy_dev->csiphy_info[index].lane_cnt;
+	g_phy_data[csiphy_dev->soc_info.index].qmargin_data->bw =
+		csiphy_dev->csiphy_info[index].data_rate;
+	g_phy_data[csiphy_dev->soc_info.index].qmargin_data->is_combo_mode =
+		csiphy_dev->combo_mode;
+	/* Append CSIPHY index to the csiphy_qmargin
+	 * for example if we have "default" it gets appended with
+	 * "defaultX" where X is the csiphy index
+	 */
+	size_t current_len = strlen(csiphy_qmargin);
+	/* Make sure csiphy_qmargin is not empty while updating it */
+	if (current_len > 0 && current_len < sizeof(csiphy_qmargin) - 2) {
+		scnprintf(csiphy_qmargin + current_len,
+			sizeof(csiphy_qmargin) - current_len,
+			"%d", csiphy_dev->soc_info.index);
+	}
+
+	CAM_DBG(CAM_CSIPHY,
+		"CSIPHY%d:%d csiphy_qmargin: %s Updated lane_cnt: %d bw: %llu is_combo_mode: %d",
+		csiphy_dev->soc_info.index, index, csiphy_qmargin,
+		g_phy_data[csiphy_dev->soc_info.index].qmargin_data->lane_cnt,
+		g_phy_data[csiphy_dev->soc_info.index].qmargin_data->bw,
+		g_phy_data[csiphy_dev->soc_info.index].qmargin_data->is_combo_mode);
+
 	/* Cannot support CPHY combo mode with One sensor setting
 	 * preamble enable and second/third sensor is without
 	 * preamble enable.
@@ -1168,10 +1281,11 @@ static int __cam_csiphy_parse_lane_info_cmd_buf(
 		csiphy_dev->soc_info.index,
 		csiphy_dev->preamble_enable);
 	CAM_DBG(CAM_CSIPHY,
-		"3phase:%d, combo mode:%d, secure mode:%d",
+		"3phase:%d, combo mode:%d, secure mode:%d channel_type:%d(0-SHORT/1-STANDARD)",
 		csiphy_dev->csiphy_info[index].csiphy_3phase,
 		csiphy_dev->combo_mode,
-		csiphy_dev->csiphy_info[index].secure_mode);
+		csiphy_dev->csiphy_info[index].secure_mode,
+		csiphy_dev->csiphy_info[index].channel_type);
 	CAM_DBG(CAM_CSIPHY,
 		"lane_cnt: 0x%x, lane_assign: 0x%x, lane_enable: 0x%x, settle time:%llu, datarate:%llu",
 		csiphy_dev->csiphy_info[index].lane_cnt,
@@ -1811,6 +1925,48 @@ static void cam_csiphy_get_lane_settings_param(struct csiphy_device *csiphy_dev,
 	}
 }
 
+static void cam_csiphy_capture_qmargin_reg(
+	const struct csiphy_reg_t *reg,
+	uint32_t lane_reg_offset,
+	struct csiphy_qmargin_sweep_data *qmargin_data,
+	uint8_t lane_idx,
+	bool is_2ph_clk_lane)
+{
+	struct csiphy_dphy_qmargin_config *cfg = NULL;
+	uint32_t field_id;
+
+	if (!qmargin_data)
+		return;
+
+	field_id = (reg->csiphy_param_type & CSIPHY_QMARGIN_FIELD_MASK)
+		   >> CSIPHY_QMARGIN_FIELD_SHIFT;
+
+	switch (field_id) {
+	case CSIPHY_QMARGIN_FIELD_PGM_DELAY:
+		cfg = &qmargin_data->pgm_delay[lane_idx];
+		break;
+	case CSIPHY_QMARGIN_FIELD_DESKEW_CAL_MODE:
+		cfg = &qmargin_data->deskew_cal_mode[lane_idx];
+		break;
+	case CSIPHY_QMARGIN_FIELD_DESKEW_CAL_OFFSET:
+		cfg = &qmargin_data->deskew_cal_offset[lane_idx];
+		break;
+	case CSIPHY_QMARGIN_FIELD_DESKEW_CAL_LIMIT:
+		cfg = &qmargin_data->deskew_cal_limit[lane_idx];
+		break;
+	default:
+		CAM_WARN(CAM_CSIPHY, "Unknown qmargin field_id %u for reg 0x%04x",
+			 field_id, reg->reg_addr);
+		return;
+	}
+
+	cfg->regs            = *reg;
+	cfg->regs.reg_addr  += lane_reg_offset;
+	cfg->lane_idx        = lane_idx;
+	cfg->is_2ph_clk_lane = is_2ph_clk_lane;
+	cfg->is_lane_enable  = true;
+}
+
 static int cam_csiphy_program_lane_settings(struct csiphy_device *csiphy_dev,
 	int index, uint16_t settle_cnt, bool skew_cal_enable,
 	struct csiphy_lane_settings_param *lane_settings)
@@ -1819,7 +1975,21 @@ static int cam_csiphy_program_lane_settings(struct csiphy_device *csiphy_dev,
 	uint32_t num_offsets, lane_reg_offset, reg_addr;
 	struct csiphy_reg_t *reg_array;
 	struct csiphy_reg_parms_t *csiphy_reg;
-	int i;
+	struct csiphy_qmargin_sweep_data *qmargin_data = NULL;
+	int i, j, dphy_lane_idx = -1;
+	bool is_2ph_clk_lane = false;
+	/*
+	 * DPHY data lane position indices in csiphy_ln_offsets[]:
+	 *   index 0 -> DPHY_DATA_LANE_POS_0 (0)
+	 *   index 1 -> DPHY_DATA_LANE_POS_1 (2)
+	 *   index 2 -> DPHY_DATA_LANE_POS_2 (4)
+	 *   index 3 -> DPHY_DATA_LANE_POS_3 (6)
+	 */
+	static const uint32_t dphy_data_lane_pos[CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES] = {
+		DPHY_DATA_LANE_POS_0, DPHY_DATA_LANE_POS_1,
+		DPHY_DATA_LANE_POS_2, DPHY_DATA_LANE_POS_3,
+		DPHY_CLOCK_LANE_POS
+	};
 
 	if (!csiphy_dev) {
 		CAM_ERR(CAM_CSIPHY, "Device is NULL");
@@ -1831,6 +2001,7 @@ static int cam_csiphy_program_lane_settings(struct csiphy_device *csiphy_dev,
 	reg_array = lane_settings->reg_array;
 	num_offsets = lane_settings->num_offsets;
 	lane_reg_offset = lane_settings->lane_reg_offset;
+	is_2ph_clk_lane = lane_settings->is_2ph_clk_lane;
 
 	if (!num_offsets || !reg_array) {
 		CAM_ERR(CAM_CSIPHY, "Invalid lane settings param, num_offsets: %u, reg_array: %s",
@@ -1838,10 +2009,34 @@ static int cam_csiphy_program_lane_settings(struct csiphy_device *csiphy_dev,
 		return -EINVAL;
 	}
 
+	/*
+	 * For 2-phase (DPHY) qmargin sweep: resolve which data-lane array
+	 * slot (0..CAM_CSIPHY_MAX_DPHY_LANES-1) this lane_reg_offset maps to.
+	 * Clock lane and 3-phase lanes are not captured here; the clock lane's
+	 * pgm_delay entry is populated in cam_csiphy_program_dphy_clk_lane().
+	 */
+	if (!g_phy_data[csiphy_dev->soc_info.index].is_3phase &&
+		strstr(csiphy_qmargin, CSIPHY_QMARGIN_DEFAULT_STR)) {
+		for (j = 0; j < CAM_CSIPHY_MAX_DPHY_DL_CLK_LANES; j++) {
+			if (csiphy_dev->ctrl_reg->csiphy_ln_offsets[dphy_data_lane_pos[j]]
+					== lane_reg_offset) {
+				dphy_lane_idx = j;
+				break;
+			}
+		}
+		if (dphy_lane_idx >= 0)
+			qmargin_data = g_phy_data[csiphy_dev->soc_info.index].qmargin_data;
+	}
+
 	for (i = 0; i < num_offsets; i++) {
 		reg_addr = lane_reg_offset + reg_array[i].reg_addr;
 
 		switch (reg_array[i].csiphy_param_type) {
+		case CSIPHY_DEFAULT_PARAMS | CSIPHY_2PH_QMARGIN_PGM_DELAY:
+			cam_io_w_mb(reg_array[i].reg_data, csiphybase + reg_addr);
+			cam_csiphy_capture_qmargin_reg(&reg_array[i], lane_reg_offset,
+				qmargin_data, dphy_lane_idx, is_2ph_clk_lane);
+		break;
 		case CSIPHY_DEFAULT_PARAMS:
 			cam_io_w_mb(reg_array[i].reg_data, csiphybase + reg_addr);
 		break;
@@ -1850,6 +2045,16 @@ static int cam_csiphy_program_lane_settings(struct csiphy_device *csiphy_dev,
 		break;
 		case CSIPHY_SETTLE_CNT_HIGHER_BYTE:
 			cam_io_w_mb((settle_cnt >> 8) & 0xFF, csiphybase + reg_addr);
+		break;
+		case CSIPHY_SKEW_CAL | CSIPHY_2PH_QMARGIN_DESKEW_CAL_MODE:
+		case CSIPHY_SKEW_CAL | CSIPHY_2PH_QMARGIN_DESKEW_CAL_OFFSET:
+		case CSIPHY_SKEW_CAL | CSIPHY_2PH_QMARGIN_DESKEW_CAL_LIMIT:
+			if (skew_cal_enable)
+				cam_io_w_mb(reg_array[i].reg_data, csiphybase + reg_addr);
+			else
+				cam_io_w_mb(0x00, csiphybase + reg_addr);
+			cam_csiphy_capture_qmargin_reg(&reg_array[i], lane_reg_offset,
+				qmargin_data, dphy_lane_idx, is_2ph_clk_lane);
 		break;
 		case CSIPHY_SKEW_CAL:
 			if (skew_cal_enable)
@@ -1893,6 +2098,7 @@ static int cam_csiphy_program_dphy_clk_lane(struct csiphy_device *csiphy_dev,
 	lane_settings.lane_reg_offset = program_secondary ?
 		csiphy_dev->ctrl_reg->csiphy_ln_offsets[DPHY_DATA_LANE_POS_3] :
 		csiphy_dev->ctrl_reg->csiphy_ln_offsets[DPHY_CLOCK_LANE_POS];
+	lane_settings.is_2ph_clk_lane = true;
 
 	CAM_DBG(CAM_CSIPHY, "Prgm dphy clk lane, primary : %s",
 		CAM_BOOL_TO_YESNO(!program_secondary));
@@ -1918,6 +2124,17 @@ static int cam_csiphy_program_dphy_clk_lane(struct csiphy_device *csiphy_dev,
 		reg_addr = lane_settings.lane_reg_offset + reg_array[i].reg_addr;
 
 		switch (reg_array[i].csiphy_param_type) {
+		case CSIPHY_DEFAULT_PARAMS | CSIPHY_2PH_QMARGIN_PGM_DELAY:
+			cam_io_w_mb(reg_array[i].reg_data, csiphybase + reg_addr);
+			if (strstr(csiphy_qmargin, CSIPHY_QMARGIN_DEFAULT_STR)) {
+				struct csiphy_qmargin_sweep_data *qmargin_data =
+					g_phy_data[csiphy_dev->soc_info.index].qmargin_data;
+
+				cam_csiphy_capture_qmargin_reg(&reg_array[i],
+					lane_settings.lane_reg_offset,
+					qmargin_data, CAM_CSIPHY_MAX_DPHY_LANES, true);
+			}
+		break;
 		case CSIPHY_DEFAULT_PARAMS:
 			cam_io_w_mb(reg_array[i].reg_data, csiphybase + reg_addr);
 		break;
@@ -2098,6 +2315,9 @@ static int32_t cam_csiphy_config_dev(struct csiphy_device *csiphy_dev,
 
 		cam_csiphy_get_lane_settings_param(csiphy_dev, lane_idx, is_3phase,
 			&lane_settings);
+
+		if (!is_3phase)
+			lane_settings.is_2ph_clk_lane = false;
 
 		rc = cam_csiphy_program_lane_settings(csiphy_dev, index, settle_cnt,
 			skew_cal_enable, &lane_settings);
@@ -2929,8 +3149,12 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 
 		cam_csiphy_get_settle_count(csiphy_dev, offset, &settle_cnt);
 
-		if (strlen(csiphy_qmargin))
+		if (strlen(csiphy_qmargin)) {
+			if (offset >= 0 && offset < csiphy_dev->session_max_device_support)
+				csiphy_dev->qmargin_data.lane_cnt =
+					csiphy_dev->csiphy_info[offset].lane_cnt;
 			cam_csiphy_common_status_reg_dump(csiphy_dev, false);
+		}
 
 		if (--csiphy_dev->start_dev_count) {
 			if (param->secure_mode)

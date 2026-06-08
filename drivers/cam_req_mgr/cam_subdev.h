@@ -95,6 +95,7 @@ struct cam_subdev_msg_phy_halt_resume_info {
  *                           PHY instance with which this IFE session is
  *                           connected to
  * @csi2_rx_status:          Rx irq status register value
+ * @csi2_rx_status_2:        Rx irq status 2 register value
  * @csi2_rx_total_crc_err:   Rx total crc err register value
  * @csi2_rx_total_pkts_rcvd: Rx total pkts rcvd register value
  * @csi2_err_seen:           If CSI RX has an error
@@ -105,6 +106,7 @@ struct cam_subdev_msg_cdr_sweep_info {
 	uint32_t phy_idx;
 	uint32_t lane_cfg;
 	uint32_t csi2_rx_status;
+	uint32_t csi2_rx_status_2;
 	uint32_t csi2_rx_total_crc_err;
 	uint32_t csi2_rx_total_pkts_rcvd;
 	bool     csi2_err_seen;
