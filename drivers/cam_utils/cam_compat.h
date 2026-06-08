@@ -22,6 +22,7 @@
 #endif
 #include <linux/spi/spi.h>
 #include <linux/dma-fence.h>
+#include <linux/i3c/device.h>
 
 #include "cam_csiphy_dev.h"
 #include "cam_cpastop_hw.h"
@@ -89,6 +90,12 @@ struct cam_fw_alloc_info {
 	uint32_t       fw_id;
 	uint64_t       fw_hdl;
 };
+
+#if KERNEL_VERSION(7, 0, 0) <= LINUX_VERSION_CODE
+#define cam_i3c_xfer struct i3c_xfer
+#else
+#define cam_i3c_xfer struct i3c_priv_xfer
+#endif
 
 int cam_reserve_icp_fw(struct cam_fw_alloc_info *icp_fw, size_t fw_length);
 void cam_unreserve_icp_fw(struct cam_fw_alloc_info *icp_fw, size_t fw_length);
@@ -215,5 +222,21 @@ bool cam_in_interrupt_context(void);
  * Return: 0 on success, negative value if already signaled
  */
 int cam_compat_dma_fence_signal_locked(struct dma_fence *fence);
+
+/**
+ * cam_compat_i3c_device_do_xfers() - Perform I3C transfers
+ * @dev: I3C device
+ * @xfers: Array of transfer descriptors
+ * @nxfers: Number of transfers
+ *
+ * Wraps i3c_device_do_priv_xfers()/i3c_device_do_xfers() to handle API
+ * change in kernel 7.0.0+.
+ * - < 7.0.0: Uses struct i3c_priv_xfer and i3c_device_do_priv_xfers()
+ * - >= 7.0.0: Uses struct i3c_xfer and i3c_device_do_xfers() with I3C_SDR mode
+ *
+ * Return: 0 on success, negative error code on failure
+ */
+int cam_compat_i3c_device_do_xfers(struct i3c_device *dev,
+	cam_i3c_xfer *xfers, int nxfers);
 
 #endif /* _CAM_COMPAT_H_ */

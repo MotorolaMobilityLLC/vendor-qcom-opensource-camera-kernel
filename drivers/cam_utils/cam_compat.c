@@ -1205,3 +1205,13 @@ int cam_compat_dma_fence_signal_locked(struct dma_fence *fence)
 	return dma_fence_signal_locked(fence);
 #endif
 }
+
+int cam_compat_i3c_device_do_xfers(struct i3c_device *dev,
+	cam_i3c_xfer *xfers, int nxfers)
+{
+#if KERNEL_VERSION(7, 0, 0) <= LINUX_VERSION_CODE
+	return i3c_device_do_xfers(dev, xfers, nxfers, I3C_SDR);
+#else
+	return i3c_device_do_priv_xfers(dev, xfers, nxfers);
+#endif
+}
