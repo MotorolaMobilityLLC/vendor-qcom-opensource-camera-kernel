@@ -3133,6 +3133,12 @@ static int cam_ife_hw_mgr_acquire_res_ife_out_pixel(
 			out_port->res_type, ife_ctx->ctx_index);
 
 		k = out_port->res_type & 0xFF;
+		if (k >= max_ife_out_res) {
+			CAM_ERR(CAM_ISP,
+				"Cannot acquire out resource, i=%d, num_out_res=%d, ctx_idx: %u res_id: %d",
+				i, in_port->num_out_res, ife_ctx->ctx_index, k);
+			goto err;
+		}
 
 		/*
 		 * For Multi-context cases, acquire for different hw contexts of the same port
