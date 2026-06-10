@@ -32,7 +32,7 @@ int mot_actuator_get(mot_actuator_client user)
 		return 0;
 	}
 
-	CAM_DBG(CAM_ACTUATOR, "Obtain actuator from: %d", user);
+	CAM_INFO(CAM_ACTUATOR, "Obtain actuator from: %d", user);
 
 	mot_actuator_lock();
 	test_and_set_bit(user, &mot_actuator_consumers);
@@ -49,7 +49,7 @@ int mot_actuator_put(mot_actuator_client user)
 		return 0;
 	}
 
-	CAM_DBG(CAM_ACTUATOR, "Release actuator from: %d", user);
+	CAM_INFO(CAM_ACTUATOR, "Release actuator from: %d", user);
 
 	mot_actuator_lock();
 	test_and_clear_bit(user, &mot_actuator_consumers);
@@ -59,7 +59,7 @@ int mot_actuator_put(mot_actuator_client user)
 	if (((consumers & CLIENT_VIBRATOR_MASK) == CLIENT_VIBRATOR_MASK) &&
 		(user != ACTUATOR_CLIENT_VIBRATOR) && !mot_actuator_get_workqueue_status()) {
 		//If only vibrator noise eliminator exists, move lens to required position
-		CAM_DBG(CAM_ACTUATOR, "Set actuator pos for vibrator");
+		CAM_INFO(CAM_ACTUATOR, "Set actuator pos for vibrator");
 		mot_actuator_on_vibrate_start();
 		if ((mot_actuator_get_consumers() & CLIENT_VIBRATOR_MASK) == 0) {
 			mot_actuator_on_vibrate_stop();
@@ -126,7 +126,7 @@ ssize_t mot_actuator_dump(char *buf)
 	item_len += n;
 
 	memcpy(buf, temp, item_len + 1);
-	CAM_DBG(CAM_ACTUATOR, "ref cnt:%d, consumers:0x%x", mot_actuator_get_ref_count(), mot_actuator_get_consumers());
+	CAM_INFO(CAM_ACTUATOR, "ref cnt:%d, consumers:0x%x", mot_actuator_get_ref_count(), mot_actuator_get_consumers());
 	return item_len;
 }
 EXPORT_SYMBOL(mot_actuator_dump);

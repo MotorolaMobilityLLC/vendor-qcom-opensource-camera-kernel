@@ -33,7 +33,6 @@
 /*=================ACTUATOR HW INFO====================*/
 #define DEVICE_NAME_LEN 32
 #define MAX_ACTUATOR_NUM 4
-#define REGULATOR_NAME_MAX_LEN 32
 #define ANDROIDBOOT_DEVICE_MAX_LEN 32
 #define LENS_MAX_STAGES 10
 
@@ -55,11 +54,9 @@ typedef enum {
 } mot_regulator_type;
 
 typedef enum {
-	MOT_DEVICE_CTWO,
-	MOT_DEVICE_LEAP,
-	MOT_DEVICE_VANTG,
 	MOT_DEVICE_VANTAGE,
 	MOT_DEVICE_BLANC,
+	MOT_DEVICE_WUKONG,
 	MOT_DEVICE_NUM,
 } mot_dev_type;
 
@@ -82,6 +79,7 @@ typedef struct {
 	struct cam_sensor_i2c_reg_setting *init_setting;
 	struct cam_sensor_i2c_reg_setting *dac_setting;
 } mot_actuator_settings;
+
 typedef struct {
 	bool launch_lens_needed;
 	mot_launch_lens_step launch_lens_step[LENS_MAX_STAGES];
@@ -110,7 +108,6 @@ typedef struct {
 	mot_actuator_hw_info actuator_info[MAX_ACTUATOR_NUM];
 } mot_dev_info;
 
-// /*Register settings of GT9800*/ //todo
 static struct cam_sensor_i2c_reg_array mot_dw9800_init_setting[] ={
 	{0x02, 0x01, 0},
 	{0x02, 0x00, 1000},
@@ -193,63 +190,6 @@ static mot_actuator_settings mot_actuator_list[MOT_ACTUATOR_NUM-1] = {
 
 static const mot_dev_info mot_dev_list[MOT_DEVICE_NUM] = {
 	{
-		.dev_type = MOT_DEVICE_CTWO,
-		.actuator_num = 1,
-		.dev_name = "ctwo",
-		.actuator_info = {
-			[0] = {
-				.actuator_type = MOT_ACTUATOR_AK7316,
-				.dac_pos = 0x4010,
-				.cci_addr = 0x0c,
-				.cci_dev = 0x00,
-				.cci_master = 0x00,
-				.has_ois = false,//close temporarily, main camera use SOIS
-				.regulator_list = {"ldo4", "pmr735a_l7"},
-				.regulator_volt_uv = {3300000, 1800000},
-				.park_lens_needed = false,
-				.poweron_delay = 6,
-			},
-		},
-	},
-	{
-		.dev_type = MOT_DEVICE_LEAP,
-		.actuator_num = 1,
-		.dev_name = "leap",
-		.actuator_info = {
-			[0] = {
-				.actuator_type = MOT_ACTUATOR_AK7316,
-				.dac_pos = 0x2000, //register 01h bit2-bit7 valid
-				.cci_addr = 0x0c,
-				.cci_dev = 0x00,
-				.cci_master = 0x00,
-				.has_ois = false, //main camera use SOIS
-				.regulator_list = {"pm8010m_l4", "pm8010m_l5"}, //VAF VIO
-				.regulator_volt_uv = {2800000, 1800000},
-				.park_lens_needed = false,
-				.poweron_delay = 6,
-			},
-		},
-	},
-	{
-		.dev_type = MOT_DEVICE_VANTG,
-		.actuator_num = 1,
-		.dev_name = "vantg",
-		.actuator_info = {
-			[0] = {
-				.actuator_type = MOT_ACTUATOR_AK7316,
-				.dac_pos = 0x8000, //register 01h bit4-bit16 valid
-				.cci_addr = 0x0c,
-				.cci_dev = 0x00,
-				.cci_master = 0x00,
-				.has_ois = true, //main camera use OIS
-				.regulator_list = {"cam_afvdd_main", "cam_iovdd_main"}, //VAF VIO
-				.regulator_volt_uv = {3000000, 1800000},
-				.park_lens_needed = false,
-				.poweron_delay = 6,
-			},
-		},
-	},
-	{
 		.dev_type = MOT_DEVICE_VANTAGE,
 #if defined(CONFIG_MOT_DRV_SHAKE_LENS_PROTECTION)
 		.actuator_num = 2,
@@ -319,6 +259,25 @@ static const mot_dev_info mot_dev_list[MOT_DEVICE_NUM] = {
 			},
 		},
 	},
+	{
+		.dev_type = MOT_DEVICE_WUKONG,
+		.actuator_num = 1,
+		.dev_name = "wukong",
+		.actuator_info = {
+			[0] = {
+				.actuator_type = MOT_ACTUATOR_AK7316,
+				.dac_pos = 0x8000,
+				.cci_addr = 0x0c,
+				.cci_dev = 0x00,
+				.cci_master = 0x00,
+				.has_ois = true, //main camera use OIS
+				.regulator_list = {"cam_afvdd_main", "cam_iovdd_1p2"}, //VAF VIO
+				.regulator_volt_uv = {3000000, 1200000},
+				.park_lens_needed = false,
+				.poweron_delay = 10,
+			},
+		},
+	},
 };
 
 
@@ -331,6 +290,7 @@ static uint32_t mot_device_index = MOT_DEVICE_NUM;
 
 static char *bootargs_str;
 static char androidboot_device[ANDROIDBOOT_DEVICE_MAX_LEN];
+
 int mot_actuator_get_bootarg(char *key, char **value)
 {
 	const char *bootargs_tmp = NULL;
@@ -390,7 +350,7 @@ static int cam_select_actuator_by_device_name(void)
 	for (i=0; i<MOT_DEVICE_NUM; i++) {
 		if (!strcmp(str, mot_dev_list[i].dev_name)) {
 			mot_device_index = i;
-			CAM_DBG(CAM_ACTUATOR, "Found device:%s, index:%d", str, mot_device_index);
+			CAM_INFO(CAM_ACTUATOR, "Found device:%s, index:%d", str, mot_device_index);
 			break;
 		}
 	}
@@ -606,6 +566,8 @@ static int32_t mot_actuator_power_on(uint32_t index)
 		usleep_range(delayms*1000, (delayms+1)*1000);
 	}
 
+	CAM_INFO(CAM_OIS, "mot_actuator_power_on ret %d", ret);
+
 	return ret;
 }
 
@@ -623,6 +585,8 @@ static int32_t mot_actuator_power_off(uint32_t index)
 		}
 	}
 
+	CAM_INFO(CAM_OIS, "mot_actuator_power_off ret %d", ret);
+
 	return ret;
 }
 
@@ -630,7 +594,7 @@ int32_t mot_actuator_init_cci(uint32_t index)
 {
 	int32_t ret = 0,rc = 0;
 
-	CAM_DBG(CAM_ACTUATOR, "init cci.");
+	CAM_INFO(CAM_ACTUATOR, "init cci.");
 	ret = camera_io_init(&mot_actuator_runtime[index].io_master);
 	if (ret != 0) {
 		rc = camera_io_release(&mot_actuator_runtime[index].io_master);
@@ -650,7 +614,7 @@ int32_t mot_actuator_release_cci(uint32_t index)
 {
 	int32_t ret = 0;
 
-	CAM_DBG(CAM_ACTUATOR, "release cci.");
+	CAM_INFO(CAM_ACTUATOR, "release cci.");
 	ret = camera_io_release(&mot_actuator_runtime[index].io_master);
 	if (ret != 0) {
 		CAM_ERR(CAM_ACTUATOR, "release cci failed, ret=%d!!!", ret);
@@ -670,7 +634,7 @@ static int32_t mot_actuator_launch_lens(uint32_t index, uint32_t dac_value)
 	mot_launch_lens_step const *lens_launch_table = mot_dev_list[mot_device_index].actuator_info[index].launch_lens.launch_lens_step;
 
 	if (mot_dev_list[mot_device_index].actuator_info[index].launch_lens.launch_lens_needed == false) {
-		CAM_DBG(CAM_ACTUATOR, "Launch lens is not needed.");
+		CAM_INFO(CAM_ACTUATOR, "Launch lens is not needed.");
 		return 0;
 	}
 
@@ -770,7 +734,9 @@ static int32_t mot_actuator_vib_move_lens(uint32_t index)
 	}
 
 	consumers = mot_actuator_get_consumers();
-	CAM_DBG(CAM_ACTUATOR, "consumers=%d",consumers);
+
+	CAM_INFO(CAM_ACTUATOR, "consumers = %d, mot_actuator_state = %d", consumers, mot_actuator_state);
+
 	if (consumers & CLIENT_CAMERA_MASK) {
 		/*Don't init actuator when camera on*/
 		CAM_WARN(CAM_ACTUATOR, "Camera is holding actuator,don't init actuator for vibrator,consumers=%d",consumers);
@@ -782,7 +748,7 @@ static int32_t mot_actuator_vib_move_lens(uint32_t index)
 			if (ret == 0) {
 				ret = mot_actuator_apply_settings(&mot_actuator_runtime[index].io_master, mot_actuator_get_init_settings(index));
 				if (ret == 0) {
-					CAM_WARN(CAM_ACTUATOR, "init acutator success", ret);
+					CAM_INFO(CAM_ACTUATOR, "init acutator success", ret);
 					mot_actuator_state = MOT_ACTUATOR_INITED;
 					usleep_range(500,1000);
 				} else {
@@ -805,7 +771,7 @@ static int32_t mot_actuator_vib_move_lens(uint32_t index)
 				if (ret == 0) {
 					ret = mot_actuator_apply_settings(&mot_actuator_runtime[i].io_master, mot_actuator_get_init_settings(i));
 					if (ret == 0) {
-						CAM_WARN(CAM_ACTUATOR, "init acutator success", ret);
+						CAM_INFO(CAM_ACTUATOR, "init acutator success", ret);
 						mot_actuator_state = MOT_ACTUATOR_INITED;
 						usleep_range(500,1000);
 					} else {
@@ -829,7 +795,7 @@ static int32_t mot_actuator_vib_move_lens(uint32_t index)
 
 	if (ret == 0 && mot_actuator_state == MOT_ACTUATOR_INITED) {
 		/*Move lens to the specified position.*/
-		CAM_WARN(CAM_ACTUATOR, "actuator consumers: %d", consumers);
+		CAM_INFO(CAM_ACTUATOR, "actuator consumers: %d", consumers);
 
 		if ((consumers & CLIENT_VIBRATOR_MASK) == 0) {
 			mot_actuator_get(ACTUATOR_CLIENT_VIBRATOR);
@@ -841,7 +807,7 @@ static int32_t mot_actuator_vib_move_lens(uint32_t index)
 			if (0 == index) {
 				if (mot_dev_list[mot_device_index].actuator_info[index].launch_lens.launch_lens_needed == true) {
 					ret = mot_actuator_launch_lens(index, mot_actuator_runtime[index].safe_dac_pos);
-				}else {
+				} else {
 					ret = mot_actuator_move_lens_by_dac(index, mot_actuator_runtime[index].safe_dac_pos);
 					/*delay 10~12ms to wait lens move to specify location*/
 					if (mot_dev_list[mot_device_index].actuator_info[index].has_ois) {
@@ -850,8 +816,9 @@ static int32_t mot_actuator_vib_move_lens(uint32_t index)
 						usleep_range(10000, 12000);
 					}
 				}
+
 				if (ret == 0) {
-					CAM_WARN(CAM_ACTUATOR, "actuator is safe now, safe_dac_pos:%d, please start vibrating.",
+					CAM_INFO(CAM_ACTUATOR, "actuator is safe now, safe_dac_pos:%d, please start vibrating.",
 						mot_actuator_runtime[index].safe_dac_pos);
 				} else {
 					CAM_ERR(CAM_ACTUATOR, "write dac failed, ret=%d!!!", ret);
@@ -864,7 +831,7 @@ static int32_t mot_actuator_vib_move_lens(uint32_t index)
 						ret= mot_actuator_move_lens_by_dac(i, mot_actuator_runtime[i].safe_dac_pos);
 						/*delay 10~12ms to wait lens move to specify location*/
 						if (ret == 0) {
-							CAM_WARN(CAM_ACTUATOR, "actuator is safe now, safe_dac_pos:%d, please start vibrating.",
+							CAM_INFO(CAM_ACTUATOR, "actuator is safe now, safe_dac_pos:%d, please start vibrating.",
 								mot_actuator_runtime[i].safe_dac_pos);
 						} else {
 							CAM_ERR(CAM_ACTUATOR, "write dac failed, ret=%d, i =%d!!!", ret, i);
@@ -879,12 +846,12 @@ static int32_t mot_actuator_vib_move_lens(uint32_t index)
 				}
 			}
 		} else {
-			CAM_WARN(CAM_ACTUATOR, "actuator is already in position.");
+			CAM_INFO(CAM_ACTUATOR, "actuator is already in position.");
 		}
 
 		mot_actuator_state = MOT_ACTUATOR_STARTED;
 	} else {
-		CAM_WARN(CAM_ACTUATOR, "May be already in position. state: %d ret=%d.", mot_actuator_state, ret);
+		CAM_INFO(CAM_ACTUATOR, "May be already in position. consumers: %d, mot_actuator_state: %d, ret: %d.", consumers, mot_actuator_state, ret);
 	}
 
 	return ret;
@@ -947,24 +914,33 @@ int mot_actuator_on_vibrate_start(void)
 {
 	bool is_exiting = false;
 	ktime_t start,end,duration;
+
 	start = ktime_get();
+
 	if (mot_actuator_fctrl.actuator_wakelock != NULL) {
 		__pm_stay_awake(mot_actuator_fctrl.actuator_wakelock);
 	}
+
 	cancel_delayed_work(&mot_actuator_fctrl.delay_work);
+
 	if (mutex_is_locked(&mot_actuator_fctrl.actuator_lock)) {
 		is_exiting = true;
 	}
+
 	mutex_lock(&mot_actuator_fctrl.actuator_lock);
 	if (is_exiting) {
 		CAM_WARN(CAM_ACTUATOR, "Wait 20~30us to let CCI release done.");
 		usleep_range(20, 30);
 	}
+
 	mot_actuator_vib_move_lens(mot_dev_list[mot_device_index].actuator_num - 1);
 	mutex_unlock(&mot_actuator_fctrl.actuator_lock);
+
 	end = ktime_get();
 	duration = ktime_to_us(ktime_sub(end, start));
-	CAM_WARN(CAM_ACTUATOR, "Move lens delay: %lldus", duration);
+
+	CAM_INFO(CAM_ACTUATOR, "Move lens delay: %lldus", duration);
+
 	return 0;
 }
 EXPORT_SYMBOL(mot_actuator_on_vibrate_start);
@@ -978,6 +954,7 @@ int mot_actuator_on_vibrate_stop(void)
 		else
 			delayms = PHONE_DROP_MAX_DURATION;
 	}
+
 	if (mot_actuator_fctrl.mot_actuator_wq != NULL) {
 		workqueue_status = 1;
 		queue_delayed_work(mot_actuator_fctrl.mot_actuator_wq,
@@ -986,6 +963,7 @@ int mot_actuator_on_vibrate_stop(void)
 		//Dedicated work queue may create failed, use default one.
 		schedule_delayed_work(&mot_actuator_fctrl.delay_work, msecs_to_jiffies(delayms));
 	}
+
 	return 0;
 }
 EXPORT_SYMBOL(mot_actuator_on_vibrate_stop);
@@ -1002,7 +980,7 @@ static int32_t mot_actuator_handle_write(uint32_t arg)
 	int rc = 0;
 
 	if (mot_actuator_state != MOT_ACTUATOR_INITED) {
-		pr_err("%s: mot actuator is not initiated!!", __func__);
+		CAM_ERR(CAM_ACTUATOR, "%s: mot actuator is not initiated!!", __func__);
 		return -EINVAL;
 	}
 
@@ -1012,16 +990,16 @@ static int32_t mot_actuator_handle_write(uint32_t arg)
 static void mot_actuator_handle_release(void)
 {
 	if (mot_actuator_state == MOT_ACTUATOR_RELEASED) {
-		pr_err("%s: Already released.", __func__);
+		CAM_ERR(CAM_ACTUATOR, "%s: Already released.", __func__);
 		return;
 	}
 
 	if (mot_actuator_state == MOT_ACTUATOR_INITED) {
-		pr_debug("Disable AF power!");
+		CAM_DBG(CAM_ACTUATOR, "Disable AF power!");
 		//regulator_disable(afVdd);
 		//regulator_disable(ioVdd);
 	}
-	pr_debug("%s: Vsync released.", __func__);
+	CAM_DBG(CAM_ACTUATOR, "%s: Vsync released.", __func__);
 	mot_actuator_state = MOT_ACTUATOR_RELEASED;
 	return;
 }
@@ -1037,29 +1015,29 @@ static int32_t mot_actuator_handle_cmd(
 	case MOT_ACTUATOR_INIT:
 		/* init */
 		mot_actuator_init_runtime();
-		pr_debug("%s: MOT_ACTUATOR_INIT ret:%d", __func__, rc);
+		CAM_DBG(CAM_ACTUATOR, "%s: MOT_ACTUATOR_INIT ret:%d", __func__, rc);
 		break;
 	case MOT_ACTUATOR_READ:
 		/* read */
-		pr_debug("%s: MOT_ACTUATOR_READ ret:%d", __func__, rc);
+		CAM_DBG(CAM_ACTUATOR, "%s: MOT_ACTUATOR_READ ret:%d", __func__, rc);
 		break;
 	case MOT_ACTUATOR_WRITE:
 		/* write */
 		mot_actuator_handle_write(arg);
-		pr_debug("%s: MOT_ACTUATOR_WRITE ret:%d", __func__, rc);
+		CAM_DBG(CAM_ACTUATOR, "%s: MOT_ACTUATOR_WRITE ret:%d", __func__, rc);
 		break;
 	case MOT_ACTUATOR_EXIT:
 		/* exit */
 		mot_actuator_handle_exit(arg);
-		pr_debug("%s: MOT_ACTUATOR_EXIT ret:%d", __func__, rc);
+		CAM_DBG(CAM_ACTUATOR, "%s: MOT_ACTUATOR_EXIT ret:%d", __func__, rc);
 		break;
 	case MOT_ACTUATOR_RELEASE:
 		/* release */
 		mot_actuator_handle_release();
-		pr_debug("%s: MOT_ACTUATOR_RELEASE ret:%d", __func__, rc);
+		CAM_DBG(CAM_ACTUATOR, "%s: MOT_ACTUATOR_RELEASE ret:%d", __func__, rc);
 		break;
 	default:
-		pr_err("%s: Unknown command (%d)\n", __func__, cmd);
+		CAM_ERR(CAM_ACTUATOR, "%s: Unknown command (%d)\n", __func__, cmd);
 		rc = -EINVAL;
 		break;
 	}
@@ -1071,10 +1049,10 @@ static long mot_actuator_ioctl(struct v4l2_subdev *sd,
 		unsigned int cmd, void *arg)
 {
 	if (arg ==NULL) {
-		pr_err("arg is null pointer");
+		CAM_ERR(CAM_ACTUATOR, "arg is null pointer");
 		return -EFAULT;
 	}
-	pr_debug("%s cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
+	CAM_DBG(CAM_ACTUATOR, "%s cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
 
 	switch (cmd) {
 	case MOT_ACTUATOR_READ:
@@ -1084,8 +1062,8 @@ static long mot_actuator_ioctl(struct v4l2_subdev *sd,
 	case MOT_ACTUATOR_RELEASE:
 		return mot_actuator_handle_cmd(sd, *(int *)arg, cmd);
 	default:
-		pr_err("%s Unsupported cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
-		pr_debug("%s supported cmd: %lx, %lx, %lx, %lx, %lx\n", __func__,
+		CAM_ERR(CAM_ACTUATOR, "%s Unsupported cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
+		CAM_DBG(CAM_ACTUATOR, "%s supported cmd: %lx, %lx, %lx, %lx, %lx\n", __func__,
 		        MOT_ACTUATOR_READ,
 		        MOT_ACTUATOR_WRITE,
 		        MOT_ACTUATOR_INIT,
@@ -1104,11 +1082,11 @@ static long mot_actuator_ioctl32(struct v4l2_subdev *sd,
 
 	if (copy_from_user(&cmd_data, (void __user *)arg,
 		sizeof(cmd_data))) {
-		pr_err("Failed to copy from user_ptr=%pK size=%zu", (void __user *)arg, sizeof(cmd_data));
+		CAM_ERR(CAM_ACTUATOR, "Failed to copy from user_ptr=%pK size=%zu", (void __user *)arg, sizeof(cmd_data));
 		return -EFAULT;
 	}
 
-	pr_debug("%s cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
+	CAM_DBG(CAM_ACTUATOR, "%s cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
 
 	switch (cmd) {
 		case MOT_ACTUATOR_READ32:
@@ -1127,8 +1105,8 @@ static long mot_actuator_ioctl32(struct v4l2_subdev *sd,
 			cmd = MOT_ACTUATOR_RELEASE;
 			break;
 		default:
-			pr_err("%s Unsupported cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
-			pr_debug("%s supported cmd: %lx, %lx, %lx, %lx, %lx\n", __func__,
+			CAM_ERR(CAM_ACTUATOR, "%s Unsupported cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
+			CAM_DBG(CAM_ACTUATOR, "%s supported cmd: %lx, %lx, %lx, %lx, %lx\n", __func__,
 			        MOT_ACTUATOR_READ32,
 			        MOT_ACTUATOR_WRITE32,
 			        MOT_ACTUATOR_INIT32,
@@ -1164,7 +1142,7 @@ static int32_t mot_actuator_reset_lens(uint32_t index)
 	int32_t ret = 0;
 
 	if (mot_dev_list[mot_device_index].actuator_info[index].reset_lens_needed == false) {
-		CAM_DBG(CAM_ACTUATOR, "reset lens is not needed.");
+		CAM_INFO(CAM_ACTUATOR, "reset lens is not needed.");
 		return 0;
 	}
 	/*The first step is to get back to a specify position,regardless of the step size*/
@@ -1176,6 +1154,7 @@ static int32_t mot_actuator_reset_lens(uint32_t index)
 	}
 	while (cur_len_pos > lens_park_pos) {
 		consumers = mot_actuator_get_consumers();
+
 		if ((consumers & (~CLIENT_VIBRATOR_MASK)) != 0) {
 			CAM_WARN(CAM_ACTUATOR, "reset lens was broken by other actuator requests.");
 			break;
@@ -1218,12 +1197,15 @@ void mot_actuator_handle_exile(void)
 	int32_t ret = 0;
 	int actuatorUsers = 0;
 	ktime_t start,end,duration;
+
 	mutex_lock(&mot_actuator_fctrl.actuator_lock);
 	consumers = mot_actuator_get_consumers();
+
 	/*Only reset lens when vibrator in consumer list*/
 	if ((consumers & CLIENT_VIBRATOR_MASK) != 0) {
 		actuatorUsers = mot_actuator_put(ACTUATOR_CLIENT_VIBRATOR);
 		start = ktime_get();
+
 		if (mot_actuator_state >= MOT_ACTUATOR_INITED && mot_actuator_state < MOT_ACTUATOR_RELEASED) {
 			if ((consumers & (~CLIENT_VIBRATOR_MASK)) == 0) {
 				//Only reset lens when there's no other user holding actuator.
@@ -1240,18 +1222,21 @@ void mot_actuator_handle_exile(void)
 					}
 				}
 			}
+
 			if (1 == mot_dev_list[mot_device_index].actuator_num) {
 				mot_actuator_power_off(0);
 			} else if (2 == mot_dev_list[mot_device_index].actuator_num) {
 				for (int i = 0; i < mot_dev_list[mot_device_index].actuator_num; i++)
 					mot_actuator_power_off(i);
 			}
+
 			if (1 == mot_dev_list[mot_device_index].actuator_num) {
 				mot_actuator_release_cci(0);
 			 } else if (2 == mot_dev_list[mot_device_index].actuator_num) {
 				for (int i = 0; i < mot_dev_list[mot_device_index].actuator_num; i++)
 					mot_actuator_release_cci(i);
 			}
+
 			if (1 == mot_dev_list[mot_device_index].actuator_num) {
 				if (mot_dev_list[mot_device_index].actuator_info[0].has_ois)
 					mot_ois_stop_protection(&mot_actuator_fctrl.v4l2_dev_str.pdev->dev);
@@ -1261,15 +1246,19 @@ void mot_actuator_handle_exile(void)
 				}
 			}
 		}
+
 		mot_actuator_state = MOT_ACTUATOR_RELEASED;
 		end = ktime_get();
 		duration = ktime_to_us(ktime_sub(end, start));
+
 		CAM_WARN(CAM_ACTUATOR, "reset lens delay: %lldus", duration);
 	}
+
 	mutex_unlock(&mot_actuator_fctrl.actuator_lock);
 }
 
 EXPORT_SYMBOL(mot_actuator_handle_exile);
+
 static void mot_actuator_delayed_process(struct work_struct *work)
 {
 	struct mot_actuator_ctrl_t *actuator_fctrl = container_of(work,
@@ -1278,10 +1267,12 @@ static void mot_actuator_delayed_process(struct work_struct *work)
 	int actuatorUsers = 0;
 
 	mutex_lock(&actuator_fctrl->actuator_lock);
+
 	consumers = mot_actuator_get_consumers();
 	if ((consumers & CLIENT_VIBRATOR_MASK) != 0) {
 		actuatorUsers = mot_actuator_put(ACTUATOR_CLIENT_VIBRATOR);
 	}
+
 	if (mot_actuator_state >= MOT_ACTUATOR_INITED && mot_actuator_state < MOT_ACTUATOR_RELEASED) {
 		if ((consumers & (~CLIENT_VIBRATOR_MASK)) == 0) {
 			//Only park lens when there's no other user holding actuator.
@@ -1292,18 +1283,21 @@ static void mot_actuator_delayed_process(struct work_struct *work)
 					mot_actuator_park_lens(i);
 			}
 		}
+
 		if (1 == mot_dev_list[mot_device_index].actuator_num) {
 			mot_actuator_power_off(0);
 		} else if (2 == mot_dev_list[mot_device_index].actuator_num) {
 			for (int i = 0; i < mot_dev_list[mot_device_index].actuator_num; i++)
 				mot_actuator_power_off(i);
 		}
+
 		if (1 == mot_dev_list[mot_device_index].actuator_num) {
 			mot_actuator_release_cci(0);
 		} else if (2 == mot_dev_list[mot_device_index].actuator_num) {
 			for (int i = 0; i < mot_dev_list[mot_device_index].actuator_num; i++)
 				mot_actuator_release_cci(i);
 		}
+
 		if (1 == mot_dev_list[mot_device_index].actuator_num) {
 			if (mot_dev_list[mot_device_index].actuator_info[0].has_ois)
 				mot_ois_stop_protection(&mot_actuator_fctrl.v4l2_dev_str.pdev->dev);
@@ -1313,11 +1307,15 @@ static void mot_actuator_delayed_process(struct work_struct *work)
 			}
 		}
 	}
+
 	mot_actuator_state = MOT_ACTUATOR_RELEASED;
 	mot_actuator_delay = 0;
 	workqueue_status = 0;
-	CAM_WARN(CAM_ACTUATOR, "release actuator done");
+
+	CAM_INFO(CAM_ACTUATOR, "release actuator done");
+
 	mutex_unlock(&actuator_fctrl->actuator_lock);
+
 	if (mot_actuator_fctrl.actuator_wakelock != NULL) {
 		__pm_relax(actuator_fctrl->actuator_wakelock);
 	}
@@ -1351,11 +1349,12 @@ static ssize_t msm_actuator_store(struct device *dev,
 		} else {
 			mot_actuator_scene = MOT_ACTUATOR_VIB;
 		}
-		CAM_WARN(CAM_ACTUATOR, "start actuator, scene: %d, delay: %d", mot_actuator_scene, mot_actuator_delay);
+
+		CAM_INFO(CAM_ACTUATOR, "start actuator, scene: %d, delay: %d", mot_actuator_scene, mot_actuator_delay);
 		mot_actuator_on_vibrate_start();
 	} else {
 		mot_actuator_delay = delay * 1000;
-		CAM_WARN(CAM_ACTUATOR, "stop actuator, delay: %d", mot_actuator_delay);
+		CAM_INFO(CAM_ACTUATOR, "stop actuator, delay: %d", mot_actuator_delay);
 		mot_actuator_on_vibrate_stop();
 	}
 	retval = count;
@@ -1549,7 +1548,7 @@ static int mot_actuator_init_subdev(struct device *dev, struct mot_actuator_ctrl
 static int mot_actuator_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
-	CAM_WARN(CAM_ACTUATOR,"enter");
+	CAM_INFO(CAM_ACTUATOR,"enter");
 
 	(void)master_dev;
 	(void)data;
@@ -1557,7 +1556,7 @@ static int mot_actuator_component_bind(struct device *dev,
 	mot_actuator_init_subdev(dev, &mot_actuator_fctrl);
 	cam_select_actuator_by_device_name();
 
-	CAM_WARN(CAM_ACTUATOR,"exit");
+	CAM_INFO(CAM_ACTUATOR,"exit");
 
 	return 0;
 }
@@ -1565,7 +1564,7 @@ static int mot_actuator_component_bind(struct device *dev,
 static void mot_actuator_component_unbind(struct device *dev,
 	struct device *master_dev, void *data)
 {
-	CAM_WARN(CAM_ACTUATOR,"enter");
+	CAM_INFO(CAM_ACTUATOR,"enter");
 
 	(void)dev;
 	(void)master_dev;
@@ -1584,7 +1583,7 @@ static void mot_actuator_component_unbind(struct device *dev,
 		mot_actuator_fctrl.actuator_wakelock = NULL;
 	}
 
-	CAM_WARN(CAM_ACTUATOR,"exit");
+	CAM_INFO(CAM_ACTUATOR,"exit");
 }
 
 const static struct component_ops mot_actuator_component_ops = {
@@ -1621,10 +1620,12 @@ static void mot_actuator_platform_shutdown(struct platform_device *pdev)
 
 	mutex_lock(&mot_actuator_fctrl.actuator_lock);
 	consumers = mot_actuator_get_consumers();
+
 	/*Only reset lens when vibrator in consumer list*/
 	if ((consumers & CLIENT_VIBRATOR_MASK) != 0) {
 		actuatorUsers = mot_actuator_put(ACTUATOR_CLIENT_VIBRATOR);
 		start = ktime_get();
+
 		if (mot_actuator_state >= MOT_ACTUATOR_INITED && mot_actuator_state < MOT_ACTUATOR_RELEASED) {
 			if (1 == mot_dev_list[mot_device_index].actuator_num) {
 				mot_actuator_power_off(0);
@@ -1632,12 +1633,14 @@ static void mot_actuator_platform_shutdown(struct platform_device *pdev)
 				for (int i = 0; i < mot_dev_list[mot_device_index].actuator_num; i++)
 					mot_actuator_power_off(i);
 			}
+
 			if (1 == mot_dev_list[mot_device_index].actuator_num) {
 				mot_actuator_release_cci(0);
 			} else if (2 == mot_dev_list[mot_device_index].actuator_num) {
 				for (int i = 0; i < mot_dev_list[mot_device_index].actuator_num; i++)
 					mot_actuator_release_cci(i);
 			}
+
 			if (1 == mot_dev_list[mot_device_index].actuator_num) {
 				if (mot_dev_list[mot_device_index].actuator_info[0].has_ois)
 					mot_ois_stop_protection(&mot_actuator_fctrl.v4l2_dev_str.pdev->dev);
@@ -1647,12 +1650,16 @@ static void mot_actuator_platform_shutdown(struct platform_device *pdev)
 				}
 			}
 		}
+
 		mot_actuator_state = MOT_ACTUATOR_RELEASED;
 		end = ktime_get();
 		duration = ktime_to_us(ktime_sub(end, start));
+
 		CAM_WARN(CAM_ACTUATOR, "reset lens delay: %lldus", duration);
 	}
+
 	mot_actuator_uninit_runtime();
+
 	if (mot_dev_list[mot_device_index].actuator_info[0].has_ois || mot_dev_list[mot_device_index].actuator_info[1].has_ois) {
 		mot_ois_handle_shut_down(&mot_actuator_fctrl.v4l2_dev_str.pdev->dev);
 	}
