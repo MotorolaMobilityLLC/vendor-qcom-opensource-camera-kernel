@@ -81,7 +81,7 @@ struct csiphy_reg_t csiphy_2ph_v2_5_0_reg[] = {
 	{0x0008, 0x19, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},  // 2PHASE_CTRL2
 	{0x0010, 0x72, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL4
 	{0x0094, 0xD7, 0x00, CSIPHY_SKEW_CAL},  // 2PHASE_CTRL37
-	{0x005C, 0x54, 0x00, CSIPHY_SKEW_CAL |
+	{0x005C, 0x74, 0x00, CSIPHY_SKEW_CAL |
 				CSIPHY_2PH_QMARGIN_DESKEW_CAL_MODE}, // 2PHASE_CTRL23
 	{0x0060, 0xFD, 0x00, CSIPHY_SKEW_CAL |
 				CSIPHY_2PH_QMARGIN_DESKEW_CAL_OFFSET}, // 2PHASE_CTRL24
@@ -1089,7 +1089,7 @@ struct csiphy_ctrl_t ctrl_reg_2_5_0 = {
 	.getclockvoting = get_clk_voting_dynamic,
 	.link_overhead = 110,
 	.csiphy_settings_revision_major = 11,
-	.csiphy_settings_revision_minor = 0,
+	.csiphy_settings_revision_minor = 1,
 };
 
 #endif /* _CAM_CSIPHY_2_5_0_HWREG_H_ */
