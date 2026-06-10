@@ -14,7 +14,7 @@ enum tpg_hw_v_1_4_encode_fomat_t {
 	RAW_16_BIT
 };
 
-#define  CAM_TPG_HW_WAIT_TIMEOUT    msecs_to_jiffies(100)
+#define  CAM_TPG_HW_WAIT_TIMEOUT    msecs_to_jiffies(200)
 #define  FRAME_INTERLEAVE           0x0
 #define  LINE_INTERLEAVE            0x1
 #define  SHDR_INTERLEAVE            0x2
