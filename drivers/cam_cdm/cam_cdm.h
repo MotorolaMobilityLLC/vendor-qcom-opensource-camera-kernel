@@ -25,6 +25,7 @@
 #define CAM_SW_CDM_INDEX                  0
 #define CAM_CDM_INFLIGHT_WORKS            5
 #define CAM_CDM_HW_RESET_TIMEOUT          300
+#define CAM_CDM_HW_FLUSH_TIMEOUT          100
 #define CAM_CDM_PAUSE_CORE_US_TIMEOUT     10000
 #define CAM_CDM_WORKER_NUM_TASK           60
 
@@ -139,6 +140,7 @@
 #define CAM_CDM_IRQ_STATUS_RST_DONE_MASK 0x1
 #define CAM_CDM_IRQ_STATUS_INLINE_IRQ_MASK 0x2
 #define CAM_CDM_IRQ_STATUS_BL_DONE_MASK 0x4
+#define CAM_CDM_IRQ_STATUS_CTX_FLUSH_DONE_MASK 0x8
 #define CAM_CDM_IRQ_STATUS_ERROR_INV_CMD_MASK 0x10000
 #define CAM_CDM_IRQ_STATUS_ERROR_OVER_FLOW_MASK 0x20000
 #define CAM_CDM_IRQ_STATUS_ERROR_AHB_BUS_MASK 0x40000
@@ -571,6 +573,7 @@ struct cam_cdm_hw_intf_cmd_submit_bl {
  * struct cam_cdm_bl_fifo - CDM hw memory struct
  *
  * @bl_complete:          Completion variable of BL Done
+ * @flush_complete:       Completion variable for per-FIFO ctx flush done (CDM 3.0+)
  * @worker_ctx:           Worker for postponed work
  * @bl_request_list:      BL request list, adding nodes during submitting Gen IRQ and popping nodes
  *                        in workq after receiving corresponding IRQ
@@ -587,6 +590,7 @@ struct cam_cdm_hw_intf_cmd_submit_bl {
 
 struct cam_cdm_bl_fifo {
 	struct completion  bl_complete;
+	struct completion  flush_complete;
 	void               *worker_ctx;
 	struct list_head   bl_request_list;
 	struct mutex       fifo_lock;

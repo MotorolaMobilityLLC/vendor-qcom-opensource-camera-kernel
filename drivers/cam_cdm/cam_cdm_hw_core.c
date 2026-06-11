@@ -174,7 +174,7 @@ static int cam_hw_cdm_enable_bl_done_irq(struct cam_hw_info *cdm_hw,
 	} else {
 		if (cam_cdm_write_hw_reg(cdm_hw,
 				core->offsets->irq_reg[fifo_idx]->irq_mask,
-				(irq_mask & 0x70003))) {
+				(irq_mask & ~CAM_CDM_IRQ_STATUS_BL_DONE_MASK))) {
 			CAM_ERR(CAM_CDM, "Write failed to disable BL done irq");
 		} else {
 			clear_bit(fifo_idx, &core->cdm_status);
@@ -652,10 +652,21 @@ static int cam_hw_cdm_set_cdm_blfifo_cfg(struct cam_hw_info *cdm_hw)
 {
 	int rc = 0, i;
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
+	uint32_t irq_mask = CAM_CDM_IRQ_STATUS_ERRORS |
+		CAM_CDM_IRQ_STATUS_RST_DONE_MASK |
+		CAM_CDM_IRQ_STATUS_INLINE_IRQ_MASK;
+
+	/*
+	 * CTX_FLUSH_DONE is only present on CDM 3.0+. Enable it once here so
+	 * cam_hw_cdm_fifo_flush_hw never needs to toggle the mask register,
+	 * avoiding read-modify-write races with concurrent mask updates.
+	 */
+	if (core->offsets->reg_data->capabilities & CAM_CDM_CAP_CTX_FLUSH)
+		irq_mask |= CAM_CDM_IRQ_STATUS_CTX_FLUSH_DONE_MASK;
 
 	for_each_set_bit(i, (unsigned long *)&core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		rc = cam_cdm_write_hw_reg(cdm_hw,
-			core->offsets->irq_reg[i]->irq_mask, 0x70003);
+			core->offsets->irq_reg[i]->irq_mask, irq_mask);
 		if (rc) {
 			CAM_ERR(CAM_CDM,
 				"Unable to write to %s%u irq mask register",
@@ -1617,17 +1628,23 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 		if (!irq_status[i])
 			continue;
 
+		if (!(cdm_core->active_fifo_mask & BIT(i))) {
+			CAM_ERR_RATE_LIMIT(CAM_CDM,
+				"%s%u IRQ 0x%x from disabled HW FIFO %d - IRQ mask misconfigured",
+				soc_info->label_name, soc_info->index,
+				irq_status[i], i);
+			continue;
+		}
+
 		if (irq_status[i] & CAM_CDM_IRQ_STATUS_RST_DONE_MASK) {
 			rst_done_cnt++;
 			continue;
 		}
 
-		if (!(cdm_core->active_fifo_mask & BIT(i))) {
-			CAM_WARN_RATE_LIMIT(CAM_CDM,
-				"%s%u IRQ 0x%x from disabled HW FIFO %d",
-				soc_info->label_name, soc_info->index,
-				irq_status[i], i);
-			continue;
+		if (irq_status[i] & CAM_CDM_IRQ_STATUS_CTX_FLUSH_DONE_MASK) {
+			CAM_DBG(CAM_CDM, "%s%u FIFO %d ctx flush done IRQ",
+				soc_info->label_name, soc_info->index, i);
+			complete(&cdm_core->bl_fifo[i].flush_complete);
 		}
 
 		if (irq_status[i] & CAM_CDM_IRQ_STATUS_INLINE_IRQ_MASK) {
@@ -1901,6 +1918,102 @@ end:
 	return rc;
 }
 
+static int cam_hw_cdm_fifo_flush_hw(struct cam_hw_info *cdm_hw, uint32_t handle)
+{
+	struct cam_cdm *cdm_core = (struct cam_cdm *)cdm_hw->core_info;
+	const struct cam_cdm_ctx_flush_regs *flush_regs;
+	uint32_t fifo_idx;
+	long time_left;
+	int rc = 0, j;
+	unsigned long flags;
+	struct cam_cdm_bl_cb_request_entry *node, *tnode;
+
+	fifo_idx = CAM_CDM_GET_BLFIFO_IDX(handle);
+
+	if (!(cdm_core->active_fifo_mask & BIT(fifo_idx))) {
+		CAM_ERR(CAM_CDM, "Invalid fifo idx %d for handle 0x%x",
+			fifo_idx, handle);
+		return -EINVAL;
+	}
+
+	flush_regs = cdm_core->offsets->cmn_reg->ctx_flush_reg;
+	if (!flush_regs) {
+		CAM_ERR(CAM_CDM, "No ctx flush regs available");
+		return -EINVAL;
+	}
+
+	mutex_lock(&cdm_core->bl_fifo[fifo_idx].fifo_lock);
+
+	reinit_completion(&cdm_core->bl_fifo[fifo_idx].flush_complete);
+
+	/* Configure the context ID to flush */
+	if (cam_cdm_write_hw_reg(cdm_hw, flush_regs->ctx_flush_cfg, fifo_idx)) {
+		CAM_ERR(CAM_CDM, "Failed to write CTX_FLUSH_CFG for FIFO %d",
+			fifo_idx);
+		rc = -EIO;
+		goto cleanup;
+	}
+
+	/* Trigger the flush */
+	if (cam_cdm_write_hw_reg(cdm_hw, flush_regs->ctx_flush_en, 1)) {
+		CAM_ERR(CAM_CDM, "Failed to write CTX_FLUSH_EN for FIFO %d",
+			fifo_idx);
+		rc = -EIO;
+		goto cleanup;
+	}
+
+	CAM_DBG(CAM_CDM, "Waiting for %s%u FIFO %d ctx flush done",
+		cdm_hw->soc_info.label_name, cdm_hw->soc_info.index, fifo_idx);
+
+	time_left = cam_common_wait_for_completion_timeout(
+		&cdm_core->bl_fifo[fifo_idx].flush_complete,
+		msecs_to_jiffies(CAM_CDM_HW_FLUSH_TIMEOUT));
+
+	if (time_left <= 0) {
+		CAM_ERR(CAM_CDM, "%s%u FIFO %d ctx flush timeout rc=%d",
+			cdm_hw->soc_info.label_name, cdm_hw->soc_info.index,
+			fifo_idx, rc);
+		rc = -ETIMEDOUT;
+	}
+
+cleanup:
+	/* Notify the flushing client's pending requests with HW_FLUSH */
+	list_for_each_entry_safe(node, tnode,
+		&cdm_core->bl_fifo[fifo_idx].bl_request_list, entry) {
+		if (node->request_type == CAM_HW_CDM_BL_CB_CLIENT) {
+			if (node->client_hdl == handle)
+				cam_cdm_notify_clients(cdm_hw,
+					CAM_CDM_CB_STATUS_HW_FLUSH,
+					(void *)node);
+		}
+		list_del_init(&node->entry);
+		CAM_MEM_FREE(node);
+		node = NULL;
+	}
+
+	cdm_core->bl_fifo[fifo_idx].bl_tag = 0;
+	cdm_core->bl_fifo[fifo_idx].last_bl_tag_done = -1;
+	atomic_set(&cdm_core->bl_fifo[fifo_idx].work_record, 0);
+
+	spin_lock_irqsave(&cdm_core->bl_fifo[fifo_idx].fast_complete_lock, flags);
+	for (j = 0; j < CAM_CDM_BL_FIFO_LENGTH_MAX_DEFAULT; j++)
+		cdm_core->bl_fifo[fifo_idx].fast_complete[j] = NULL;
+	spin_unlock_irqrestore(&cdm_core->bl_fifo[fifo_idx].fast_complete_lock,
+		flags);
+
+	mutex_unlock(&cdm_core->bl_fifo[fifo_idx].fifo_lock);
+
+	/*
+	 * Notify other clients in the same FIFO to resubmit.
+	 * Done outside fifo_lock to avoid potential lock ordering issues
+	 * with client->lock (order: fifo_lock -> client->lock is fine,
+	 * but we release fifo_lock first for clarity).
+	 */
+	cam_cdm_notify_clients_fifo_resubmit(cdm_hw, handle, fifo_idx);
+
+	return rc;
+}
+
 int cam_hw_cdm_flush_hw(struct cam_hw_info *cdm_hw, uint32_t handle)
 {
 	struct cam_cdm *cdm_core = NULL;
@@ -1909,7 +2022,18 @@ int cam_hw_cdm_flush_hw(struct cam_hw_info *cdm_hw, uint32_t handle)
 	cdm_core = (struct cam_cdm *)cdm_hw->core_info;
 
 	set_bit(CAM_CDM_FLUSH_HW_STATUS, &cdm_core->cdm_status);
-	rc = cam_hw_cdm_reset_hw(cdm_hw, handle);
+
+	/*
+	 * CDM 3.0 supports per-FIFO context flush via CTX_FLUSH_CFG/CTX_FLUSH_EN
+	 * registers. Use this for a targeted flush that only affects the requesting
+	 * client's FIFO, leaving other FIFOs unaffected.
+	 * For older CDM versions, fall back to a full HW reset.
+	 */
+	if (cdm_core->offsets->reg_data->capabilities & CAM_CDM_CAP_CTX_FLUSH)
+		rc = cam_hw_cdm_fifo_flush_hw(cdm_hw, handle);
+	else
+		rc = cam_hw_cdm_reset_hw(cdm_hw, handle);
+
 	clear_bit(CAM_CDM_FLUSH_HW_STATUS, &cdm_core->cdm_status);
 
 	return rc;
@@ -2089,6 +2213,7 @@ int cam_hw_cdm_init(void *hw_priv,
 	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		clear_bit(i, &cdm_core->cdm_status);
 		reinit_completion(&cdm_core->bl_fifo[i].bl_complete);
+		reinit_completion(&cdm_core->bl_fifo[i].flush_complete);
 		cdm_core->bl_fifo[i].last_bl_tag_done = -1;
 		atomic_set(&cdm_core->bl_fifo[i].work_record, 0);
 	}
@@ -2528,6 +2653,7 @@ static int cam_hw_cdm_component_bind(struct device *dev,
 	for_each_set_bit(i, (unsigned long *)&cdm_core->active_fifo_mask, CAM_CDM_NUM_BL_FIFO_MAX) {
 		mutex_init(&cdm_core->bl_fifo[i].fifo_lock);
 		init_completion(&cdm_core->bl_fifo[i].bl_complete);
+		init_completion(&cdm_core->bl_fifo[i].flush_complete);
 		INIT_LIST_HEAD(&cdm_core->bl_fifo[i].bl_request_list);
 		spin_lock_init(&cdm_core->bl_fifo[i].fast_complete_lock);
 		cdm_core->bl_fifo[i].fast_complete = CAM_MEM_ZALLOC_ARRAY(
