@@ -2032,6 +2032,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe_common_reg_v1_bus_hw_info = {
 		},
 	},
 	.valid_wm_mask   = 0x3FFFFFFF,
+	.ctxt_preinit_wm_mask = BIT_ULL(6) | BIT_ULL(7),
 	.num_cons_err = 32,
 	.constraint_error_list = {
 		{

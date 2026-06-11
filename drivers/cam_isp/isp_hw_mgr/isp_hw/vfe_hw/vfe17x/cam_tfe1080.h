@@ -1731,6 +1731,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe1080_bus_hw_info = {
 		},
 	},
 	.valid_wm_mask   = 0xFFFFFFF,
+	.ctxt_preinit_wm_mask = BIT_ULL(7) | BIT_ULL(8),
 	.num_cons_err = 32,
 	.constraint_error_list = {
 		{

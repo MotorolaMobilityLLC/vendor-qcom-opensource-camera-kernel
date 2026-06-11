@@ -432,6 +432,19 @@ struct cam_vfe_bus_ver3_vfe_out_hw_info {
  * @skip_regdump:                    Skip regdump
  * @support_dyn_offset:              Flag for supporting dynamic offset
  * @support_lossy_thresh2:           Flag for supporting lossy_thresh2 register
+ * @num_ipcc_clients                 Max number of IFE Bus Clients supporting HW Fencing
+ * @ipcc_addr_violation_shift        Shift value for IPCC addr violation
+ * @ipcc_data_violation_shift        Shift value for IPCC data violation
+ * @image_size_violation_shift       Shift value for image size violation
+ * @ccif_violation_shift             Shift value for CCIF violation
+ * @constraint_violation_shift       Shift value for constraint violation
+ * @hwfence_cap                      Indicate if bus support HW fence
+ * @hw_fence_ctx_offset              Indicate context offset for HW fence
+ * @ctxt_preinit_wm_mask:            Bitmask of WM indices (by HW WM number) whose
+ *                                   ctxt_cfg register must be pre-initialized to
+ *                                   context 0 at HW init time, even when the
+ *                                   corresponding output port is not acquired.
+ *                                   Set per-target in the HW info header.
  */
 struct cam_vfe_bus_ver3_hw_info {
 	struct cam_vfe_bus_ver3_reg_offset_bus_client client_offsets;
@@ -496,6 +509,7 @@ struct cam_vfe_bus_ver3_hw_info {
 	bool                                        skip_regdump;
 	bool                                        support_dyn_offset;
 	bool                                        support_lossy_thresh2;
+	uint64_t                                    ctxt_preinit_wm_mask;
 };
 
 /**

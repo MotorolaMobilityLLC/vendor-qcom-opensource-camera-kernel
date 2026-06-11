@@ -6844,6 +6844,11 @@ static int cam_vfe_bus_ver3_init_hw(void *hw_priv,
 	void *init_hw_args, uint32_t arg_size)
 {
 	struct cam_vfe_bus_ver3_priv    *bus_priv = hw_priv;
+	struct cam_vfe_bus_ver3_hw_info *hw_info;
+	unsigned long                    preinit_mask;
+	unsigned int                     wm_idx;
+	uint64_t                         client_base;
+	uint32_t                         ctxt_cfg_off;
 
 	if (!bus_priv) {
 		CAM_ERR(CAM_ISP, "Invalid args");
@@ -6861,6 +6866,32 @@ static int cam_vfe_bus_ver3_init_hw(void *hw_priv,
 			bus_priv->common_data.bus_irq_controller;
 
 	bus_priv->common_data.hw_init = true;
+
+	/*
+	 * Pre-initialize ctxt_cfg to context 0 for any WM that requires it
+	 * even when the corresponding output port is not acquired. This is a
+	 * HW requirement for single-context bus write clients (e.g. FD_Y,
+	 * FD_C on Kanaapali) that must always have a valid context ID
+	 * programmed. The mask is set per-target in the HW info header; on
+	 * targets that do not need this the mask is zero and the loop is a
+	 * no-op.
+	 */
+	hw_info = bus_priv->bus_hw_info;
+	preinit_mask = (unsigned long)hw_info->ctxt_preinit_wm_mask;
+	for_each_set_bit(wm_idx, &preinit_mask, BITS_PER_LONG) {
+		if (hw_info->support_dyn_offset) {
+			client_base = hw_info->bus_wr_base + hw_info->client_base +
+				((uint64_t)wm_idx * hw_info->client_reg_size);
+			ctxt_cfg_off = hw_info->client_offsets.ctxt_cfg;
+		} else {
+			client_base = 0;
+			ctxt_cfg_off = hw_info->bus_client_reg[wm_idx].ctxt_cfg;
+		}
+		cam_io_w_mb(CAM_COMMON_MULTI_CTXT0_MASK,
+			bus_priv->common_data.mem_base + client_base + ctxt_cfg_off);
+		CAM_DBG(CAM_ISP, "VFE:%u WM:%u ctxt_cfg pre-init to ctxt0",
+			bus_priv->common_data.core_index, wm_idx);
+	}
 
 	CAM_DBG(CAM_ISP, "VFE:%u bus-wr hw-version:0x%x",
 		bus_priv->common_data.core_index,
