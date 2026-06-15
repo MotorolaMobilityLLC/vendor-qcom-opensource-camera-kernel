@@ -52,7 +52,7 @@
  * If synx fencing is enabled, send FW memory mapping
  * for synx hw_mutex, ipc hw_mutex, synx global mem for qtimer
  */
-#define ICP_NUM_MEM_REGIONS_FOR_SYNX 4
+#define ICP_NUM_MEM_REGIONS_FOR_SYNX 3
 
 #define ICP_NUM_MEM_REGIONS_FOR_LLCC 1
 
