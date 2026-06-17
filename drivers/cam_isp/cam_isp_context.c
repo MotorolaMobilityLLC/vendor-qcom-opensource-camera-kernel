@@ -96,6 +96,8 @@ static const char *__cam_isp_evt_val_to_type(
 		return "BUFDONE";
 	case CAM_ISP_CTX_EVENT_SHUTTER:
 		return "SHUTTER_NOTIFICATION";
+	case CAM_ISP_CTX_EVENT_FLUSH:
+		return "FLUSH";
 	default:
 		return "CAM_ISP_EVENT_INVALID";
 	}
@@ -584,6 +586,7 @@ static void __cam_isp_ctx_update_event_record(
 	case CAM_ISP_CTX_EVENT_RUP:
 	case CAM_ISP_CTX_EVENT_BUFDONE:
 	case CAM_ISP_CTX_EVENT_SHUTTER:
+	case CAM_ISP_CTX_EVENT_FLUSH:
 		break;
 	case CAM_ISP_CTX_EVENT_SUBMIT:
 	case CAM_ISP_CTX_EVENT_APPLY:
@@ -7674,7 +7677,7 @@ static int __cam_isp_ctx_flush_req(struct cam_context *ctx,
 		for (i = 0; i < req_isp->num_fence_map_out; i++) {
 			if (req_isp->fence_map_out[i].sync_id != -1) {
 				CAM_DBG(CAM_ISP,
-					"Flush req 0x%llx, fence %d, ctx_id:%u link: 0x%x",
+					"Flush req %llu, fence %d, ctx_id:%u link: 0x%x",
 					req->request_id,
 					req_isp->fence_map_out[i].sync_id,
 					ctx->ctx_id, ctx->link_hdl);
@@ -7708,6 +7711,7 @@ static int __cam_isp_ctx_flush_req(struct cam_context *ctx,
 				req_isp->fence_map_out[i].early_sync_id = -1;
 			}
 		}
+		__cam_isp_ctx_update_event_record(ctx_isp, CAM_ISP_CTX_EVENT_FLUSH, req, NULL);
 
 		__cam_isp_ctx_reset_and_free_req(ctx, req);
 	}
