@@ -892,7 +892,7 @@ int cam_sync_put_obj_ref(int32_t sync_obj)
 
 int cam_sync_destroy(int32_t sync_obj)
 {
-	return cam_sync_deinit_object(sync_dev->sync_table, sync_obj);
+	return cam_sync_deinit_object(sync_dev->sync_table, sync_obj, 0);
 }
 
 int cam_sync_check_valid(int32_t sync_obj)
@@ -1689,7 +1689,8 @@ static int cam_generic_fence_handle_dma_import(
 			CAM_ERR(CAM_DMA_FENCE,
 				"Failed to register cb for dma fence fd: %d sync_obj: %d rc: %d",
 				fence_cfg->dma_fence_fd, fence_cfg->sync_obj, rc);
-			cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj);
+			cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
+				CAM_SYNC_FENCE_SEL_RELEASE_ALL);
 			fence_cfg->reason_code = rc;
 			goto out_copy;
 		}
@@ -2086,8 +2087,8 @@ static int cam_generic_fence_handle_sync_synx_dma_create(struct cam_generic_fenc
 
 			fence_cfg->reason_code = rc;
 			/* Destroy sync obj */
-			cam_sync_deinit_object(sync_dev->sync_table,
-					fence_cfg->sync_obj);
+			cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
+				CAM_SYNC_FENCE_SEL_RELEASE_ALL);
 			/* Release dma fence */
 			if (dma_fence_created) {
 				release_params.use_row_idx = true;
@@ -2121,8 +2122,8 @@ static int cam_generic_fence_handle_sync_synx_dma_create(struct cam_generic_fenc
 
 			fence_cfg->reason_code = rc;
 			/* Destroy sync obj */
-			cam_sync_deinit_object(sync_dev->sync_table,
-					fence_cfg->sync_obj);
+			cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
+				CAM_SYNC_FENCE_SEL_RELEASE_ALL);
 			/* Release dma fence */
 			if (dma_fence_created) {
 				release_params.use_row_idx = true;
@@ -2274,7 +2275,7 @@ static int cam_sync_synx_associate_obj(int32_t sync_obj, uint32_t synx_obj,
 		return rc;
 
 	row = sync_dev->sync_table + sync_obj;
-	spin_lock(&sync_dev->row_spinlocks[sync_obj]);
+	spin_lock_bh(&sync_dev->row_spinlocks[sync_obj]);
 
 	/* Validate if sync object already has an association */
 	if (unlikely(test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &row->ext_fence_mask))) {
@@ -2313,11 +2314,11 @@ static int cam_sync_synx_associate_obj(int32_t sync_obj, uint32_t synx_obj,
 			row->name, sync_obj, ext_fence_info->synx_obj_info.synx_obj);
 	}
 
-	spin_unlock(&sync_dev->row_spinlocks[sync_obj]);
+	spin_unlock_bh(&sync_dev->row_spinlocks[sync_obj]);
 	return rc;
 
 signal_synx:
-	spin_unlock(&sync_dev->row_spinlocks[sync_obj]);
+	spin_unlock_bh(&sync_dev->row_spinlocks[sync_obj]);
 	return cam_synx_obj_signal_obj(&signal_synx_obj);
 }
 
@@ -2387,7 +2388,8 @@ static int cam_generic_fence_handle_synx_import(
 					fence_cfg->synx_obj, fence_cfg->sync_obj, rc);
 				if (is_sync_obj_created)
 					cam_sync_deinit_object(sync_dev->sync_table,
-						fence_cfg->sync_obj);
+						fence_cfg->sync_obj,
+						CAM_SYNC_FENCE_SEL_RELEASE_ALL);
 				fence_cfg->reason_code = rc;
 				goto out_copy;
 			}
@@ -2547,6 +2549,76 @@ out_copy:
 	return rc;
 }
 
+static int __cam_sync_validate_ext_fence_assoc(
+	struct cam_generic_fence_config *fence_cfg)
+{
+	int rc = 0;
+	unsigned long fence_sel_mask = (unsigned long)fence_cfg->fence_sel_mask;
+	struct sync_table_row *row;
+	struct sync_ext_fence_info *ext_fence_info;
+	int32_t dma_count = 0, synx_count = 0;
+	bool dma_match = false, synx_match = false;
+
+	rc = cam_sync_check_valid(fence_cfg->sync_obj);
+	if (rc) {
+		CAM_ERR(CAM_SYNC, "Invalid sync_obj: %d rc: %d",
+			fence_cfg->sync_obj, rc);
+		return rc;
+	}
+
+	row = sync_dev->sync_table + fence_cfg->sync_obj;
+
+	spin_lock_bh(&sync_dev->row_spinlocks[fence_cfg->sync_obj]);
+
+	list_for_each_entry(ext_fence_info, &row->ext_fences, list) {
+		if (ext_fence_info->dma_fence_info.is_valid) {
+			dma_count++;
+			if (ext_fence_info->dma_fence_info.dma_fence_fd ==
+				fence_cfg->dma_fence_fd)
+				dma_match = true;
+		}
+		if (ext_fence_info->synx_obj_info.is_valid) {
+			synx_count++;
+			if (ext_fence_info->synx_obj_info.synx_obj ==
+				(uint32_t)fence_cfg->synx_obj)
+				synx_match = true;
+		}
+	}
+
+	if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &fence_sel_mask)) {
+		if (dma_count > 1) {
+			CAM_ERR(CAM_SYNC,
+				"sync_obj: %d has %d dma associations, cannot use 1:1 release",
+				fence_cfg->sync_obj, dma_count);
+			rc = -EPERM;
+		} else if (!dma_match) {
+			CAM_ERR(CAM_SYNC,
+				"dma_fence_fd: %d not associated with sync_obj: %d",
+				fence_cfg->dma_fence_fd, fence_cfg->sync_obj);
+			rc = -EPERM;
+		}
+	}
+
+#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+	if (!rc && test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &fence_sel_mask)) {
+		if (synx_count > 1) {
+			CAM_ERR(CAM_SYNC,
+				"sync_obj: %d has %d synx associations, cannot use 1:1 release",
+				fence_cfg->sync_obj, synx_count);
+			rc = -EPERM;
+		} else if (!synx_match) {
+			CAM_ERR(CAM_SYNC,
+				"synx_obj: %d not associated with sync_obj: %d",
+				fence_cfg->synx_obj, fence_cfg->sync_obj);
+			rc = -EPERM;
+		}
+	}
+#endif
+
+	spin_unlock_bh(&sync_dev->row_spinlocks[fence_cfg->sync_obj]);
+	return rc;
+}
+
 static int cam_generic_fence_handle_sync_release(
 	struct cam_generic_fence_cmd_args *fence_cmd_args)
 {
@@ -2569,7 +2641,19 @@ static int cam_generic_fence_handle_sync_release(
 		/* Reset fields */
 		fence_cfg->reason_code = 0;
 
-		rc = cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj);
+		rc = __cam_sync_validate_ext_fence_assoc(fence_cfg);
+		if (rc) {
+			fence_cfg->reason_code = rc;
+			failed = true;
+			CAM_ERR(CAM_SYNC,
+				"Association validation failed at index: %d rc: %d num_fences [requested: %u processed: %u]",
+				i, rc, fence_input_info->num_fences_requested,
+				fence_input_info->num_fences_processed);
+			continue;
+		}
+
+		rc = cam_sync_deinit_object(sync_dev->sync_table, fence_cfg->sync_obj,
+			(unsigned long)fence_cfg->fence_sel_mask);
 		if (rc) {
 			fence_cfg->reason_code = rc;
 			failed = true;
@@ -2580,8 +2664,9 @@ static int cam_generic_fence_handle_sync_release(
 		}
 
 		CAM_DBG(CAM_SYNC,
-			"Released sync_obj = %d[%s] num fences [requested: %u processed: %u]",
-			fence_cfg->sync_obj, fence_cfg->name,
+			"Released sync_obj = %d[%s] with fence_sel_mask: 0x%x dma_fence_fd: %d synx_obj: %d num fences [requested: %u processed: %u]",
+			fence_cfg->sync_obj, fence_cfg->name, fence_cfg->fence_sel_mask,
+			fence_cfg->dma_fence_fd, fence_cfg->synx_obj,
 			fence_input_info->num_fences_requested,
 			fence_input_info->num_fences_processed);
 	}
@@ -2952,7 +3037,7 @@ static int cam_generic_fence_create_associated_fences_util(
 	return rc;
 #if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
 sync_destroy:
-	cam_sync_deinit_object(sync_dev->sync_table, sync_obj);
+	cam_sync_deinit_object(sync_dev->sync_table, sync_obj, CAM_SYNC_FENCE_SEL_RELEASE_ALL);
 #endif
 end:
 	return rc;
@@ -3028,7 +3113,8 @@ static int cam_generic_fence_handle_one_to_many_create(
 			CAM_ERR(CAM_SYNC, "Failed to create associated fences at index:%d, rc: %d",
 				i, rc);
 			if (merged_primary)
-				cam_sync_deinit_object(sync_dev->sync_table, merged_primary);
+				cam_sync_deinit_object(sync_dev->sync_table, merged_primary,
+					CAM_SYNC_FENCE_SEL_RELEASE_ALL);
 			goto end;
 		}
 

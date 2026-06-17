@@ -17,6 +17,9 @@
 #define CAM_GENERIC_FENCE_BATCH_MAX     10
 #define CAM_GENERIC_FENCE_TYPE_HW_FENCE 0x4
 
+#define CAM_SYNC_FENCE_SEL_RELEASE_ALL \
+	(BIT(CAM_GENERIC_FENCE_TYPE_DMA_FENCE) | BIT(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ))
+
 typedef void (*sync_callback)(int32_t sync_obj, int status, void *data);
 
 #define CAM_SYNC_INVALID_OBJ -1
