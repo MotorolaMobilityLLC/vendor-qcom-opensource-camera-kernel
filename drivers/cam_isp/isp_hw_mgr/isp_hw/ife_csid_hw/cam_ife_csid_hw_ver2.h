@@ -381,8 +381,12 @@ struct cam_ife_csid_ver2_mc_bcast_reg_info {
 
 struct cam_ife_csid_ver2_mc_reg_info {
 	uint32_t           irq_comp_cfg0_addr;
+	uint32_t           irq_src_ctxt_mask_shift;
 	uint32_t           ipp_src_ctxt_mask_shift;
 	uint32_t           ipp_dst_ctxt_mask_shift;
+	uint32_t           irq_src_cfg_addr;
+	uint32_t           irq_src_cfg_ipp_sof_sel_shift;
+	uint32_t           irq_src_cfg_ipp_rup_sel_shift;
 	uint32_t           comp_sof_mask;
 	uint32_t           comp_eof_mask;
 	uint32_t           comp_epoch0_mask;

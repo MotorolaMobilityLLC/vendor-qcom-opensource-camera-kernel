@@ -80,6 +80,10 @@
 /* Number of words that in user dump */
 #define CAM_IFE_CSID_VER2_DUMP_PATH_NUM_WORDS  5
 
+/* IRQ source configuration: per-IPP context select for TOP SOF/RUP */
+#define CAM_IFE_CSID_IRQ_SRC_CFG_SEL(ctx)              (ctx)
+#define CAM_IFE_CSID_IRQ_SRC_CFG_SEL_IPP0              0x1
+
 char *cam_ife_csid_ver2_top_reg_name[] = {
 	"top",
 	"top2"
@@ -5827,6 +5831,7 @@ static int cam_ife_csid_ver2_mc_irq_subscribe(struct cam_ife_csid_ver2_hw  *csid
 	struct cam_isp_resource_node *res, uint32_t top_index)
 {
 	uint32_t tmp_mask;
+	bool irq_src_cfg_supported;
 	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
 
 	if (csid_hw->top_mc_irq_handle >= 1)
@@ -5842,6 +5847,20 @@ static int cam_ife_csid_ver2_mc_irq_subscribe(struct cam_ife_csid_ver2_hw  *csid
 	/* Register EOF IRQ by default only when dynamic EOF feature is not enabled */
 	if (!csid_hw->flags.dyn_eof_enabled)
 		tmp_mask |= csid_reg->ipp_mc_reg->comp_eof_mask;
+
+	/*
+	 * If IRQ_SRC_CFG is supported, SOF and RUP are selected per-path in TOP IRQ.
+	 * Subscribe corresponding composite bits in TOP to avoid IPP path-irq reads.
+	 */
+	irq_src_cfg_supported =
+		(csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_IRQ_SRC_CFG_SEL);
+	if (irq_src_cfg_supported) {
+		tmp_mask |= csid_reg->ipp_mc_reg->comp_rup_mask;
+
+		/* Keep SOF disabled by default; subscribe only when SOF debug is enabled */
+		if (csid_hw->debug_info.debug_val & CAM_IFE_CSID_DEBUG_ENABLE_CAMIF_SOF_IRQ)
+			tmp_mask |= csid_reg->ipp_mc_reg->comp_sof_mask;
+	}
 
 	csid_hw->top_mc_irq_handle = cam_irq_controller_subscribe_irq(
 		csid_hw->top_irq_controller[top_index],
@@ -6188,6 +6207,7 @@ static int cam_ife_csid_ver2_program_ipp_path(
 	struct cam_ife_csid_ver2_path_reg_info *path_reg = NULL;
 	uint32_t start_mode_val = 0, err_irq_mask = 0;
 	uint32_t high_pri_irq_mask = 0, low_pri_irq_mask = 0;
+	bool irq_src_cfg_supported = false;
 	void __iomem *mem_base;
 	struct cam_ife_csid_ver2_path_data *path_data;
 
@@ -6230,6 +6250,8 @@ static int cam_ife_csid_ver2_program_ipp_path(
 	}
 
 	path_data->path_cfg.irq_reg_idx = cam_ife_csid_convert_res_to_irq_reg(res->res_id);
+	irq_src_cfg_supported =
+		(csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_IRQ_SRC_CFG_SEL);
 
 	low_pri_irq_mask = csid_hw->debug_info.path_mask;
 
@@ -6258,7 +6280,13 @@ static int cam_ife_csid_ver2_program_ipp_path(
 	/* For multi context cases, listen to leading exposure rup done */
 	if ((res->res_id == CAM_IFE_PIX_PATH_RES_IPP) &&
 		(csid_reg->path_reg[res->res_id]->capabilities & CAM_IFE_CSID_CAP_MULTI_CTXT)) {
-		high_pri_irq_mask |= path_data->reg_offsets->rup_irq_mask;
+		/*
+		 * With IRQ_SRC_CFG support, RUP is consumed from TOP composite register.
+		 * Keep path-level RUP fallback only for legacy platforms.
+		 */
+		if (!irq_src_cfg_supported)
+			high_pri_irq_mask |= path_data->reg_offsets->rup_irq_mask;
+
 		if (csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_RUP_MISS)
 			high_pri_irq_mask |= path_data->reg_offsets->rup_miss_irq_mask;
 	}
@@ -9864,12 +9892,16 @@ static int cam_ife_csid_ver2_irq_comp_cfg(
 	struct cam_ife_csid_ver2_hw *csid_hw, void *cmd_args, uint32_t arg_size)
 {
 	uint32_t                                    comp_cfg_mask = 0;
+	uint32_t                                    irq_src_cfg = 0;
+	uint32_t                                    num_reg = 1;
+	bool                                        irq_src_cfg_supported = false;
 	size_t                                      size = 0;
 	struct cam_isp_irq_comp_cfg                *comp_cfg;
 	struct cam_ife_csid_ver2_mc_reg_info       *reg_info = NULL;
+	struct cam_ife_csid_ver2_reg_info          *csid_reg = NULL;
 	struct cam_cdm_utils_ops                   *cdm_util_ops;
 	struct cam_isp_hw_get_cmd_update           *cdm_args = NULL;
-	uint32_t                                    reg_val_pair[2];
+	uint32_t                                    reg_val_pair[4];
 
 	if (arg_size != sizeof(struct cam_isp_hw_get_cmd_update)) {
 		CAM_ERR(CAM_ISP, "CSID %u Invalid args size expected: %zu actual: %zu",
@@ -9886,18 +9918,37 @@ static int cam_ife_csid_ver2_irq_comp_cfg(
 
 	comp_cfg = (struct cam_isp_irq_comp_cfg *)cdm_args->data;
 
-	reg_info = ((struct cam_ife_csid_ver2_reg_info *)
-			csid_hw->core_info->csid_reg)->ipp_mc_reg;
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
+	reg_info = csid_reg->ipp_mc_reg;
 	if (!reg_info) {
 		CAM_DBG(CAM_ISP, "No multi-context support in CSID[%u]", csid_hw->hw_intf->hw_idx);
 		return 0;
 	}
+	irq_src_cfg_supported =
+		(csid_reg->cmn_reg->capabilities & CAM_IFE_CSID_CAP_IRQ_SRC_CFG_SEL) &&
+		(reg_info->irq_src_cfg_addr);
 
 	comp_cfg_mask = (comp_cfg->ipp_src_ctxt_mask << reg_info->ipp_src_ctxt_mask_shift) |
 		(comp_cfg->ipp_dst_comp_mask << reg_info->ipp_dst_ctxt_mask_shift);
 
+	/*
+	 * IRQ_SRC_CFG default policy:
+	 * - TOP SOF  <- IPP0 SOF
+	 * - TOP RUP  <- IPP0 RUP
+	 * - TOP EPOCH/EOF remain composited
+	 */
+	if (irq_src_cfg_supported) {
+		irq_src_cfg =
+			(CAM_IFE_CSID_IRQ_SRC_CFG_SEL(CAM_IFE_CSID_IRQ_SRC_CFG_SEL_IPP0) <<
+				reg_info->irq_src_cfg_ipp_sof_sel_shift) |
+			(CAM_IFE_CSID_IRQ_SRC_CFG_SEL(CAM_IFE_CSID_IRQ_SRC_CFG_SEL_IPP0) <<
+				reg_info->irq_src_cfg_ipp_rup_sel_shift);
+		num_reg++;
+	}
+
 	cdm_util_ops = (struct cam_cdm_utils_ops *)cdm_args->res->cdm_ops;
-	size = cdm_util_ops->cdm_required_size_reg_random(1);
+
+	size = cdm_util_ops->cdm_required_size_reg_random(num_reg);
 
 	if ((size * 4) > cdm_args->cmd.size) {
 		CAM_ERR(CAM_ISP, "CSID:%u buf size:%d is not sufficient, expected: %d",
@@ -9907,9 +9958,21 @@ static int cam_ife_csid_ver2_irq_comp_cfg(
 
 	reg_val_pair[0] = reg_info->irq_comp_cfg0_addr;
 	reg_val_pair[1] = comp_cfg_mask;
+
+	if (irq_src_cfg_supported) {
+		reg_val_pair[2] = reg_info->irq_src_cfg_addr;
+		reg_val_pair[3] = irq_src_cfg;
+	}
+
 	cdm_util_ops->cdm_write_regrandom(cdm_args->cmd.cmd_buf_addr,
-		1, reg_val_pair);
+		num_reg, reg_val_pair);
 	cdm_args->cmd.used_bytes = size * 4;
+
+	CAM_DBG(CAM_ISP,
+		"CSID[%u] irq_comp_cfg0:0x%x irq_src_cfg:0x%x src_mask:0x%x dst_mask:0x%x",
+		csid_hw->hw_intf->hw_idx, comp_cfg_mask, irq_src_cfg,
+		comp_cfg->ipp_src_ctxt_mask,
+		comp_cfg->ipp_dst_comp_mask);
 
 	return 0;
 }

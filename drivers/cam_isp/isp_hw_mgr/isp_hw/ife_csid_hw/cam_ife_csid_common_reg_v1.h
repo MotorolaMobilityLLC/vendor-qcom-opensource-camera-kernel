@@ -1927,8 +1927,12 @@ static struct cam_ife_csid_ver2_common_reg_info
 struct cam_ife_csid_ver2_mc_reg_info
 	cam_ife_csid_common_reg_v1_ipp_mc_reg_info = {
 	.irq_comp_cfg0_addr                = 0x0294,
+	.irq_src_ctxt_mask_shift           = 8,
 	.ipp_src_ctxt_mask_shift           = 4,
 	.ipp_dst_ctxt_mask_shift           = 0,
+	.irq_src_cfg_addr                  = 0x0314,
+	.irq_src_cfg_ipp_sof_sel_shift     = 12,
+	.irq_src_cfg_ipp_rup_sel_shift     = 16,
 	.comp_rup_mask                     = 0x4000000,
 	.comp_rup_miss_mask                = 0x8000,
 	.comp_epoch0_mask                  = 0x8000000,
