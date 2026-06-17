@@ -20891,7 +20891,7 @@ end:
 	return dumped_len;
 }
 
-static void cam_ife_hw_mgr_send_ipcc_region_info(struct cam_ife_hw_mgr *ife_hw_mgr,
+void cam_ife_hw_mgr_send_ipcc_region_info(struct cam_ife_hw_mgr *ife_hw_mgr,
 	dma_addr_t iova, size_t len)
 {
 	int j, rc;

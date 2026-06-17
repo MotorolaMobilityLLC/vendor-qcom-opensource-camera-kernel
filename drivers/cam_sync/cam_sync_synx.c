@@ -379,7 +379,7 @@ static int __cam_synx_obj_release_row(int32_t row_idx)
 	return __cam_synx_obj_release(row_idx);
 }
 
-static enum synx_client_id cam_synx_map_camera_client_id_for_synx(
+enum synx_client_id cam_synx_map_camera_client_id_for_synx(
 	enum cam_sync_fencing_client_cores cam_client_id,
 	uint32_t signal_id)
 {
@@ -908,7 +908,7 @@ int cam_synx_uninitialize_hw_fence_session(
 	return synx_uninitialize(session_handle);
 }
 
-static int __cam_synx_init_session(void)
+int __cam_synx_init_session(void)
 {
 	struct synx_queue_desc queue_desc;
 	struct synx_initialization_params params;
