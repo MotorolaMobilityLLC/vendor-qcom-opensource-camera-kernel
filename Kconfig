@@ -233,3 +233,12 @@ config SPECTRA_CRE
 	  compilation. Camera CRE module will be functional.
 	  This enables CRE driver code files
 	  which interacts with CRE HW.
+
+config SPECTRA_CAMERA_DEFERRED_INIT
+	bool "Async camera open/close lifecycle worker"
+	help
+	  When enabled, CAMERA_OPEN and CAMERA_CLOSE ioctls dispatch subdev
+	  notifications to a serial worker and return immediately, rather than
+	  blocking the ioctl caller. Also enables deferred ICP firmware loading
+	  so FW boot is triggered by the first camera-open event instead of the
+	  UMD hw_open call.

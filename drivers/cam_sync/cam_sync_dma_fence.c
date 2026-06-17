@@ -849,6 +849,12 @@ void cam_dma_fence_close(void)
 	int i;
 	struct cam_dma_fence_row *row = NULL;
 
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+	if (!g_cam_dma_fence_dev) {
+		CAM_DBG(CAM_DMA_FENCE, "DMA fence driver not initialized");
+		return;
+	}
+#endif
 	mutex_lock(&g_cam_dma_fence_dev->dev_lock);
 	for (i = 0; i < CAM_DMA_FENCE_MAX_FENCES; i++) {
 		spin_lock_bh(&g_cam_dma_fence_dev->row_spinlocks[i]);
@@ -903,6 +909,12 @@ void cam_dma_fence_close(void)
 
 void cam_dma_fence_open(void)
 {
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+	if (!g_cam_dma_fence_dev) {
+		CAM_DBG(CAM_DMA_FENCE, "DMA fence driver not initialized");
+		return;
+	}
+#endif
 	mutex_lock(&g_cam_dma_fence_dev->dev_lock);
 
 	if (test_bit(CAM_GENERIC_FENCE_TYPE_DMA_FENCE, &cam_sync_monitor_mask)) {

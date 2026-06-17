@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef CAM_ICP_HW_MGR_INTF_H
@@ -122,5 +122,9 @@ int cam_icp_hw_mgr_init(struct device_node *of_node,
 	cam_icp_mini_dump_cb mini_dump_cb, int device_idx);
 
 void cam_icp_hw_mgr_deinit(int device_idx);
+
+int cam_icp_trigger_fw_load(int device_idx);
+
+int cam_icp_trigger_fw_unload(int device_idx);
 
 #endif /* CAM_ICP_HW_MGR_INTF_H */

@@ -171,7 +171,7 @@ static int cam_icp_subdev_open(struct v4l2_subdev *sd,
 	}
 
 	cam_req_mgr_rwsem_read_op(CAM_SUBDEV_LOCK);
-	CAM_DBG(CAM_ICP, "Enter device open for %s[%u]",
+	CAM_DBG(CAM_ICP, "Opening device %s[%u]",
 		sd->name, node->device_idx);
 
 	if (CAM_ICP_IS_DEV_IDX_INVALID(node->device_idx)) {
@@ -198,6 +198,8 @@ static int cam_icp_subdev_open(struct v4l2_subdev *sd,
 	}
 
 	icp_dev->open_cnt++;
+	CAM_DBG(CAM_ICP, "Device %s opened, open_cnt: %u",
+		sd->name, icp_dev->open_cnt);
 
 end:
 	mutex_unlock(&icp_dev->icp_lock);
@@ -228,6 +230,8 @@ static int cam_icp_subdev_close_internal(struct v4l2_subdev *sd,
 	icp_dev = g_icp_dev[node->device_idx];
 
 	mutex_lock(&icp_dev->icp_lock);
+	CAM_DBG(CAM_ICP, "Closing device %s[%u], open_cnt: %u",
+		sd->name, node->device_idx, icp_dev->open_cnt);
 	if (icp_dev->open_cnt <= 0) {
 		CAM_DBG(CAM_ICP, "device[%s] is already closed",
 			sd->name);
@@ -280,6 +284,44 @@ static inline void cam_icp_subdev_clean_up(uint32_t device_idx)
 {
 	CAM_MEM_FREE(g_icp_dev[device_idx]);
 	g_icp_dev[device_idx] = NULL;
+}
+
+/**
+ * cam_icp_subdev_msg_cb - Handle broadcast camera open/close notifications.
+ *
+ * Called by cam_req_mgr when the first camera is opened or the last camera
+ * is closed.  Each ICP subdev instance handles its own device index so the
+ * generic broadcast naturally fans out to all ICP instances.
+ */
+static void cam_icp_subdev_msg_cb(struct v4l2_subdev *sd,
+	enum cam_subdev_message_type_t msg_type, void *data)
+{
+	struct cam_node *node = v4l2_get_subdevdata(sd);
+	int rc;
+
+	if (!node) {
+		CAM_ERR(CAM_ICP, "Invalid params: node is NULL");
+		return;
+	}
+
+	switch (msg_type) {
+	case CAM_SUBDEV_MESSAGE_CAMERA_OPEN:
+		rc = cam_icp_trigger_fw_load(node->device_idx);
+		if (rc)
+			CAM_ERR(CAM_ICP,
+				"[%s] deferred open trigger failed rc: %d",
+				sd->name, rc);
+		break;
+	case CAM_SUBDEV_MESSAGE_CAMERA_CLOSE:
+		rc = cam_icp_trigger_fw_unload(node->device_idx);
+		if (rc)
+			CAM_ERR(CAM_ICP,
+				"[%s] close trigger failed rc: %d",
+				sd->name, rc);
+		break;
+	default:
+		break;
+	}
 }
 
 static int cam_icp_component_bind(struct device *dev,
@@ -359,6 +401,9 @@ static int cam_icp_component_bind(struct device *dev,
 	node->sd_handler = cam_icp_subdev_close_internal;
 	node->device_idx = device_idx;
 	mutex_init(&icp_dev->icp_lock);
+
+	/* Register camera open/close broadcast handler */
+	icp_dev->sd.msg_cb = cam_icp_subdev_msg_cb;
 
 	rc = cam_icp_hw_mgr_init(pdev->dev.of_node, (uint64_t *)(&hw_mgr_intf),
 		&iommu_hdl, cam_icp_dev_mini_dump_cb, device_idx);

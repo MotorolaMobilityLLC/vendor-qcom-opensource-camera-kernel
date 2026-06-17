@@ -534,6 +534,13 @@ struct cam_icp_hw_ctx_data {
  * @enable_clock_dump: Flag to enable clock dumps upon FW response timeout
  * @all_handle_invalid: Flag to indicate if FW handles are invalid due
  *           to FW re-download.
+ * @fw_load_pending: Set while a deferred hw-open work item is queued/running
+ * @fw_load_complete: Signalled when the deferred open work item finishes
+ * @fw_unload_pending: Set while an async hw-close work item is queued/running
+ * @fw_unload_complete: Signalled when the async close work item finishes
+ * @defer_fw_load: When true (default), cam_icp_mgr_hw_open_u skips the open
+ *              unless proxy_boot_up is active; the actual open is deferred
+ *              to cam_icp_trigger_fw_load()
  */
 struct cam_icp_hw_mgr {
 	struct mutex hw_mgr_mutex;
@@ -596,6 +603,12 @@ struct cam_icp_hw_mgr {
 	bool enable_nrt_qos;
 	bool enable_clock_dump;
 	bool all_handle_invalid;
+	/* Deferred FW-load coordination (camera open/close path) */
+	atomic_t fw_load_pending;
+	struct completion fw_load_complete;
+	atomic_t fw_unload_pending;
+	struct completion fw_unload_complete;
+	bool defer_fw_load;
 };
 
 /**

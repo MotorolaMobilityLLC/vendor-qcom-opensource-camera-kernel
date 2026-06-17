@@ -32,11 +32,17 @@
 #include "cam_vmrm_interface.h"
 #include "cam_mem_mgr_api.h"
 #include "cam_req_mgr_debug.h"
+#include "cam_worker_wrapper_api.h"
 
 #define CAM_REQ_MGR_EVENT_MAX 30
 #define CAM_I3C_MASTER_COMPAT "qcom,geni-i3c"
 
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+#define CAM_DEV_WORKER_NUM_TASKS 8
+#endif
+
 static struct cam_req_mgr_device g_dev;
+
 struct kmem_cache *g_cam_req_mgr_timer_cachep;
 static struct list_head cam_req_mgr_ordered_sd_list;
 
@@ -221,6 +227,15 @@ static int cam_req_mgr_close(struct file *filep)
 		return -EINVAL;
 	}
 
+	/* Reset on crash recovery; worker is flushed below before shutdown. */
+	if (g_dev.camera_open_cnt > 0)
+		g_dev.camera_open_cnt = 0;
+
+	/* Flush any pending async open/close worker tasks before shutdown. */
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+	cam_worker_wrapper_flush(g_dev.worker_ctx);
+#endif
+
 	cam_req_mgr_handle_core_shutdown();
 	g_dev.shutdown_state = true;
 
@@ -347,6 +362,166 @@ static int cam_unsubscribe_event(struct v4l2_fh *fh,
 	g_dev.v4l2_sub_ids &= ~(1 << sub->id);
 	return v4l2_event_unsubscribe(fh, sub);
 }
+
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+static int cam_req_mgr_process_camera_open(void *priv, void *data)
+{
+	struct cam_req_mgr_dev_task_payload *task_data = data;
+	struct cam_subdev *csd_iter;
+
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "NULL task data for camera open");
+		return -EINVAL;
+	}
+
+	list_for_each_entry(csd_iter, &cam_req_mgr_ordered_sd_list, list) {
+		if (csd_iter->msg_cb)
+			csd_iter->msg_cb(&csd_iter->sd,
+				CAM_SUBDEV_MESSAGE_CAMERA_OPEN, &task_data->info);
+	}
+
+	return 0;
+}
+
+static int cam_req_mgr_process_camera_close(void *priv, void *data)
+{
+	struct cam_req_mgr_dev_task_payload *task_data = data;
+	struct cam_subdev *csd_iter;
+
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "NULL task data for camera close");
+		return -EINVAL;
+	}
+
+	list_for_each_entry(csd_iter, &cam_req_mgr_ordered_sd_list, list) {
+		if (csd_iter->msg_cb)
+			csd_iter->msg_cb(&csd_iter->sd,
+				CAM_SUBDEV_MESSAGE_CAMERA_CLOSE, &task_data->info);
+	}
+
+	return 0;
+}
+
+static int cam_req_mgr_handle_camera_open(void *data)
+{
+	int rc = 0;
+	struct cam_worker_wrapper_taskdata_args task = {0};
+	struct cam_req_mgr_dev_task_payload *task_data;
+
+	mutex_lock(&g_dev.cam_lock);
+	if (!g_dev.open_cnt) {
+		CAM_ERR(CAM_CRM, "Camera open ioctl without driver open");
+		mutex_unlock(&g_dev.cam_lock);
+		return -EPERM;
+	}
+
+	g_dev.camera_open_cnt++;
+	CAM_DBG(CAM_CRM, "Camera open cnt: %d", g_dev.camera_open_cnt);
+
+	if (g_dev.camera_open_cnt != 1) {
+		mutex_unlock(&g_dev.cam_lock);
+		return 0;
+	}
+
+	rc = cam_worker_wrapper_get(g_dev.worker_ctx, &task);
+	if (rc) {
+		CAM_ERR(CAM_CRM, "No task slot for camera open, rc: %d", rc);
+		g_dev.camera_open_cnt--;
+		mutex_unlock(&g_dev.cam_lock);
+		return rc;
+	}
+
+	task_data = (struct cam_req_mgr_dev_task_payload *)
+		cam_worker_wrapper_get_task_payload(g_dev.worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "Failed to get task payload for camera open");
+		g_dev.camera_open_cnt--;
+		mutex_unlock(&g_dev.cam_lock);
+		return -EINVAL;
+	}
+
+	task_data->type = CAM_REQ_MGR_DEV_WORKER_TASK_CAMERA_OPEN;
+	if (data)
+		memcpy(&task_data->info, data, sizeof(task_data->info));
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(g_dev.worker_ctx, &task,
+		&g_dev, task_data, cam_req_mgr_process_camera_open,
+		"cam_open");
+	if (rc) {
+		CAM_ERR(CAM_CRM, "Failed to enqueue camera open task, rc: %d", rc);
+		g_dev.camera_open_cnt--;
+	}
+	mutex_unlock(&g_dev.cam_lock);
+
+	return rc;
+}
+
+static int cam_req_mgr_handle_camera_close(void *data)
+{
+	int rc = 0;
+	struct cam_worker_wrapper_taskdata_args task = {0};
+	struct cam_req_mgr_dev_task_payload *task_data;
+
+	mutex_lock(&g_dev.cam_lock);
+	if (g_dev.camera_open_cnt <= 0) {
+		CAM_WARN(CAM_CRM, "Camera close with cnt already 0");
+		mutex_unlock(&g_dev.cam_lock);
+		return -EINVAL;
+	}
+
+	g_dev.camera_open_cnt--;
+	CAM_DBG(CAM_CRM, "Camera close cnt: %d", g_dev.camera_open_cnt);
+
+	if (g_dev.camera_open_cnt != 0) {
+		mutex_unlock(&g_dev.cam_lock);
+		return 0;
+	}
+
+	rc = cam_worker_wrapper_get(g_dev.worker_ctx, &task);
+	if (rc) {
+		CAM_ERR(CAM_CRM, "No task slot for camera close, rc: %d", rc);
+		g_dev.camera_open_cnt++;
+		mutex_unlock(&g_dev.cam_lock);
+		return rc;
+	}
+
+	task_data = (struct cam_req_mgr_dev_task_payload *)
+		cam_worker_wrapper_get_task_payload(g_dev.worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "Failed to get task payload for camera close");
+		g_dev.camera_open_cnt++;
+		mutex_unlock(&g_dev.cam_lock);
+		return -EINVAL;
+	}
+
+	task_data->type = CAM_REQ_MGR_DEV_WORKER_TASK_CAMERA_CLOSE;
+	if (data)
+		memcpy(&task_data->info, data, sizeof(task_data->info));
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(g_dev.worker_ctx, &task,
+		&g_dev, task_data, cam_req_mgr_process_camera_close,
+		"cam_close");
+	if (rc) {
+		CAM_ERR(CAM_CRM, "Failed to enqueue camera close task, rc: %d", rc);
+		g_dev.camera_open_cnt++;
+	}
+	mutex_unlock(&g_dev.cam_lock);
+
+	return rc;
+}
+#else
+static int cam_req_mgr_handle_camera_open(void *data)
+{
+	return 0;
+}
+
+static int cam_req_mgr_handle_camera_close(void *data)
+{
+	return 0;
+}
+#endif /* CONFIG_SPECTRA_CAMERA_DEFERRED_INIT */
 
 static long cam_private_ioctl(struct file *file, void *fh,
 	bool valid_prio, unsigned int cmd, void *arg)
@@ -905,6 +1080,36 @@ static long cam_private_ioctl(struct file *file, void *fh,
 		CAM_MEM_FREE(cmd);
 	}
 		break;
+	case CAM_REQ_MGR_CAMERA_OPEN: {
+		struct cam_camera_open_close open_info;
+
+		if (k_ioctl->size != sizeof(open_info))
+			return -EINVAL;
+
+		if (copy_from_user(&open_info,
+			u64_to_user_ptr(k_ioctl->handle),
+			sizeof(struct cam_camera_open_close)))
+			return -EFAULT;
+
+		rc = cam_req_mgr_handle_camera_open(&open_info);
+		}
+		break;
+
+	case CAM_REQ_MGR_CAMERA_CLOSE: {
+		struct cam_camera_open_close close_info;
+
+		if (k_ioctl->size != sizeof(close_info))
+			return -EINVAL;
+
+		if (copy_from_user(&close_info,
+			u64_to_user_ptr(k_ioctl->handle),
+			sizeof(struct cam_camera_open_close)))
+			return -EFAULT;
+
+		rc = cam_req_mgr_handle_camera_close(&close_info);
+		}
+		break;
+
 	default:
 		CAM_ERR(CAM_CRM, "Invalid Opcode %d", k_ioctl->op_code);
 		rc = -ENOIOCTLCMD;
@@ -1160,6 +1365,47 @@ static int cam_req_mgr_component_master_bind(struct device *dev)
 			CAM_DBG(CAM_CRM, "Name : cam_req_mgr_timer");
 	}
 
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+	{
+		struct cam_worker_wrapper_init_args worker_args = {0};
+		struct cam_worker_wrapper_mini_dump  dump_info = {0};
+		int i;
+
+		worker_args.name          = "cam-dev-worker";
+		worker_args.num_tasks     = CAM_DEV_WORKER_NUM_TASKS;
+		worker_args.max_active    = 0;
+		worker_args.in_irq        = WORKER_USAGE_NON_IRQ;
+		worker_args.flag          = CAM_WORKER_FLAG_SERIAL;
+		worker_args.priv_data     = NULL;
+		worker_args.index         = 0;
+		worker_args.worker_ctx_priv = &g_dev.worker_ctx;
+		rc = cam_worker_wrapper_init(&worker_args, WORKER_CLASS_NRT);
+		if (rc) {
+			CAM_ERR(CAM_CRM, "Failed to init device worker, rc: %d", rc);
+			goto dev_worker_fail;
+		}
+
+		cam_worker_wrapper_dump_info_cb(g_dev.worker_ctx, &dump_info);
+		g_dev.task_data = CAM_MEM_ZALLOC_ARRAY(
+			dump_info.task.num_task, sizeof(*g_dev.task_data), GFP_KERNEL);
+		if (!g_dev.task_data) {
+			CAM_ERR(CAM_CRM, "No memory for device worker task data");
+			rc = -ENOMEM;
+			goto dev_worker_payload_fail;
+		}
+
+		for (i = 0; i < dump_info.task.num_task; i++) {
+			rc = cam_worker_wrapper_payload_bind(
+				g_dev.worker_ctx, &g_dev.task_data[i], i);
+			if (rc) {
+				CAM_ERR(CAM_CRM,
+					"Failed to bind payload for task %d, rc: %d", i, rc);
+				goto dev_worker_bind_fail;
+			}
+		}
+	}
+#endif /* CONFIG_SPECTRA_CAMERA_DEFERRED_INIT */
+
 	CAM_DBG(CAM_CRM, "All probes done, binding slave components");
 	g_dev.state = true;
 	rc = component_bind_all(dev, NULL);
@@ -1214,6 +1460,15 @@ static int cam_req_mgr_component_master_bind(struct device *dev)
 sysfs_remove:
 	sysfs_remove_file(&dev->kobj, &camera_debug_sysfs_attr.attr);
 req_mgr_device_deinit:
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+dev_worker_bind_fail:
+	CAM_MEM_FREE(g_dev.task_data);
+	g_dev.task_data = NULL;
+dev_worker_payload_fail:
+	cam_worker_wrapper_deinit(g_dev.worker_ctx);
+	g_dev.worker_ctx = NULL;
+dev_worker_fail:
+#endif /* CONFIG_SPECTRA_CAMERA_DEFERRED_INIT */
 	cam_req_mgr_destroy_timer_slab();
 	cam_req_mgr_core_device_deinit();
 req_mgr_core_fail:
@@ -1249,6 +1504,12 @@ static void cam_req_mgr_component_master_unbind(struct device *dev)
 	sysfs_remove_file(&dev->kobj, &camera_debug_sysfs_attr.attr);
 	cam_req_mgr_core_device_deinit();
 	cam_req_mgr_util_deinit();
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+	CAM_MEM_FREE(g_dev.task_data);
+	g_dev.task_data = NULL;
+	cam_worker_wrapper_deinit(g_dev.worker_ctx);
+	g_dev.worker_ctx = NULL;
+#endif /* CONFIG_SPECTRA_CAMERA_DEFERRED_INIT */
 	cam_media_device_cleanup();
 	cam_video_device_cleanup();
 	cam_v4l2_device_cleanup();
