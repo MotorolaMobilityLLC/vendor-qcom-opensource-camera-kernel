@@ -172,14 +172,6 @@ config SPECTRA_GET_IOMMU_FAULT_IDS
 		the driver match with the exact instance of a
 		particular HW type.
 
-config SPECTRA_QCOM_IOMMU_FAULT_HANDLER
-	bool "enable Qualcomm-specific IOMMU fault handler registration API"
-	help
-		This config enables the use of qcom_iommu_set_fault_handler()
-		introduced in kernel 6.18 as a replacement for the deprecated
-		iommu_set_fault_handler(). Enable this on platforms where
-		qcom-iommu-util provides the new API.
-
 config SPECTRA_DMA_MAP_ATTRS
 	bool "enable the API required to handle some specialized DMA ops"
 	help
