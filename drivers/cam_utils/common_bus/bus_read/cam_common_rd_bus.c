@@ -126,18 +126,19 @@ int cam_common_bus_rd_init_hw(uint32_t *bus_hdl)
 		return -EINVAL;
 	}
 	if (!hw_info->common_reg) {
-		CAM_ERR(hw_info->log_type, "Missing common_reg in hw_info=%pK", hw_info);
+		CAM_ERR(hw_info->log_type, "%s[%d]: Missing common_reg in hw_info=%pK",
+			hw_info->hw_type, rd_bus->hw_idx, hw_info);
 		return -EINVAL;
 	}
 
-	CAM_DBG(hw_info->log_type, "Initializing read bus HW idx %d",
-		 hw_info->hw_idx);
+	CAM_DBG(hw_info->log_type, "%s[%d]: Initializing read bus HW",
+		hw_info->hw_type, rd_bus->hw_idx);
 
 	cam_io_w(hw_info->irq_mask[0],
-		hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_mask0);
+		rd_bus->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_mask0);
 
 	cam_io_w(hw_info->irq_mask[1],
-		hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_mask1);
+		rd_bus->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_mask1);
 	return 0;
 }
 
@@ -160,15 +161,16 @@ int cam_common_bus_rd_deinit_hw(uint32_t *bus_hdl)
 	}
 
 	if (!hw_info->common_reg) {
-		CAM_ERR(hw_info->log_type, "common_reg is NULL in hw_info %pK", hw_info);
+		CAM_ERR(hw_info->log_type, "%s[%d]: common_reg is NULL in hw_info %pK",
+			hw_info->hw_type, rd_bus->hw_idx, hw_info);
 		return -EINVAL;
 	}
 
-	CAM_DBG(hw_info->log_type, "Deinitialising RD bus HW: %d",
-		hw_info->hw_idx);
+	CAM_DBG(hw_info->log_type, "%s[%d]: Deinitializing RD bus HW",
+		hw_info->hw_type, rd_bus->hw_idx);
 
-	cam_io_w(0x0, hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_mask0);
-	cam_io_w(0x0, hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_mask1);
+	cam_io_w(0x0, rd_bus->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_mask0);
+	cam_io_w(0x0, rd_bus->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_mask1);
 	return 0;
 }
 
@@ -195,10 +197,10 @@ static int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 		return -EINVAL;
 	}
 
-	irq_status0 = cam_io_r(hw_info->hw_base +
+	irq_status0 = cam_io_r(rd_bus->hw_base +
 			hw_info->rd_bus_base + hw_info->common_reg->irq_status0);
 
-	irq_status1 = cam_io_r(hw_info->hw_base +
+	irq_status1 = cam_io_r(rd_bus->hw_base +
 			hw_info->rd_bus_base + hw_info->common_reg->irq_status1);
 
 	/* No relevant bits to handle */
@@ -207,19 +209,20 @@ static int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 
 	if (hw_info->common_reg->irq_clr0)
 		cam_io_w(irq_status0,
-			hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_clr0);
+			rd_bus->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_clr0);
 
 	if (hw_info->common_reg->irq_clr1)
 		cam_io_w(irq_status1,
-			hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_clr1);
+			rd_bus->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_clr1);
 
-	cam_io_w(1, hw_info->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_cmd);
+	cam_io_w(1, rd_bus->hw_base + hw_info->rd_bus_base + hw_info->common_reg->irq_cmd);
 
 	spin_lock_irqsave(&rd_bus->payload_lock, flags);
 	if (list_empty(&rd_bus->payload_list)) {
 		*th_payload = NULL;
 		spin_unlock_irqrestore(&rd_bus->payload_lock, flags);
-		CAM_ERR(hw_info->log_type, "%d: Payload list empty", hw_info->hw_idx);
+		CAM_ERR(hw_info->log_type, "%s[%d]: Payload list empty",
+			hw_info->hw_type, rd_bus->hw_idx);
 		return -ENOMEM;
 	}
 
@@ -233,15 +236,16 @@ static int cam_common_bus_rd_top_half(uint32_t *bus_hdl, void **th_payload)
 	evnt_param->irq_status1 = irq_status1;
 
 	if (hw_info->common_reg->cons_violation_status)
-		evnt_param->cons_violation_status = cam_io_r(hw_info->hw_base +
+		evnt_param->cons_violation_status = cam_io_r(rd_bus->hw_base +
 			hw_info->rd_bus_base + hw_info->common_reg->cons_violation_status);
 
 	if (hw_info->common_reg->ccif_violation_status)
-		evnt_param->ccif_violation_status = cam_io_r(hw_info->hw_base +
+		evnt_param->ccif_violation_status = cam_io_r(rd_bus->hw_base +
 			hw_info->rd_bus_base + hw_info->common_reg->ccif_violation_status);
 
-	CAM_DBG(hw_info->log_type, "%d: irq_status0: 0x%x irq_status1: 0x%x",
-		hw_info->hw_idx, evnt_param->irq_status0, evnt_param->irq_status1);
+	CAM_DBG(hw_info->log_type, "%s[%d]: irq_status0: 0x%x irq_status1: 0x%x",
+		hw_info->hw_type, rd_bus->hw_idx,
+		evnt_param->irq_status0, evnt_param->irq_status1);
 
 	return 0;
 }
@@ -266,11 +270,13 @@ static int cam_common_bus_rd_bottom_half(uint32_t *bus_hdl, void *th_payload,
 		return -EINVAL;
 	}
 	if (!th_payload) {
-		CAM_ERR(hw_info->log_type, "%d: Null thread payload", hw_info->hw_idx);
+		CAM_ERR(hw_info->log_type, "%s[%d]: Null thread payload",
+			hw_info->hw_type, rd_bus->hw_idx);
 		return -EINVAL;
 	}
 	if (!irq_info) {
-		CAM_ERR(hw_info->log_type, "%d: Null irq_info output pointer", hw_info->hw_idx);
+		CAM_ERR(hw_info->log_type, "%s[%d]: Null irq_info output pointer",
+			hw_info->hw_type, rd_bus->hw_idx);
 		return -EINVAL;
 	}
 
@@ -279,17 +285,20 @@ static int cam_common_bus_rd_bottom_half(uint32_t *bus_hdl, void *th_payload,
 	if (evnt_param->irq_status0 &
 		BIT(hw_info->shift_mask_info->rup_done_bit)) {
 		irq_info->is_rup = true;
-		CAM_DBG(hw_info->log_type, "%d: RUP done detected", hw_info->hw_idx);
+		CAM_DBG(hw_info->log_type, "%s[%d]: RUP done detected",
+			hw_info->hw_type, rd_bus->hw_idx);
 	}
 	if (evnt_param->irq_status0 &
 		BIT(hw_info->shift_mask_info->cons_violation_bit)) {
 		irq_info->error_type |= CAM_COMMON_RD_BUS_CONS_VIOLATION;
-		CAM_ERR(hw_info->log_type, "%d: Consumer violation detected", hw_info->hw_idx);
+		CAM_ERR(hw_info->log_type, "%s[%d]: Consumer violation detected",
+			hw_info->hw_type, rd_bus->hw_idx);
 	}
 	if (evnt_param->irq_status0 &
 		BIT(hw_info->shift_mask_info->ccif_violation_bit)) {
 		irq_info->error_type |= CAM_COMMON_RD_BUS_ERROR_VIOLATON;
-		CAM_ERR(hw_info->log_type, "%d: CCIF violation detected", hw_info->hw_idx);
+		CAM_ERR(hw_info->log_type, "%s[%d]: CCIF violation detected",
+			hw_info->hw_type, rd_bus->hw_idx);
 	}
 
 	CAM_COMMON_SANITIZE_LIST_ENTRY(evnt_param, struct cam_common_rd_bus_th_payload);
@@ -301,25 +310,30 @@ static int cam_common_bus_rd_bottom_half(uint32_t *bus_hdl, void *th_payload,
 	return 0;
 }
 
-uint32_t *cam_common_rd_bus_init(struct cam_common_rd_bus_hw_info *bus_info)
+uint32_t *cam_common_rd_bus_init(struct cam_common_rd_bus_hw_info *bus_info,
+	void __iomem *hw_base, uint32_t hw_idx)
 {
 	int i;
 	struct cam_common_rd_bus *rd_bus = NULL;
 
-	if (!bus_info) {
-		CAM_ERR(CAM_UTIL, "Invalid argument: bus_info is NULL");
+	if (!bus_info || !hw_base) {
+		CAM_ERR(CAM_UTIL, "Invalid argument(s): bus_info=%pK hw_base=%pK",
+			bus_info, hw_base);
 		return NULL;
 	}
 
 	rd_bus = CAM_MEM_ZALLOC(sizeof(struct cam_common_rd_bus), GFP_KERNEL);
 	if (!rd_bus) {
-		CAM_ERR(bus_info->log_type, "Failed to allocate cam_common_rd_bus");
+		CAM_ERR(bus_info->log_type, "%s[%d]: Failed to allocate cam_common_rd_bus",
+			bus_info->hw_type, hw_idx);
 		return NULL;
 	}
 
-	rd_bus->hw_info = bus_info;
-	rd_bus->hw_info->top_half_handler    = cam_common_bus_rd_top_half;
-	rd_bus->hw_info->bottom_half_handler = cam_common_bus_rd_bottom_half;
+	rd_bus->hw_info            = bus_info;
+	rd_bus->hw_base            = hw_base;
+	rd_bus->hw_idx             = hw_idx;
+	rd_bus->top_half_handler   = cam_common_bus_rd_top_half;
+	rd_bus->bottom_half_handler = cam_common_bus_rd_bottom_half;
 
 	INIT_LIST_HEAD(&rd_bus->ctx_list);
 	INIT_LIST_HEAD(&rd_bus->payload_list);
@@ -337,8 +351,26 @@ uint32_t *cam_common_rd_bus_init(struct cam_common_rd_bus_hw_info *bus_info)
 	/* Initialise payload protection lock */
 	spin_lock_init(&rd_bus->payload_lock);
 
-	CAM_DBG(bus_info->log_type, "Read bus initialized for idx: %d", bus_info->hw_idx);
+	CAM_DBG(bus_info->log_type, "%s[%d]: Read bus initialized",
+		bus_info->hw_type, hw_idx);
 	return (uint32_t *)rd_bus;
+}
+
+int cam_common_rd_bus_get_handlers(uint32_t *bus_hdl,
+	CAM_COMMON_RD_BUS_TOP_HALF *top_half,
+	CAM_COMMON_RD_BUS_BOTTOM_HALF *bottom_half)
+{
+	struct cam_common_rd_bus *rd_bus = (struct cam_common_rd_bus *)bus_hdl;
+
+	if (!rd_bus || !top_half || !bottom_half) {
+		CAM_ERR(CAM_UTIL, "Invalid argument(s)");
+		return -EINVAL;
+	}
+
+	*top_half    = rd_bus->top_half_handler;
+	*bottom_half = rd_bus->bottom_half_handler;
+
+	return 0;
 }
 
 uint32_t *cam_common_rd_bus_top_acquire(uint32_t *bus_hdl, uint32_t ctx_id)
@@ -355,7 +387,8 @@ uint32_t *cam_common_rd_bus_top_acquire(uint32_t *bus_hdl, uint32_t ctx_id)
 
 	ctx = CAM_MEM_ZALLOC(sizeof(struct cam_common_rd_bus_context), GFP_KERNEL);
 	if (!ctx) {
-		CAM_ERR(rd_bus->hw_info->log_type, "Failed to allocate rd_bus_context");
+		CAM_ERR(rd_bus->hw_info->log_type, "%s[%d]: Failed to allocate rd_bus_context",
+			rd_bus->hw_info->hw_type, rd_bus->hw_idx);
 		return NULL;
 	}
 
@@ -363,8 +396,9 @@ uint32_t *cam_common_rd_bus_top_acquire(uint32_t *bus_hdl, uint32_t ctx_id)
 	ctx->bus_hdl = rd_bus;
 	INIT_LIST_HEAD(&ctx->res_list);
 	list_add_tail(&ctx->list, &rd_bus->ctx_list);
-	CAM_DBG(rd_bus->hw_info->log_type, "Acquired rd_bus_context ctx=%d for hw_idx %d",
-		ctx_id, rd_bus->hw_info->hw_idx);
+	CAM_DBG(rd_bus->hw_info->log_type,
+		"%s[%d]: Acquired rd_bus_context ctx=%d",
+		rd_bus->hw_info->hw_type, rd_bus->hw_idx, ctx_id);
 	return (uint32_t *)ctx;
 }
 
@@ -390,18 +424,19 @@ uint32_t cam_common_rd_bus_acquire(uint32_t *bus_ctx_hdl,
 	hw_info = rd_bus->hw_info;
 
 	if (ctx->resource_acquired_mask &
-		BIT(acquire_info->csl_res % hw_info->in_res_base)) {
+		BIT_ULL(acquire_info->csl_res % hw_info->in_res_base)) {
 		CAM_ERR(hw_info->log_type,
-			"Port %d already acquired for context %d",
+			"%s[%d]: Port %d already acquired for context %d",
+			hw_info->hw_type, rd_bus->hw_idx,
 			acquire_info->csl_res, ctx->ctx_id);
 		return -EINVAL;
 	}
 
 	if (!hw_info->is_res_sharing &&
 		(rd_bus->resource_acquired_mask &
-		BIT(acquire_info->csl_res  % hw_info->in_res_base))) {
-		CAM_ERR(hw_info->log_type, "Port %d already acquired by HW %d",
-			acquire_info->csl_res, hw_info->hw_idx);
+		BIT_ULL(acquire_info->csl_res  % hw_info->in_res_base))) {
+		CAM_ERR(hw_info->log_type, "%s[%d]: Port %d already acquired by HW",
+			hw_info->hw_type, rd_bus->hw_idx, acquire_info->csl_res);
 		return -EINVAL;
 	}
 
@@ -413,7 +448,8 @@ uint32_t cam_common_rd_bus_acquire(uint32_t *bus_ctx_hdl,
 	}
 	if (!rd_hw_info) {
 		CAM_ERR(hw_info->log_type,
-			"ctx %d Requested port %d not found in HW description",
+			"%s[%d]: ctx %d Requested port %d not found in HW description",
+			hw_info->hw_type, rd_bus->hw_idx,
 			ctx->ctx_id, acquire_info->csl_res);
 		return -EINVAL;
 	}
@@ -422,7 +458,8 @@ uint32_t cam_common_rd_bus_acquire(uint32_t *bus_ctx_hdl,
 		if (!(BIT(rd_hw_info->rm_idx[i]) &
 			hw_info->core_caps.valid_rm_client_mask)) {
 			CAM_ERR(hw_info->log_type,
-				"ctx %d RM %d not valid for port %d",
+				"%s[%d]: ctx %d RM %d not valid for port %d",
+				hw_info->hw_type, rd_bus->hw_idx,
 				ctx->ctx_id, rd_hw_info->rm_idx[i],
 				acquire_info->csl_res);
 			return -EINVAL;
@@ -432,7 +469,8 @@ uint32_t cam_common_rd_bus_acquire(uint32_t *bus_ctx_hdl,
 	res = CAM_MEM_ZALLOC(sizeof(struct cam_common_rd_bus_res), GFP_KERNEL);
 	if (!res) {
 		CAM_ERR(hw_info->log_type,
-			"Failed to allocate rd_bus_res for port %d, ctx %d",
+			"%s[%d]: Failed to allocate rd_bus_res for port %d, ctx %d",
+			hw_info->hw_type, rd_bus->hw_idx,
 			acquire_info->csl_res, ctx->ctx_id);
 		return -ENOMEM;
 	}
@@ -443,11 +481,12 @@ uint32_t cam_common_rd_bus_acquire(uint32_t *bus_ctx_hdl,
 
 	if (!hw_info->is_res_sharing)
 		rd_bus->resource_acquired_mask |=
-			BIT(acquire_info->csl_res  % hw_info->in_res_base);
-	ctx->resource_acquired_mask |= BIT(acquire_info->csl_res  % hw_info->in_res_base);
+			BIT_ULL(acquire_info->csl_res  % hw_info->in_res_base);
+	ctx->resource_acquired_mask |= BIT_ULL(acquire_info->csl_res  % hw_info->in_res_base);
 
 	CAM_DBG(hw_info->log_type,
-		"Acquired port %d for ctx %d (bus mask 0x%X, ctx mask 0x%X)",
+		"%s[%d]: Acquired port %d for ctx %d (bus mask 0x%X, ctx mask 0x%X)",
+		hw_info->hw_type, rd_bus->hw_idx,
 		acquire_info->csl_res,
 		ctx->ctx_id,
 		rd_bus->resource_acquired_mask,
@@ -677,7 +716,9 @@ static int cam_common_rd_bus_syscache_update(uint32_t *bus_ctx_hdl,
 			sizeof(struct cam_common_sys_cache_cfg), ctx->bus_hdl->hw_info->log_type);
 	if (IS_ERR(usr_ptr)) {
 		rc = PTR_ERR(usr_ptr);
-		CAM_ERR(ctx->bus_hdl->hw_info->log_type, "ctx %d Failed to get user pointer, rc=%d",
+		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
+			"%s[%d]: ctx %d Failed to get user pointer, rc=%d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, rc);
 		return rc;
 	}
@@ -693,7 +734,9 @@ static int cam_common_rd_bus_syscache_update(uint32_t *bus_ctx_hdl,
 		sys_cache_cfg |= BIT(shift_mask_info->syscache_min_foot_print_bit);
 
 	CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-		"ctx %d sys_cache_cfg=0x%08X", ctx->ctx_id, sys_cache_cfg);
+		"%s[%d]: ctx %d sys_cache_cfg=0x%08X",
+		ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+		ctx->ctx_id, sys_cache_cfg);
 
 	for (i = 0; i < rd_hw_info->max_num_planes; i++) {
 		rm_idx = rd_hw_info->rm_idx[i];
@@ -705,7 +748,8 @@ static int cam_common_rd_bus_syscache_update(uint32_t *bus_ctx_hdl,
 			sys_cache_cfg);
 
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d Plane %u: rm_idx=%u base=0x%08X reg=0x%08X val=0x%08X",
+			"%s[%d]: ctx %d Plane %u: rm_idx=%u base=0x%08X reg=0x%08X val=0x%08X",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, i, rm_idx, client_base,
 			reg_val_info->reg_val_pair[j - 2],
 			reg_val_info->reg_val_pair[j - 1]);
@@ -861,7 +905,9 @@ static int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 	if (IS_ERR(usr_ptr)) {
 		rc = PTR_ERR(usr_ptr);
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d Failed to get user pointer, rc=%d", ctx->ctx_id, rc);
+			"%s[%d]: ctx %d Failed to get user pointer, rc=%d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+			ctx->ctx_id, rc);
 		return rc;
 	}
 	stream_cfg = (struct cam_common_rd_stream_cfg *)usr_ptr;
@@ -871,14 +917,16 @@ static int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 	num_planes = stream_cfg->num_valid_planes;
 	if (num_planes == 0 || num_planes > rd_hw_info->max_num_planes) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d Invalid plane count %u for res 0x%x max_num_planes %d",
+			"%s[%d]: ctx %d Invalid plane count %u for res 0x%x max_num_planes %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, num_planes, rd_hw_info->csl_res, rd_hw_info->max_num_planes);
 		rc = -EINVAL;
 		goto end;
 	}
 
 	CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-		"ctx %d Processing stream cfg: res %x format=%u num_planes=%u",
+		"%s[%d]: ctx %d Processing stream cfg: res %x format=%u num_planes=%u",
+		ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 		ctx->ctx_id, rd_hw_info->csl_res, format, num_planes);
 
 	for (i = 0; i < num_planes; i++) {
@@ -936,7 +984,9 @@ static int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 			client_base + client_reg->unpacker_cfg,
 			val);
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d RM 0x%x plane %u: unpacker_cfg 0x%x", ctx->ctx_id, rm_idx, i, val);
+			"%s[%d]: ctx %d RM 0x%x plane %u: unpacker_cfg 0x%x",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+			ctx->ctx_id, rm_idx, i, val);
 
 		CAM_RD_BUS_ADD_REG_VAL_PAIR(reg_val_info->reg_val_pair,
 			MAX_REG_VAL_PAIR_SIZE, j,
@@ -954,7 +1004,8 @@ static int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 			val);
 
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d res 0x%x RM: %u plane: %d width_pixels: 0x%x width_in_bytes: 0x%x height: 0x%x stride: 0x%x latency_buf: 0x%x x_init: 0x%x y_init: 0x%x",
+			"%s[%d]: ctx %d res 0x%x RM: %u plane: %d width_pixels: 0x%x width_in_bytes: 0x%x height: 0x%x stride: 0x%x latency_buf: 0x%x x_init: 0x%x y_init: 0x%x",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, rd_hw_info->csl_res, rm_idx, i,
 			stream_cfg->stream_cfg[i].width,
 			width_in_bytes, stream_cfg->stream_cfg[i].height,
@@ -1005,7 +1056,9 @@ static int cam_common_rd_bus_stripe_update(uint32_t *bus_ctx_hdl,
 	if (IS_ERR(usr_ptr)) {
 		rc = PTR_ERR(usr_ptr);
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d Failed to get user stripe cfg, rc=%d", ctx->ctx_id, rc);
+			"%s[%d]: ctx %d Failed to get user stripe cfg, rc=%d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+			ctx->ctx_id, rc);
 		return rc;
 	}
 	striping_cfg = (struct cam_common_striping_cfg *)usr_ptr;
@@ -1023,7 +1076,8 @@ static int cam_common_rd_bus_stripe_update(uint32_t *bus_ctx_hdl,
 						GFP_KERNEL);
 			if (!pass_cfg->stripe_cfg.stripe_info[i]) {
 				CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-					"ctx: %d Failed to allocate reg_val_info for res 0x%x stripe %u",
+					"%s[%d]: ctx: %d Failed to allocate reg_val_info for res 0x%x stripe %u",
+					ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 					ctx->ctx_id, rd_hw_info->csl_res, i);
 				rc = -ENOMEM;
 				goto err_cleanup;
@@ -1116,14 +1170,16 @@ static int cam_common_rd_bus_ubwc_update(uint32_t *bus_ctx_hdl,
 	if (IS_ERR(usr_ptr)) {
 		rc = PTR_ERR(usr_ptr);
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"Failed to get user UBWC cfg ptr, rc=%d", rc);
+			"%s[%d]: Failed to get user UBWC cfg ptr, rc=%d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx, rc);
 		return rc;
 	}
 	ubwc_cfg = (struct cam_common_rd_ubwc_cfg *)usr_ptr;
 	num_planes = ubwc_cfg->num_valid_planes;
 	if (num_planes == 0 || ubwc_cfg->num_valid_planes > rd_hw_info->max_num_planes) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx: %d Invalid num_planes %d for res: 0x%x max_num_planes %d",
+			"%s[%d]: ctx: %d Invalid num_planes %d for res: 0x%x max_num_planes %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, num_planes, rd_hw_info->csl_res, rd_hw_info->max_num_planes);
 		rc = -EINVAL;
 		goto end;
@@ -1164,7 +1220,8 @@ static int cam_common_rd_bus_ubwc_update(uint32_t *bus_ctx_hdl,
 			rd_hw_info->meta_latency_buf_alloc);
 
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d res 0x%x Plane: %u: rm_idx: %u meta_stride: 0x%x mode_cfg0: 0x%x mode_cfg1: 0x%x meta_latency_alloc: 0x%x",
+			"%s[%d]: ctx %d res 0x%x Plane: %u: rm_idx: %u meta_stride: 0x%x mode_cfg0: 0x%x mode_cfg1: 0x%x meta_latency_alloc: 0x%x",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, rd_hw_info->csl_res, i, rm_idx,
 			ubwc_cfg->ubwc_cfg[i].meta_stride, val,
 			ctx->bus_hdl->hw_info->ubwc_static_ctrl,
@@ -1211,7 +1268,8 @@ static int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
 	}
 	if (!is_match) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx: %d Resource ID 0x%x not found",
+			"%s[%d]: ctx: %d Resource ID 0x%x not found",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, port_cfg->res_id);
 		return -ENODEV;
 	}
@@ -1220,7 +1278,8 @@ static int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
 		pass_cfg = CAM_MEM_ZALLOC(sizeof(*pass_cfg), GFP_KERNEL);
 		if (!pass_cfg) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx: %d Failed to allocate pass_cfg for pass %u, res_id 0x%x",
+				"%s[%d]: ctx: %d Failed to allocate pass_cfg for pass %u, res_id 0x%x",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, port_cfg->pass_index, port_cfg->res_id);
 			return -ENOMEM;
 		}
@@ -1228,7 +1287,8 @@ static int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
 		pass_cfg->pass_id = port_cfg->pass_index;
 		list_add_tail(&pass_cfg->list, &res->pass_list);
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx: %d Created new pass_cfg  %u for res_id 0x%x",
+			"%s[%d]: ctx: %d Created new pass_cfg  %u for res_id 0x%x",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, pass_cfg->pass_id, port_cfg->res_id);
 	} else {
 		pass_cfg = NULL;
@@ -1241,12 +1301,14 @@ static int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
 		}
 		if (!is_match) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx: %d Pass %u marked valid but not found in list for res_id 0x%x",
+				"%s[%d]: ctx: %d Pass %u marked valid but not found in list for res_id 0x%x",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, port_cfg->pass_index, port_cfg->res_id);
 			return -EINVAL;
 		}
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx: %d Reusing existing pass_cfg pass %u for res_id 0x%x",
+			"%s[%d]: ctx: %d Reusing existing pass_cfg pass %u for res_id 0x%x",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, pass_cfg->pass_id, port_cfg->res_id);
 	}
 
@@ -1278,7 +1340,8 @@ static int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
 			break;
 		default:
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx: %d Unsupported cfg_type %u for cfg idx %d, res_id 0x%x",
+				"%s[%d]: ctx: %d Unsupported cfg_type %u for cfg idx %d, res_id 0x%x",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, port_cfg->cfg[i].cfg_type, i, port_cfg->res_id);
 			rc = -EINVAL;
 			break;
@@ -1286,7 +1349,8 @@ static int cam_common_rd_bus_rm_update(uint32_t *bus_ctx_hdl,
 
 		if (rc < 0) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"Update failed for ctx %d cfg idx %d (type %u), rc=%d",
+				"%s[%d]: Update failed for ctx %d cfg idx %d (type %u), rc=%d",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, i, port_cfg->cfg[i].cfg_type, rc);
 			break;
 		}
@@ -1315,16 +1379,19 @@ static int cam_common_rd_bus_validate_config(uint32_t *bus_ctx_hdl,
 	for (i = 0; i < CAM_COMMON_RD_BUS_MAX_PASSES; i++)
 		num_stripes[i] = -1;
 
-	CAM_DBG(ctx->bus_hdl->hw_info->log_type, "Validating %u ports for ctx_id=%d",
+	CAM_DBG(ctx->bus_hdl->hw_info->log_type,
+		"%s[%d]: Validating %u ports for ctx_id=%d",
+		ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 		update->config_blob->num_ports, ctx->ctx_id);
 
 	for (i = 0; i < update->config_blob->num_ports; i++) {
 		port_cfg = &update->config_blob->port_cfg[i];
 
 		if (!(ctx->resource_acquired_mask &
-			BIT(port_cfg->res_id % ctx->bus_hdl->hw_info->in_res_base))) {
+			BIT_ULL(port_cfg->res_id % ctx->bus_hdl->hw_info->in_res_base))) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"Port %d (res_id=%d) not acquired for ctx_id=%d",
+				"%s[%d]: Port %d (res_id=%d) not acquired for ctx_id=%d",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				i, port_cfg->res_id, ctx->ctx_id);
 			rc = -EINVAL;
 			goto out;
@@ -1332,7 +1399,8 @@ static int cam_common_rd_bus_validate_config(uint32_t *bus_ctx_hdl,
 
 		if (port_cfg->pass_index >= ctx->bus_hdl->hw_info->max_supported_passes) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"Invalid pass_index %d for res_id=%d (max %d) in ctx_id=%d",
+				"%s[%d]: Invalid pass_index %d for res_id=%d (max %d) in ctx_id=%d",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				port_cfg->pass_index, port_cfg->res_id,
 				ctx->bus_hdl->hw_info->max_supported_passes, ctx->ctx_id);
 			rc = -EINVAL;
@@ -1343,11 +1411,13 @@ static int cam_common_rd_bus_validate_config(uint32_t *bus_ctx_hdl,
 out:
 	if (rc == 0)
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"Read bus config validation succeeded for ctx_id=%d",
+			"%s[%d]: Read bus config validation succeeded for ctx_id=%d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id);
 	else
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"Read bus config validation failed (rc=%d) for ctx_id=%d",
+			"%s[%d]: Read bus config validation failed (rc=%d) for ctx_id=%d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			rc, ctx->ctx_id);
 
 	return rc;
@@ -1367,12 +1437,16 @@ int cam_common_rd_bus_config_update(uint32_t *bus_ctx_hdl,
 	}
 	ctx = (struct cam_common_rd_bus_context *)bus_ctx_hdl;
 	if (!update) {
-		CAM_ERR(ctx->bus_hdl->hw_info->log_type, "ctx: %d update pointer is NULL",
+		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
+			"%s[%d]: ctx: %d update pointer is NULL",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id);
 		return -EINVAL;
 	}
 	if (!update->config_blob) {
-		CAM_ERR(ctx->bus_hdl->hw_info->log_type, "ctx: %d config_blob is NULL",
+		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
+			"%s[%d]: ctx: %d config_blob is NULL",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id);
 		return -EINVAL;
 	}
@@ -1380,11 +1454,15 @@ int cam_common_rd_bus_config_update(uint32_t *bus_ctx_hdl,
 	rc = cam_common_rd_bus_validate_config(bus_ctx_hdl, update);
 	if (rc < 0) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx: %d configuration validation failed (rc=%d)", ctx->ctx_id, rc);
+			"%s[%d]: ctx: %d configuration validation failed (rc=%d)",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+			ctx->ctx_id, rc);
 		return rc;
 	}
 
-	CAM_DBG(ctx->bus_hdl->hw_info->log_type, "ctx: %d Processing %u ports",
+	CAM_DBG(ctx->bus_hdl->hw_info->log_type,
+		"%s[%d]: ctx: %d Processing %u ports",
+		ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 		ctx->ctx_id, update->config_blob->num_ports);
 
 	for (i = 0; i < update->config_blob->num_ports; i++) {
@@ -1392,7 +1470,8 @@ int cam_common_rd_bus_config_update(uint32_t *bus_ctx_hdl,
 		rc = cam_common_rd_bus_rm_update(bus_ctx_hdl, port_cfg);
 		if (rc < 0) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx: %d rm_update failed for port %d (res_id=0x%X, rc=%d)",
+				"%s[%d]: ctx: %d rm_update failed for port %d (res_id=0x%X, rc=%d)",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, i, port_cfg->res_id, rc);
 			break;
 		}
@@ -1445,8 +1524,10 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 	rd_bus = ctx->bus_hdl;
 	cdm_util_ops = (struct cam_cdm_utils_ops *)io_update->cdm_ops;
 	if (!(ctx->resource_acquired_mask &
-		BIT(io_update->csl_res % ctx->bus_hdl->hw_info->in_res_base))) {
-		CAM_ERR(ctx->bus_hdl->hw_info->log_type, "ctx %d CSL resource %d not acquired",
+		BIT_ULL(io_update->csl_res % ctx->bus_hdl->hw_info->in_res_base))) {
+		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
+			"%s[%d]: ctx %d CSL resource %d not acquired",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->csl_res);
 		return -EINVAL;
 	}
@@ -1460,13 +1541,16 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 	}
 	if (!rd_hw_info) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx: %d No HW info for CSL resource %d", ctx->ctx_id, io_update->csl_res);
+			"%s[%d]: ctx: %d No HW info for CSL resource %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+			ctx->ctx_id, io_update->csl_res);
 		return -EINVAL;
 	}
 
 	if (io_update->num_planes > rd_hw_info->max_num_planes) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d num_planes %d exceeds max %d for CSL resource %d",
+			"%s[%d]: ctx %d num_planes %d exceeds max %d for CSL resource %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->num_planes, rd_hw_info->max_num_planes,
 			io_update->csl_res);
 		return -EINVAL;
@@ -1479,8 +1563,9 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 	}
 	if (!is_match) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx: %d Resource entry not found for CSL %d", ctx->ctx_id,
-			io_update->csl_res);
+			"%s[%d]: ctx: %d Resource entry not found for CSL %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+			ctx->ctx_id, io_update->csl_res);
 		return -EINVAL;
 	}
 
@@ -1493,21 +1578,24 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 	}
 	if (!is_match) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx: %d Pass %d not found for CSL %d", ctx->ctx_id, io_update->pass_idx,
-			io_update->csl_res);
+			"%s[%d]: ctx: %d Pass %d not found for CSL %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+			ctx->ctx_id, io_update->pass_idx, io_update->csl_res);
 		return -EINVAL;
 	}
 
 	if (!io_update->is_stripe_based && pass_cfg->stripe_cfg.num_stripes > 0) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d Frame based update requested but pass %d has %d stripes",
+			"%s[%d]: ctx %d Frame based update requested but pass %d has %d stripes",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->pass_idx, pass_cfg->stripe_cfg.num_stripes);
 		return -EINVAL;
 	}
 	if (io_update->is_stripe_based &&
 		io_update->stripe_idx >= pass_cfg->stripe_cfg.num_stripes) {
 		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d Requested stripe %d exceeds available %d for pass %d",
+			"%s[%d]: ctx %d Requested stripe %d exceeds available %d for pass %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->stripe_idx, pass_cfg->stripe_cfg.num_stripes,
 			io_update->pass_idx);
 		return -EINVAL;
@@ -1522,12 +1610,14 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 			cmd_buf_addr, &size, cdm_util_ops, ctx->bus_hdl->hw_info->log_type);
 		if (rc) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx %d res 0x%x cmd buffer packing failed for stream_cfg",
+				"%s[%d]: ctx %d res 0x%x cmd buffer packing failed for stream_cfg",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, io_update->csl_res);
 			return rc;
 		}
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d res 0x%x cmd buffer packed for stream_cfg num_regval_pair %d",
+			"%s[%d]: ctx %d res 0x%x cmd buffer packed for stream_cfg num_regval_pair %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->csl_res, pass_cfg->stream_cfg.num_val / 2);
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
@@ -1545,12 +1635,14 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 			cmd_buf_addr, &size, cdm_util_ops, ctx->bus_hdl->hw_info->log_type);
 		if (rc) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx %d res 0x%x cmd buffer packing failed for syscache_cfg",
+				"%s[%d]: ctx %d res 0x%x cmd buffer packing failed for syscache_cfg",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, io_update->csl_res);
 			return rc;
 		}
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d res 0x%x cmd buffer packed for syscache_cfg num_regval_pair %d",
+			"%s[%d]: ctx %d res 0x%x cmd buffer packed for syscache_cfg num_regval_pair %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->csl_res, pass_cfg->sys_cache_info.num_val / 2);
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
@@ -1568,12 +1660,14 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 			cmd_buf_addr, &size, cdm_util_ops, ctx->bus_hdl->hw_info->log_type);
 		if (rc) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx %d res 0x%x cmd buffer packing failed for ubwc_cfg",
+				"%s[%d]: ctx %d res 0x%x cmd buffer packing failed for ubwc_cfg",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, io_update->csl_res);
 			return rc;
 		}
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d res 0x%x cmd buffer packed for ubwc_cfg num_regval_pair %d",
+			"%s[%d]: ctx %d res 0x%x cmd buffer packed for ubwc_cfg num_regval_pair %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->csl_res, pass_cfg->ubwc_cfg.num_val / 2);
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
@@ -1593,12 +1687,14 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 			cmd_buf_addr, &size, cdm_util_ops, ctx->bus_hdl->hw_info->log_type);
 		if (rc) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx %d res 0x%x stripe_idx %d cmdbuff pack failed for stripe_cfg",
+				"%s[%d]: ctx %d res 0x%x stripe_idx %d cmdbuff pack failed for stripe_cfg",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, io_update->csl_res, io_update->stripe_idx);
 			return rc;
 		}
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d res 0x%x stripe_idx %d cmdbuff packed for stripe_cfg num_regval_pair %d",
+			"%s[%d]: ctx %d res 0x%x stripe_idx %d cmdbuff packed for stripe_cfg num_regval_pair %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->csl_res, io_update->stripe_idx,
 			pass_cfg->stripe_cfg.stripe_info[io_update->stripe_idx]->num_val / 2);
 		cmd_buf_addr += size;
@@ -1624,7 +1720,8 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 						rd_bus->hw_info->bus_client_reg->addr_cfg;
 			regval_pair[j++] = img_offset;
 			CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-				"ctx: %d Res: %u plane: %u added image_addr: 0x%x offset: 0x%x",
+				"%s[%d]: ctx: %d Res: %u plane: %u added image_addr: 0x%x offset: 0x%x",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, io_update->csl_res, i, iova_addr, img_offset);
 		}
 		if (io_update->plane_io[i].valid_addr_mask &
@@ -1635,7 +1732,8 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 			regval_pair[j++] = client_base + rd_bus->hw_info->bus_client_reg->ubwc_addr;
 			regval_pair[j++] = iova_addr;
 			CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-				"ctx: %d Res: %u plane: %d added ubwc_meta 0x%x",
+				"%s[%d]: ctx: %d Res: %u plane: %d added ubwc_meta 0x%x",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, io_update->csl_res, i, iova_addr);
 		}
 	}
@@ -1648,12 +1746,14 @@ int cam_common_rd_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 			cmd_buf_addr, &size, cdm_util_ops, ctx->bus_hdl->hw_info->log_type);
 		if (rc) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx %d res 0x%x cmd buffer packing failed for addresses",
+				"%s[%d]: ctx %d res 0x%x cmd buffer packing failed for addresses",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id, io_update->csl_res);
 			return rc;
 		}
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d res 0x%x cmd buffer packed for addresses num_regval_pair %d",
+			"%s[%d]: ctx %d res 0x%x cmd buffer packed for addresses num_regval_pair %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, io_update->csl_res, num_regval_pairs);
 		cmd_buf_addr += size;
 		io_update->size += size * 4;
@@ -1696,7 +1796,8 @@ int cam_common_rd_bus_disable_all_rm(uint32_t *bus_ctx_hdl,
 		regval_pair[j++] = 0;
 
 		valid_mask &= ~BIT_ULL(client_idx);
-		CAM_DBG(rd_bus->hw_info->log_type, "Disabling client %d ctx %d",
+		CAM_DBG(rd_bus->hw_info->log_type, "%s[%d]: Disabling client %d ctx %d",
+			rd_bus->hw_info->hw_type, rd_bus->hw_idx,
 			client_idx, ctx->ctx_id);
 	}
 
@@ -1709,12 +1810,14 @@ int cam_common_rd_bus_disable_all_rm(uint32_t *bus_ctx_hdl,
 			cmd_buf_addr, &size, cdm_util_ops, ctx->bus_hdl->hw_info->log_type);
 		if (rc) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx %d cmd buffer packing failed",
+				"%s[%d]: ctx %d cmd buffer packing failed",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id);
 			return rc;
 		}
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d cmd buffer packed num_regval_pair %d",
+			"%s[%d]: ctx %d cmd buffer packed num_regval_pair %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, num_regval_pairs);
 		disable_cmd->size = size;
 		disable_cmd->remaining_size -= (size*4);
@@ -1756,12 +1859,14 @@ int cam_common_rd_bus_go_cmd(uint32_t *bus_ctx_hdl, struct cam_common_rd_bus_go_
 			cmd_buf_addr, &size, cdm_util_ops, ctx->bus_hdl->hw_info->log_type);
 		if (rc) {
 			CAM_ERR(ctx->bus_hdl->hw_info->log_type,
-				"ctx %d cmd buffer packing failed",
+				"%s[%d]: ctx %d cmd buffer packing failed",
+				ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 				ctx->ctx_id);
 			return rc;
 		}
 		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-			"ctx %d cmd buffer packed num_regval_pair %d",
+			"%s[%d]: ctx %d cmd buffer packed num_regval_pair %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, num_regval_pairs);
 		go_cmd->size = size;
 		go_cmd->remaining_size -= (size*4);
@@ -1787,8 +1892,10 @@ int cam_common_rd_bus_release(uint32_t *bus_ctx_hdl, uint32_t csl_res)
 	ctx = (struct cam_common_rd_bus_context *)bus_ctx_hdl;
 
 	if (!(ctx->resource_acquired_mask &
-		BIT(csl_res % ctx->bus_hdl->hw_info->in_res_base))) {
-		CAM_ERR(ctx->bus_hdl->hw_info->log_type, "ctx %d Resource 0x%x not acquired",
+		BIT_ULL(csl_res % ctx->bus_hdl->hw_info->in_res_base))) {
+		CAM_ERR(ctx->bus_hdl->hw_info->log_type,
+			"%s[%d]: ctx %d Resource 0x%x not acquired",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, csl_res);
 		return -EINVAL;
 	}
@@ -1813,10 +1920,15 @@ int cam_common_rd_bus_release(uint32_t *bus_ctx_hdl, uint32_t csl_res)
 	CAM_MEM_FREE(res);
 	res = NULL;
 
-	ctx->resource_acquired_mask &= ~BIT(csl_res % ctx->bus_hdl->hw_info->in_res_base);
+	if (!ctx->bus_hdl->hw_info->is_res_sharing)
+		ctx->bus_hdl->resource_acquired_mask &=
+			~BIT_ULL(csl_res % ctx->bus_hdl->hw_info->in_res_base);
+	ctx->resource_acquired_mask &= ~BIT_ULL(csl_res % ctx->bus_hdl->hw_info->in_res_base);
 
 	CAM_DBG(ctx->bus_hdl->hw_info->log_type,
-		"ctx: %d Released read bus resource 0x%x", ctx->ctx_id, csl_res);
+		"%s[%d]: ctx: %d Released read bus resource 0x%x",
+		ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+		ctx->ctx_id, csl_res);
 	return rc;
 }
 
@@ -1827,10 +1939,15 @@ int cam_common_rd_bus_top_release(uint32_t *bus_ctx_hdl)
 
 	list_for_each_entry_safe(res, tres, &ctx->res_list, list) {
 		CAM_WARN(ctx->bus_hdl->hw_info->log_type,
-			"res 0x%x not released for ctx %d", res->csl_res, ctx->ctx_id);
+			"%s[%d]: res 0x%x not released for ctx %d",
+			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+			res->csl_res, ctx->ctx_id);
 		cam_common_rd_bus_release(bus_ctx_hdl, res->csl_res);
 	}
-	CAM_DBG(ctx->bus_hdl->hw_info->log_type, "releasing ctx %d", ctx->ctx_id);
+	CAM_DBG(ctx->bus_hdl->hw_info->log_type,
+		"%s[%d]: releasing ctx %d",
+		ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
+		ctx->ctx_id);
 	list_del_init(&ctx->list);
 	CAM_MEM_FREE(ctx);
 	return 0;
@@ -1838,13 +1955,47 @@ int cam_common_rd_bus_top_release(uint32_t *bus_ctx_hdl)
 
 int cam_common_rd_bus_deinit(uint32_t *bus_hdl)
 {
+	int rc = 0, ctx_rc;
 	struct cam_common_rd_bus *rd_bus = (struct cam_common_rd_bus *) bus_hdl;
 	struct cam_common_rd_bus_context *ctx, *tctx;
 
 	list_for_each_entry_safe(ctx, tctx, &rd_bus->ctx_list, list) {
-		CAM_WARN(rd_bus->hw_info->log_type, "ctx %d not released", ctx->ctx_id);
-		cam_common_rd_bus_top_release((uint32_t *)ctx);
+		CAM_WARN(rd_bus->hw_info->log_type, "%s[%d]: ctx %d not released",
+			rd_bus->hw_info->hw_type, rd_bus->hw_idx, ctx->ctx_id);
+		ctx_rc = cam_common_rd_bus_top_release((uint32_t *)ctx);
+		if (ctx_rc) {
+			CAM_ERR(rd_bus->hw_info->log_type,
+				"%s[%d]: Failed to release context %d rc=%d",
+				rd_bus->hw_info->hw_type, rd_bus->hw_idx,
+				ctx->ctx_id, ctx_rc);
+			rc = ctx_rc;
+		}
 	}
 	CAM_MEM_FREE(rd_bus);
-	return 0;
+	return rc;
+}
+
+int cam_common_rd_bus_get_res_for_mid(
+	struct cam_common_rd_bus_hw_info *hw_info,
+	uint32_t mid, uint32_t *out_res_id)
+{
+	int i, plane, j;
+	uint32_t client_idx;
+
+	if (!hw_info || !out_res_id)
+		return -EINVAL;
+
+	for (i = 0; i < hw_info->num_in_res; i++) {
+		for (plane = 0; plane < hw_info->rd_hw_res_info[i].max_num_planes; plane++) {
+			client_idx = hw_info->rd_hw_res_info[i].rm_idx[plane];
+			for (j = 0; j < hw_info->client_caps[client_idx].num_mid; j++) {
+				if (hw_info->client_caps[client_idx].mid[j] == mid) {
+					*out_res_id = hw_info->rd_hw_res_info[i].csl_res;
+					return 0;
+				}
+			}
+		}
+	}
+
+	return -ENOENT;
 }

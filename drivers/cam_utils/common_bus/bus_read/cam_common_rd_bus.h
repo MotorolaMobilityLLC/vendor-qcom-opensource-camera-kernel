@@ -420,16 +420,14 @@ struct cam_common_rd_bus_shift_mask_info {
  * @Brief:                 HW register info for entire Bus
  * @version:               Version of structure
  * @hw_type:               Core HW name
- * @hw_idx:                Index of core HW
  * @log_type:              Log type for driver ie: CAM_ISP, CAM_ICP
- * @hw_base:               Register base of core hw
  * @rd_bus_base:           Offset of bus in core
  * @common_reg:            Register offsets for common registers
  * @bus_client_reg:        Register offsets for client specific registers
  * @client_reg_base:       Client register base
  * @client_reg_size:       Size of client specific register space
  * @rd_hw_res_info:        Information of input resources
- * @client_caps:           Client specific HW capacity
+ * @client_caps:           Client specific HW capability
  * @shift_mask_info:       Shift and mask information
  * @num_cons_err:          Number of possible constraint errors
  * @cons_err:              Info of possible constraint errors
@@ -441,15 +439,11 @@ struct cam_common_rd_bus_shift_mask_info {
  * @is_hw_query_supported: Flag to indicate if HW query is supported
  * @max_supported_passes:  Max supported passes
  * @is_res_sharing:        Flag to indicate if resource sharing is enabled
- * @top_half_handler:      Handler to be called from top half       --Output
- * @bottom_half_handler:   Handler to be called from bottom half    --Output
  */
 struct cam_common_rd_bus_hw_info {
 	uint32_t                                         version;
 	char                                             hw_type[25];
-	uint32_t                                         hw_idx;
 	uint64_t                                         log_type;
-	void __iomem                                    *hw_base;
 	uint32_t                                         rd_bus_base;
 	struct cam_common_rd_bus_reg_offset_common      *common_reg;
 	struct cam_common_rd_bus_reg_offset_bus_client  *bus_client_reg;
@@ -468,8 +462,6 @@ struct cam_common_rd_bus_hw_info {
 	bool                                             is_hw_query_supported;
 	uint32_t                                         max_supported_passes;
 	uint32_t                                         is_res_sharing;
-	CAM_COMMON_RD_BUS_TOP_HALF                       top_half_handler;
-	CAM_COMMON_RD_BUS_BOTTOM_HALF                    bottom_half_handler;
 };
 
 /*
@@ -591,21 +583,29 @@ struct cam_common_rd_debug {
  *
  * @Brief:                 Main structure for the read bus
  * @hw_info:               Hardware information
+ * @top_half_handler:      Top half IRQ handler for this instance
+ * @bottom_half_handler:   Bottom half IRQ handler for this instance
+ * @hw_base:               MMIO register base for this HW instance
  * @resource_acquired_mask: Mask of acquired resources
  * @ctx_list:              List of contexts
  * @th_payload:            Top half payload array
  * @payload_list:          List of payloads
  * @payload_lock:          Lock for payload list
  * @client_base:           Array storing client address base for each client
+ * @hw_idx:                Index of this HW instance
  */
 struct cam_common_rd_bus {
 	struct cam_common_rd_bus_hw_info       *hw_info;
-	uint64_t                                resource_acquired_mask;
-	struct list_head                        ctx_list;
-	struct cam_common_rd_bus_th_payload     th_payload[CAM_COMMON_RD_BUS_PAYLOAD_MAX];
-	struct list_head                        payload_list;
-	spinlock_t                              payload_lock;
-	uint32_t                                client_base[CAM_COMMON_BUS_IN_MAX];
+	CAM_COMMON_RD_BUS_TOP_HALF             top_half_handler;
+	CAM_COMMON_RD_BUS_BOTTOM_HALF         bottom_half_handler;
+	void __iomem                          *hw_base;
+	uint64_t                               resource_acquired_mask;
+	struct list_head                       ctx_list;
+	struct cam_common_rd_bus_th_payload    th_payload[CAM_COMMON_RD_BUS_PAYLOAD_MAX];
+	struct list_head                       payload_list;
+	spinlock_t                             payload_lock;
+	uint32_t                               client_base[CAM_COMMON_BUS_IN_MAX];
+	uint32_t                               hw_idx;
 };
 
 /*
@@ -633,10 +633,24 @@ struct cam_common_rd_bus_go_cmd {
  * @brief: This function will register the client for a HW and create a handle for bus config
  *         during init time, and return it.
  * @bus_info: structure storing all the information related to bus_hw
+ * @hw_base:  MMIO register base address for this HW instance
+ * @hw_idx:   Index of this HW instance
  *
  * @return Pointer to bus handle
  */
-uint32_t *cam_common_rd_bus_init(struct cam_common_rd_bus_hw_info *bus_info);
+uint32_t *cam_common_rd_bus_init(struct cam_common_rd_bus_hw_info *bus_info,
+	void __iomem *hw_base, uint32_t hw_idx);
+
+/**
+ * cam_common_rd_bus_get_handlers()
+ * @brief: Returns the top and bottom half IRQ handlers for a bus instance.
+ * @bus_hdl:     Handle returned by cam_common_rd_bus_init()
+ * @top_half:    Output — top half handler function pointer
+ * @bottom_half: Output — bottom half handler function pointer
+ */
+int cam_common_rd_bus_get_handlers(uint32_t *bus_hdl,
+	CAM_COMMON_RD_BUS_TOP_HALF *top_half,
+	CAM_COMMON_RD_BUS_BOTTOM_HALF *bottom_half);
 
 /**
  * cam_common_rd_bus_top_acquire()
@@ -749,5 +763,18 @@ int cam_common_bus_rd_init_hw(uint32_t *bus_hdl);
  * @bus_hdl: Handle for bus
  */
 int cam_common_bus_rd_deinit_hw(uint32_t *bus_hdl);
+
+/**
+ * cam_common_rd_bus_get_res_for_mid()
+ * @brief:      Look up which CSL resource owns a given MID
+ * @hw_info:    Pointer to the bus RD hw_info descriptor
+ * @mid:        MID value to search for
+ * @out_res_id: Output — the CSL resource ID that owns this MID
+ *
+ * Return: 0 on success, -ENOENT if no resource owns the given MID
+ */
+int cam_common_rd_bus_get_res_for_mid(
+	struct cam_common_rd_bus_hw_info *hw_info,
+	uint32_t mid, uint32_t *out_res_id);
 
 #endif /* _CAM_COMMON_RD_BUS_H_ */
