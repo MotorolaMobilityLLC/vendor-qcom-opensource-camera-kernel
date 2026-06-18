@@ -126,14 +126,17 @@ static int cam_sfe_component_bind(struct device *dev,
 	}
 
 	sfe_info->hw_state = CAM_HW_STATE_POWER_DOWN;
-	mutex_init(&sfe_info->hw_mutex);
-	spin_lock_init(&sfe_info->hw_lock);
 	init_completion(&sfe_info->hw_complete);
 
-	if (sfe_hw_intf->hw_idx < CAM_SFE_HW_NUM_MAX)
-		cam_sfe_hw_list[sfe_hw_intf->hw_idx].hw_intf = sfe_hw_intf;
+	if (sfe_hw_intf->hw_idx >= CAM_SFE_HW_NUM_MAX) {
+		CAM_ERR(CAM_SFE, "SFE hw_idx %d exceeds max %d",
+			sfe_hw_intf->hw_idx, CAM_SFE_HW_NUM_MAX);
+		rc = -EINVAL;
+		goto deinit_core;
+	}
 
 	soc_priv = sfe_info->soc_info.soc_private;
+	cam_sfe_hw_list[sfe_hw_intf->hw_idx].hw_intf = sfe_hw_intf;
 	cam_sfe_hw_list[sfe_hw_intf->hw_idx].num_hw_pid = soc_priv->num_pid;
 	for (i = 0; i < soc_priv->num_pid; i++)
 		cam_sfe_hw_list[sfe_hw_intf->hw_idx].hw_pid[i] =
@@ -143,8 +146,10 @@ static int cam_sfe_component_bind(struct device *dev,
 	rc = cam_vmvm_populate_hw_instance_info(&sfe_info->soc_info, NULL, NULL);
 	if (rc) {
 		CAM_ERR(CAM_SFE, " hw instance populate failed: %d", rc);
-		goto deinit_soc;
+		goto clear_hw_list;
 	}
+	mutex_init(&sfe_info->hw_mutex);
+	spin_lock_init(&sfe_info->hw_lock);
 
 	CAM_DBG(CAM_SFE, "SFE%d bound successfully",
 		sfe_hw_intf->hw_idx);
@@ -154,6 +159,11 @@ static int cam_sfe_component_bind(struct device *dev,
 
 	return rc;
 
+clear_hw_list:
+	cam_sfe_hw_list[sfe_hw_intf->hw_idx].hw_intf = NULL;
+deinit_core:
+	if (cam_sfe_core_deinit(core_info, hw_info))
+		CAM_ERR(CAM_SFE, "Failed to deinit core");
 deinit_soc:
 	if (cam_sfe_deinit_soc_resources(&sfe_info->soc_info))
 		CAM_ERR(CAM_SFE, "Failed to deinit soc");
