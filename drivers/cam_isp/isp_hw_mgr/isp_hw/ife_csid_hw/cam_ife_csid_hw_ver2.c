@@ -5874,7 +5874,7 @@ static int cam_ife_csid_ver2_mc_irq_subscribe(struct cam_ife_csid_ver2_hw  *csid
 		CAM_IRQ_EVT_GROUP_0);
 
 	if (csid_hw->top_mc_irq_handle < 1) {
-		CAM_ERR(CAM_ISP, "csid[%d] MC subscribe top irq fail %s",
+		CAM_ERR(CAM_ISP, "csid[%d] MC subscribe top irq fail",
 			csid_hw->hw_intf->hw_idx);
 		return -EINVAL;
 	}
@@ -5941,26 +5941,11 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 		}
 	}
 
-	path_data->path_cfg.top_irq_handle = cam_irq_controller_subscribe_irq(
-		csid_hw->top_irq_controller[top_index],
-		CAM_IRQ_PRIORITY_0,
-		top_irq_mask,
-		res,
-		cam_ife_csid_ver2_handle_path_irq,
-		NULL, NULL, NULL, CAM_IRQ_EVT_GROUP_0);
-
-	if (path_data->path_cfg.top_irq_handle < 1) {
-		CAM_ERR(CAM_ISP, "CSID[%u] subscribe top irq fail %s",
-			csid_hw->hw_intf->hw_idx, res->res_name);
-		rc = -EINVAL;
-		goto unsub_mc;
-	}
-
 	rc = cam_irq_controller_register_dependent(csid_hw->top_irq_controller[top_index],
 		csid_hw->path_irq_controller[res->res_id], top_irq_mask);
 
 	if (rc)
-		goto unsub_top;
+		goto unsub_mc;
 
 	path_data->path_cfg.high_pri_irq_handle = cam_irq_controller_subscribe_irq(
 		csid_hw->path_irq_controller[res->res_id],
@@ -5977,7 +5962,7 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 		CAM_ERR(CAM_ISP, "CSID[%u] subscribe path irq fail %s",
 			csid_hw->hw_intf->hw_idx, res->res_name);
 		rc = -EINVAL;
-		goto unreg_path_high_pri;
+		goto unreg_path;
 	}
 
 	path_data->path_cfg.low_pri_irq_handle = cam_irq_controller_subscribe_irq(
@@ -5995,7 +5980,7 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 		CAM_ERR(CAM_ISP, "CSID[%u] subscribe path irq fail %s",
 			csid_hw->hw_intf->hw_idx, res->res_name);
 		rc = -EINVAL;
-		goto unreg_path_low_pri;
+		goto unsub_path_high_pri;
 	}
 
 	path_data->path_cfg.err_irq_handle = cam_irq_controller_subscribe_irq(
@@ -6013,36 +5998,58 @@ static int cam_ife_csid_ver2_path_irq_subscribe(
 		CAM_ERR(CAM_ISP, "CSID[%u] subscribe error irq fail %s",
 			csid_hw->hw_intf->hw_idx, res->res_name);
 		rc = -EINVAL;
+		goto unsub_path_low_pri;
+	}
+
+	/* Subscribe TOP last - hardware armed only after PATH aggr_mask is set */
+	path_data->path_cfg.top_irq_handle = cam_irq_controller_subscribe_irq(
+		csid_hw->top_irq_controller[top_index],
+		CAM_IRQ_PRIORITY_0,
+		top_irq_mask,
+		res,
+		cam_ife_csid_ver2_handle_path_irq,
+		NULL, NULL, NULL, CAM_IRQ_EVT_GROUP_0);
+
+	if (path_data->path_cfg.top_irq_handle < 1) {
+		CAM_ERR(CAM_ISP, "CSID[%u] subscribe top irq fail %s",
+			csid_hw->hw_intf->hw_idx, res->res_name);
+		rc = -EINVAL;
 		goto unsub_path;
 	}
+
 	vfree(top_irq_mask);
 	return 0;
 
 unsub_path:
+	if (path_data->path_cfg.err_irq_handle) {
+		cam_irq_controller_unsubscribe_irq(
+			csid_hw->path_irq_controller[res->res_id],
+			path_data->path_cfg.err_irq_handle);
+		path_data->path_cfg.err_irq_handle = 0;
+	}
+unsub_path_low_pri:
 	if (path_data->path_cfg.low_pri_irq_handle) {
 		cam_irq_controller_unsubscribe_irq(
 			csid_hw->path_irq_controller[res->res_id],
 			path_data->path_cfg.low_pri_irq_handle);
 		path_data->path_cfg.low_pri_irq_handle = 0;
 	}
-unreg_path_low_pri:
+unsub_path_high_pri:
 	if (path_data->path_cfg.high_pri_irq_handle) {
 		cam_irq_controller_unsubscribe_irq(
 			csid_hw->path_irq_controller[res->res_id],
 			path_data->path_cfg.high_pri_irq_handle);
 		path_data->path_cfg.high_pri_irq_handle = 0;
 	}
-unreg_path_high_pri:
+unreg_path:
 	cam_irq_controller_unregister_dependent(csid_hw->top_irq_controller[top_index],
 		csid_hw->path_irq_controller[res->res_id]);
-unsub_top:
-	cam_irq_controller_unsubscribe_irq(csid_hw->top_irq_controller[top_index],
-			path_data->path_cfg.top_irq_handle);
-	path_data->path_cfg.top_irq_handle = 0;
 unsub_mc:
-	cam_irq_controller_unsubscribe_irq(csid_hw->top_irq_controller[top_index],
-		csid_hw->top_mc_irq_handle);
-	csid_hw->top_mc_irq_handle = 0;
+	if (csid_hw->top_mc_irq_handle) {
+		cam_irq_controller_unsubscribe_irq(csid_hw->top_irq_controller[top_index],
+			csid_hw->top_mc_irq_handle);
+		csid_hw->top_mc_irq_handle = 0;
+	}
 end:
 	vfree(top_irq_mask);
 	return rc;
