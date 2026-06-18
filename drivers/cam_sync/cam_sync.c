@@ -3261,6 +3261,8 @@ static int cam_generic_fence_parser(
 	return rc;
 }
 
+#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
+
 static void cam_sync_send_ssr_error_v4l2_event(uint32_t id, uint32_t event_cause)
 {
 	struct v4l2_event event;
@@ -3290,7 +3292,6 @@ static void cam_sync_send_ssr_error_v4l2_event(uint32_t id, uint32_t event_cause
 			sync_dev->version);
 }
 
-#if IS_REACHABLE(CONFIG_TARGET_SYNX_ENABLE)
 static int cam_sync_soccp_ssr_notify(struct notifier_block *nb, unsigned long action,
 	void *data)
 {
