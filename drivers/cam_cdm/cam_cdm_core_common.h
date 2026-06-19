@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_CDM_CORE_COMMON_H_
@@ -59,6 +59,8 @@ struct cam_cdm_bl_cb_request_entry *cam_cdm_find_request_by_bl_tag(
 	uint32_t tag, struct list_head *bl_list);
 void cam_cdm_notify_clients(struct cam_hw_info *cdm_hw,
 	enum cam_cdm_cb_status status, void *data);
+void cam_cdm_notify_clients_fifo_resubmit(struct cam_hw_info *cdm_hw,
+	uint32_t handle, uint32_t fifo_idx);
 void cam_hw_cdm_dump_core_debug_registers(
 	struct cam_hw_info *cdm_hw, bool pause_core);
 int cam_cdm_util_cpas_start(struct cam_hw_info *cdm_hw);

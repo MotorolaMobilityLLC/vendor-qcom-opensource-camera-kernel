@@ -1672,13 +1672,14 @@ static int cam_smmu_detach_device(int idx)
 }
 
 static int cam_smmu_find_genpool_for_a_region(int32_t idx,
-	enum cam_smmu_region_id region_id, struct gen_pool **mem_pool)
+	int32_t multi_client_device_idx, enum cam_smmu_region_id region_id,
+	struct gen_pool **mem_pool)
 {
 	int rc = 0;
 
 	switch (region_id) {
 	case CAM_SMMU_REGION_SHARED: {
-		int shared_mem_pool_idx = 0, multi_client_device_idx = 0;
+		int shared_mem_pool_idx = 0;
 
 		if (!iommu_cb_set.cb_info[idx].shared_support) {
 			CAM_ERR(CAM_SMMU,
@@ -1732,7 +1733,8 @@ end:
 }
 
 static int cam_smmu_alloc_iova(enum cam_smmu_region_id region_id,
-	size_t size, int32_t smmu_hdl, unsigned long *iova)
+	size_t size, int32_t smmu_hdl, int32_t multi_client_device_idx,
+	unsigned long *iova)
 {
 	int rc = 0, idx;
 	unsigned long vaddr = 0;
@@ -1759,7 +1761,8 @@ static int cam_smmu_alloc_iova(enum cam_smmu_region_id region_id,
 		goto get_addr_end;
 	}
 
-	rc = cam_smmu_find_genpool_for_a_region(idx, region_id, &mem_pool);
+	rc = cam_smmu_find_genpool_for_a_region(idx, multi_client_device_idx,
+		region_id, &mem_pool);
 	if (rc)
 		goto get_addr_end;
 
@@ -1777,7 +1780,8 @@ get_addr_end:
 }
 
 static int cam_smmu_free_iova(enum cam_smmu_region_id region_id,
-	unsigned long iova, size_t size, int32_t smmu_hdl)
+	unsigned long iova, size_t size, int32_t smmu_hdl,
+	int32_t multi_client_device_idx)
 {
 	int rc = 0, idx;
 	struct gen_pool *mem_pool = NULL;
@@ -1803,7 +1807,8 @@ static int cam_smmu_free_iova(enum cam_smmu_region_id region_id,
 		goto get_addr_end;
 	}
 
-	rc = cam_smmu_find_genpool_for_a_region(idx, region_id, &mem_pool);
+	rc = cam_smmu_find_genpool_for_a_region(idx, multi_client_device_idx,
+		region_id, &mem_pool);
 	if (rc)
 		goto get_addr_end;
 
@@ -2086,7 +2091,7 @@ int cam_smmu_map_phy_mem_in_fence_queue_region(
 	int smmu_hdl, phys_addr_t phy_addr,
 	size_t size, dma_addr_t *iova)
 {
-	int rc, idx, prot = IOMMU_READ | IOMMU_WRITE | IOMMU_CACHE;
+	int rc = 0, idx, prot = IOMMU_READ | IOMMU_WRITE | IOMMU_CACHE;
 	struct cam_context_bank_info *cb_info;
 	struct iommu_domain *domain = NULL;
 	unsigned long alloc_iova = 0;
@@ -2118,7 +2123,7 @@ int cam_smmu_map_phy_mem_in_fence_queue_region(
 	domain = cb_info->domain;
 
 	rc = cam_smmu_alloc_iova(CAM_SMMU_REGION_FENCE_QUEUE, size,
-		iommu_cb_set.cb_info[idx].handle, &alloc_iova);
+		iommu_cb_set.cb_info[idx].handle, 0, &alloc_iova);
 	if (rc)
 		goto end;
 
@@ -2126,7 +2131,7 @@ int cam_smmu_map_phy_mem_in_fence_queue_region(
 	if (rc)
 		goto free_iova;
 
-	mapping_info = CAM_MEM_KZALLOC(sizeof(struct cam_dma_buff_info), GFP_KERNEL);
+	mapping_info = CAM_MEM_ZALLOC(sizeof(struct cam_dma_buff_info), GFP_KERNEL);
 	if (!mapping_info) {
 		rc = -ENOMEM;
 		goto unmap;
@@ -2153,7 +2158,7 @@ unmap:
 	iommu_unmap(domain, alloc_iova, size);
 free_iova:
 	cam_smmu_free_iova(CAM_SMMU_REGION_FENCE_QUEUE, alloc_iova,
-		size, iommu_cb_set.cb_info[idx].handle);
+		size, iommu_cb_set.cb_info[idx].handle, 0);
 end:
 	return rc;
 }
@@ -2189,12 +2194,8 @@ int cam_smmu_unmap_phy_mem_in_fence_queue_region(int smmu_hdl)
 
 	cb_info = &iommu_cb_set.cb_info[idx];
 
-	if (list_empty_careful(&iommu_cb_set.cb_info[idx].smmu_buf_kernel_list)) {
-		CAM_ERR(CAM_SMMU, "KMD %s buffer list is empty",
-			iommu_cb_set.cb_info[idx].name[0]);
-		rc = -EINVAL;
+	if (list_empty_careful(&iommu_cb_set.cb_info[idx].smmu_buf_kernel_list))
 		goto end;
-	}
 
 	list_for_each_entry_safe(mapping_info, temp,
 		&iommu_cb_set.cb_info[idx].smmu_buf_kernel_list, list) {
@@ -2210,12 +2211,12 @@ int cam_smmu_unmap_phy_mem_in_fence_queue_region(int smmu_hdl)
 			}
 
 			cam_smmu_free_iova(CAM_SMMU_REGION_FENCE_QUEUE, mapping_info->paddr,
-				mapping_info->len, iommu_cb_set.cb_info[idx].handle);
+				mapping_info->len, iommu_cb_set.cb_info[idx].handle, 0);
 
 			list_del_init(&mapping_info->list);
 			CAM_DBG(CAM_SMMU, "Unmap paddr = 0x%x for cb = %s",
 				mapping_info->paddr, cb_info->name[0]);
-			CAM_MEM_KFREE(mapping_info);
+			CAM_MEM_FREE(mapping_info);
 		}
 	}
 end:
@@ -2783,7 +2784,7 @@ int cam_smmu_reserve_buf_region(enum cam_smmu_region_id region,
 
 	*iova = (uint32_t)region_info->iova_start;
 	/* Assign size mapped */
-	*request_len = region_info->iova_len;
+	*request_len = size;
 	*is_buf_allocated = true;
 	mutex_unlock(&cb_info->lock);
 
@@ -3003,7 +3004,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 		}
 
 		rc = cam_smmu_alloc_iova(region_id, *len_ptr,
-			iommu_cb_set.cb_info[idx].handle, &iova);
+			iommu_cb_set.cb_info[idx].handle, multi_client_device_idx, &iova);
 		if (rc < 0) {
 			CAM_ERR(CAM_SMMU,
 				"IOVA alloc failed for shared memory, size=%zu, idx=%d, handle=%d",
@@ -3020,7 +3021,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 		if ((size < 0) || (size < *len_ptr)) {
 			CAM_ERR(CAM_SMMU, "IOMMU mapping failed");
 			rc = cam_smmu_free_iova(region_id, iova,
-				size, iommu_cb_set.cb_info[idx].handle);
+				size, iommu_cb_set.cb_info[idx].handle, multi_client_device_idx);
 			if (rc)
 				CAM_ERR(CAM_SMMU, "IOVA free failed");
 			rc = -ENOMEM;
@@ -3114,7 +3115,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 err_alloc:
 	if (region_id == CAM_SMMU_REGION_SHARED) {
 		cam_smmu_free_iova(region_id, iova,
-			size, iommu_cb_set.cb_info[idx].handle);
+			size, iommu_cb_set.cb_info[idx].handle, multi_client_device_idx);
 
 		iommu_unmap(iommu_cb_set.cb_info[idx].domain,
 			*paddr_ptr, *len_ptr);
@@ -3253,7 +3254,8 @@ static int cam_smmu_unmap_buf_and_remove_from_list(
 
 		rc = cam_smmu_free_iova(mapping_info->region_id,
 			mapping_info->paddr, mapping_info->len,
-			iommu_cb_set.cb_info[idx].handle);
+			iommu_cb_set.cb_info[idx].handle,
+			mapping_info->multi_client_device_idx);
 		if (rc)
 			CAM_ERR(CAM_SMMU, "IOVA free failed");
 

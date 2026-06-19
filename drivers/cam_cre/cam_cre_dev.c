@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * ​​Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.​
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
@@ -142,10 +142,10 @@ static int cam_cre_subdev_component_bind(struct device *dev,
 	CAM_GET_TIMESTAMP(ts_start);
 	g_cre_dev.sd.pdev = pdev;
 	g_cre_dev.sd.internal_ops = &cam_cre_subdev_internal_ops;
-	rc = cam_subdev_probe(&g_cre_dev.sd, pdev, CAM_CRE_DEV_NAME,
-		CAM_CRE_DEVICE_TYPE);
+
+	rc = cam_subdev_node_create(&g_cre_dev.sd);
 	if (rc) {
-		CAM_ERR(CAM_CRE, "CRE cam_subdev_probe failed %d", rc);
+		CAM_ERR(CAM_CRE, "CRE node create failed %d", rc);
 		goto err;
 	}
 	node = (struct cam_node *)g_cre_dev.sd.token;
@@ -189,6 +189,15 @@ static int cam_cre_subdev_component_bind(struct device *dev,
 
 	g_cre_dev.open_cnt = 0;
 	mutex_init(&g_cre_dev.cre_lock);
+
+	rc = cam_subdev_probe(&g_cre_dev.sd, pdev, CAM_CRE_DEV_NAME,
+		CAM_CRE_DEVICE_TYPE);
+	if (rc) {
+		CAM_ERR(CAM_CRE, "CRE cam_subdev_probe failed %d", rc);
+		i = CAM_CRE_CTX_MAX;
+		goto probe_fail;
+	}
+
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(pdev->name, microsec);
@@ -197,6 +206,8 @@ static int cam_cre_subdev_component_bind(struct device *dev,
 
 	return rc;
 
+probe_fail:
+	cam_node_deinit((struct cam_node *)g_cre_dev.sd.token);
 ctx_init_fail:
 	for (--i; i >= 0; i--)
 		if (cam_cre_context_deinit(&g_cre_dev.ctx_cre[i]))
@@ -204,8 +215,7 @@ ctx_init_fail:
 hw_init_fail:
 	CAM_MEM_FREE(hw_mgr_intf);
 hw_alloc_fail:
-	if (cam_subdev_remove(&g_cre_dev.sd))
-		CAM_ERR(CAM_CRE, "remove fail %d", rc);
+	cam_subdev_node_destroy(&g_cre_dev.sd);
 err:
 	return rc;
 }

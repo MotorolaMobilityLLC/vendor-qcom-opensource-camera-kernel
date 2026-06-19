@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #include <linux/module.h>
 #include <linux/debugfs.h>
@@ -389,6 +389,7 @@ int cam_vmrm_send_msg(uint32_t source_vmid, uint32_t des_vmid, uint32_t msg_dst_
 	if (msg_size > CAM_VMRM_RECV_MSG_BUF_SIZE) {
 		CAM_ERR(CAM_VMRM, "send msg size %d more than allocated receive buffer size %d",
 			msg_size, CAM_VMRM_RECV_MSG_BUF_SIZE);
+		CAM_MEM_FREE(vm_msg);
 		return -EINVAL;
 	}
 

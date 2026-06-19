@@ -12,6 +12,8 @@
 struct cam_cphy_dphy_status_reg_params_t status_regs_2_1_1 = {
 	.csiphy_3ph_status0_offset = 0x0340,
 	.csiphy_2ph_status0_offset = 0x00C0,
+	.csiphy_2ph_cal_status_offset = 0x00E0,
+	.csiphy_2ph_cal_code_offset = 0x00E4,
 	.cphy_lane_status = {0x0358, 0x0758, 0x0B58},
 	.csiphy_3ph_status_size = 24,
 	.csiphy_2ph_status_size = 20,

@@ -2489,6 +2489,7 @@ static int cam_tfe_mgr_acquire_dev(void *hw_mgr_priv, void *acquire_hw_args)
 				CAM_ERR(CAM_ISP,
 					"Cannot get in_port structure, rc: %d",
 					rc);
+				CAM_MEM_FREE(in_port);
 				goto free_res;
 			}
 

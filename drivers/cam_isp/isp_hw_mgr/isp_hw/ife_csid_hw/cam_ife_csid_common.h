@@ -63,6 +63,7 @@
 #define CAM_IFE_CSID_CAP_DRV_AUTO_VOTE_UP                 BIT(13)
 #define CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH  BIT(14)
 #define CAM_IFE_CSID_CAP_SENSOR_ANALYZER                  BIT(15)
+#define CAM_IFE_CSID_CAP_ILLEGAL_DOMAIN_ID_DBG            BIT(16)
 
 /*
  * CSID RUP AUP reg-val pair array
@@ -217,6 +218,15 @@ enum cam_ife_csid_hw_rx_events {
 	CAM_IFE_CSID_RX_DL1_SOT_LOST,
 	CAM_IFE_CSID_RX_DL2_SOT_LOST,
 	CAM_IFE_CSID_RX_DL3_SOT_LOST,
+	CAM_IFE_CSID_RX_ERROR_FLL_ILLEGAL_PROGRAMMING,
+	CAM_IFE_CSID_RX_ERROR_DL0_CPHY_EPD_HDR_ALIGNMENT,
+	CAM_IFE_CSID_RX_ERROR_DL1_CPHY_EPD_HDR_ALIGNMENT,
+	CAM_IFE_CSID_RX_ERROR_DL2_CPHY_EPD_HDR_ALIGNMENT,
+	CAM_IFE_CSID_RX_INFO_DL0_PPI_VIOLATION_ODD_WORDS,
+	CAM_IFE_CSID_RX_INFO_DL1_PPI_VIOLATION_ODD_WORDS,
+	CAM_IFE_CSID_RX_INFO_DL2_PPI_VIOLATION_ODD_WORDS,
+	CAM_IFE_CSID_RX_ERROR_LANE_WORD_COUNT_MISMATCH_PRE_DESKEW,
+	CAM_IFE_CSID_RX_ERROR_LANE_WORD_COUNT_MISMATCH_POST_DESKEW,
 	CAM_IFE_CSID_RX_REG_IRQ_EVENTS_MAX,
 };
 
@@ -254,6 +264,25 @@ struct cam_ife_csid_irq_desc {
 	char       *desc;
 	char       *debug;
 	void       (*err_handler)(void *csid_hw, void *res);
+};
+
+/*
+ * struct cam_ife_csid_rx_irq_desc: Structure to hold CSI2 RX IRQ description
+ *
+ * @bitmask    :     Bitmask of the IRQ
+ * @err_type   :     Error type for ISP hardware event
+ * @irq_name   :     IRQ name
+ * @desc       :     String to describe the IRQ bit
+ * @debug      :     Debug guidance for the error
+ * @err_handler:     Error handler which gets invoked if error IRQ bit set
+ */
+struct cam_ife_csid_rx_irq_desc {
+	uint32_t    bitmask;
+	uint32_t    err_type;
+	char       *irq_name;
+	char       *desc;
+	char       *debug;
+	void       (*err_handler)(void *csid_hw);
 };
 
 /*
@@ -547,33 +576,6 @@ struct cam_ife_csid_rx_cfg  {
 	uint32_t                        irq_handle;
 	uint32_t                        err_irq_handle;
 	bool                            dynamic_sensor_switch_en;
-};
-
-/**
- * struct cam_ife_csid_secure_info: Contains all relevant info to be
- *                                  programmed for targets supporting
- *                                  this feature
- * @phy_sel:          Intermediate value for this mask. CSID passes
- *                    phy_sel.This variable's position at the top is to
- *                    be left unchanged, to have it be used correctly
- *                    in the cam_subdev_notify_message callback for
- *                    csiphy
- * @lane_cfg:         This value is similar to lane_assign in the PHY
- *                    driver, and is used to identify the particular
- *                    PHY instance with which this IFE session is
- *                    connected to.
- * @vc_mask:          Virtual channel masks (Unused for mobile usecase)
- * @csid_hw_idx_mask: Bit position denoting CSID(s) in use for secure
- *                    session
- * @cdm_hw_idx_mask:  Bit position denoting CDM in use for secure
- *                    session
- */
-struct cam_ife_csid_secure_info {
-	uint32_t phy_sel;
-	uint32_t lane_cfg;
-	uint64_t vc_mask;
-	uint32_t csid_hw_idx_mask;
-	uint32_t cdm_hw_idx_mask;
 };
 
 int cam_ife_csid_is_pix_res_format_supported(

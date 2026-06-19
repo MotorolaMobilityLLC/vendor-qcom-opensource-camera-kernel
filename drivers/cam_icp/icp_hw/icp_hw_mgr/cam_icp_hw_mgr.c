@@ -52,7 +52,7 @@
  * If synx fencing is enabled, send FW memory mapping
  * for synx hw_mutex, ipc hw_mutex, synx global mem for qtimer
  */
-#define ICP_NUM_MEM_REGIONS_FOR_SYNX 4
+#define ICP_NUM_MEM_REGIONS_FOR_SYNX 3
 
 #define ICP_NUM_MEM_REGIONS_FOR_LLCC 1
 
@@ -335,6 +335,19 @@ static int cam_icp_get_lower_clk_rate(struct cam_icp_hw_mgr *hw_mgr,
 	return base_clk;
 }
 
+static int cam_icp_get_highest_clk_rate(struct cam_icp_hw_ctx_data *ctx_data)
+{
+	int i;
+
+	for (i = (CAM_MAX_VOTE - 1); i >= 0; i--) {
+		if (ctx_data->clk_info.clk_rate[i])
+			return ctx_data->clk_info.clk_rate[i];
+	}
+
+	CAM_WARN(CAM_ICP, "%s: No valid clk rate found", ctx_data->ctx_id_string);
+	return 0;
+}
+
 static int cam_icp_get_next_clk_rate(struct cam_icp_hw_mgr *hw_mgr,
 	struct cam_icp_hw_ctx_data *ctx_data, uint32_t base_clk)
 {
@@ -580,8 +593,8 @@ static int cam_icp_update_qos(struct cam_icp_hw_mgr *hw_mgr,
 
 	/* core_freq here should be the userspace requirement for the usecase */
 	core_freq = cam_icp_get_actual_clk_rate(hw_mgr, ctx_data, dev_info->clk_info.base_clk);
-	if (core_freq > ctx_data->clk_info.clk_rate[CAM_MAX_VOTE-1])
-		core_freq = ctx_data->clk_info.clk_rate[CAM_MAX_VOTE-1];
+	if (core_freq > cam_icp_get_highest_clk_rate(ctx_data))
+		core_freq = cam_icp_get_highest_clk_rate(ctx_data);
 
 	for (i = 0; i < CAM_ICP_CTX_MAX; i++) {
 		/* Caller stream should acquire corresponding ctx mutex outside */
@@ -1651,7 +1664,7 @@ static bool cam_icp_check_clk_update(struct cam_icp_hw_mgr *hw_mgr,
 	/* Override base clock to max or calculate base clk rate */
 	if (!ctx_data->clk_info.rt_flag &&
 		(dev_info->hw_dev_type != CAM_ICP_DEV_BPS))
-		base_clk = ctx_data->clk_info.clk_rate[CAM_MAX_VOTE-1];
+		base_clk = cam_icp_get_highest_clk_rate(ctx_data);
 	else
 		base_clk = cam_icp_mgr_calc_base_clk(request_clk_info->frame_cycles,
 			request_clk_info->budget_ns);

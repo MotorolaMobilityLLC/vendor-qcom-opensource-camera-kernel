@@ -392,6 +392,56 @@ void cam_cdm_notify_clients(struct cam_hw_info *cdm_hw,
 	}
 }
 
+void cam_cdm_notify_clients_fifo_resubmit(struct cam_hw_info *cdm_hw,
+	uint32_t handle, uint32_t fifo_idx)
+{
+	int i;
+	struct cam_cdm *core = NULL;
+	struct cam_cdm_client *client = NULL;
+
+	if (!cdm_hw) {
+		CAM_ERR(CAM_CDM, "CDM notify fifo resubmit called with NULL hw info");
+		return;
+	}
+
+	core = (struct cam_cdm *)cdm_hw->core_info;
+
+	for (i = 0; i < CAM_PER_CDM_MAX_REGISTERED_CLIENTS; i++) {
+		client = core->clients[i];
+		/*
+		 * Skip empty slots and the client that triggered the flush;
+		 * the flush initiator manages its own resubmit.
+		 */
+		if (!client || (client->handle == handle))
+			continue;
+
+		/*
+		 * Skip clients on a different FIFO; only clients sharing the
+		 * flushed FIFO have lost pending BL entries and need to resubmit.
+		 */
+		if (CAM_CDM_GET_BLFIFO_IDX(client->handle) != fifo_idx)
+			continue;
+
+		CAM_DBG(CAM_CDM,
+			"Notifying client_%d: name %s hdl=0x%x for re-submit after FIFO %d flush on CDM=%s",
+			i, client->data.identifier, client->handle, fifo_idx,
+			cdm_hw->soc_info.dev_name);
+		cam_cdm_get_client_refcount(client);
+		mutex_lock(&client->lock);
+		if (client->data.cam_cdm_callback) {
+			client->data.cam_cdm_callback(client->handle,
+				client->data.userdata,
+				CAM_CDM_CB_STATUS_HW_RESUBMIT, NULL);
+		} else {
+			CAM_ERR(CAM_CDM,
+				"No cb registered for client: name %s, hdl=%x",
+				client->data.identifier, client->handle);
+		}
+		mutex_unlock(&client->lock);
+		cam_cdm_put_client_refcount(client);
+	}
+}
+
 static int cam_cdm_stream_handle_init(void *hw_priv, bool init)
 {
 	int rc = -EPERM;

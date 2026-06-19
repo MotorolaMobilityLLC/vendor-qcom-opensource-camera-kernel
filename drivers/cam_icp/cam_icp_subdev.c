@@ -330,7 +330,7 @@ static int cam_icp_component_bind(struct device *dev,
 			device_idx, pdev->name);
 		rc = -EBADSLT;
 		mutex_unlock(&g_dev_lock);
-		goto probe_fail;
+		return rc;
 	}
 	mutex_unlock(&g_dev_lock);
 
@@ -348,11 +348,11 @@ static int cam_icp_component_bind(struct device *dev,
 
 	icp_dev->sd.internal_ops = &cam_icp_subdev_internal_ops;
 	icp_dev->sd.close_seq_prior = CAM_SD_CLOSE_MEDIUM_PRIORITY;
-	rc = cam_subdev_probe(&icp_dev->sd, pdev, subdev_name,
-		CAM_ICP_DEVICE_TYPE);
+
+	rc = cam_subdev_node_create(&icp_dev->sd);
 	if (rc) {
-		CAM_ERR(CAM_ICP, "device[%s] probe failed", subdev_name);
-		goto probe_fail;
+		CAM_ERR(CAM_ICP, "device[%s] node create failed", subdev_name);
+		goto node_fail;
 	}
 
 	node = (struct cam_node *) icp_dev->sd.token;
@@ -392,6 +392,14 @@ static int cam_icp_component_bind(struct device *dev,
 
 	icp_dev->open_cnt = 0;
 
+	rc = cam_subdev_probe(&icp_dev->sd, pdev, subdev_name,
+		CAM_ICP_DEVICE_TYPE);
+	if (rc) {
+		CAM_ERR(CAM_ICP, "device[%s] probe failed", subdev_name);
+		i = CAM_ICP_CTX_MAX;
+		goto ctx_fail;
+	}
+
 	CAM_DBG(CAM_ICP, "device[%s] id: %u component bound successfully",
 		subdev_name, device_idx);
 	CAM_GET_TIMESTAMP(ts_end);
@@ -403,11 +411,11 @@ static int cam_icp_component_bind(struct device *dev,
 ctx_fail:
 	for (--i; i >= 0; i--)
 		cam_icp_context_deinit(&icp_dev->ctx_icp[i]);
+	cam_node_deinit((struct cam_node *)icp_dev->sd.token);
 	cam_icp_hw_mgr_deinit(device_idx);
 hw_init_fail:
-	cam_node_deinit(icp_dev->node);
-	cam_subdev_remove(&icp_dev->sd);
-probe_fail:
+	cam_subdev_node_destroy(&icp_dev->sd);
+node_fail:
 	cam_icp_subdev_clean_up(device_idx);
 	return rc;
 }

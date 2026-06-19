@@ -885,7 +885,7 @@ static int32_t cam_ope_process_request_timer(void *priv, void *data)
 			.path_data_type -
 			CAM_AXI_PATH_DATA_OPE_START_OFFSET;
 
-		if (path_index >= CAM_OPE_MAX_PER_PATH_VOTES) {
+		if (path_index < 0 || path_index >= CAM_OPE_MAX_PER_PATH_VOTES) {
 			CAM_WARN(CAM_OPE,
 				"Invalid path %d, start offset=%d, max=%d",
 				ctx_data->clk_info.axi_path[i]
@@ -1582,7 +1582,7 @@ static bool cam_ope_update_bw_v2(struct cam_ope_hw_mgr *hw_mgr,
 		ctx_data->clk_info.axi_path[i].path_data_type -
 		CAM_AXI_PATH_DATA_OPE_START_OFFSET;
 
-		if (path_index >= CAM_OPE_MAX_PER_PATH_VOTES) {
+		if (path_index < 0 || path_index >= CAM_OPE_MAX_PER_PATH_VOTES) {
 			CAM_WARN(CAM_OPE,
 				"Invalid path %d, start offset=%d, max=%d",
 				ctx_data->clk_info.axi_path[i].path_data_type,
@@ -1615,7 +1615,7 @@ static bool cam_ope_update_bw_v2(struct cam_ope_hw_mgr *hw_mgr,
 		ctx_data->clk_info.axi_path[i].path_data_type -
 			CAM_AXI_PATH_DATA_OPE_START_OFFSET;
 
-		if (path_index >= CAM_OPE_MAX_PER_PATH_VOTES) {
+		if (path_index < 0 || path_index >= CAM_OPE_MAX_PER_PATH_VOTES) {
 			CAM_WARN(CAM_OPE,
 				"Invalid path %d, start offset=%d, max=%d",
 				ctx_data->clk_info.axi_path[i].path_data_type,
@@ -1912,6 +1912,10 @@ static int cam_ope_mgr_create_kmd_buf(struct cam_ope_hw_mgr *hw_mgr,
 {
 	int i, rc = 0;
 	struct cam_ope_dev_prepare_req prepare_req;
+	uint32_t remaining;
+	uint32_t kmd_buf_size;
+	size_t kmd_buf_len;
+	uintptr_t kmd_buf_cpu_addr;
 
 	prepare_req.ctx_data = ctx_data;
 	prepare_req.hw_mgr = hw_mgr;
@@ -1932,17 +1936,64 @@ static int cam_ope_mgr_create_kmd_buf(struct cam_ope_hw_mgr *hw_mgr,
 		}
 	}
 
+	/* Capture values atomically for validation */
+	kmd_buf_size = ope_req->ope_kmd_buf.size;
+	kmd_buf_len = ope_req->ope_kmd_buf.len;
+	kmd_buf_cpu_addr = ope_req->ope_kmd_buf.cpu_addr;
+
+	/* Underflow handling: validate BEFORE subtracting */
+	if (!kmd_buf_cpu_addr) {
+		CAM_ERR(CAM_OPE, "Invalid KMD buf: NULL cpu_addr");
+		rc = -EINVAL;
+		goto end;
+		}
+	/* Validate buffer size is reasonable and non-zero */
+	if (!kmd_buf_size || kmd_buf_size > MAX_KMD_BUF_SIZE) {
+		CAM_ERR(CAM_OPE, "Invalid KMD buf: size(%u) out of range [1, %u]",
+		kmd_buf_size, MAX_KMD_BUF_SIZE);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	/* First check: size must cover len */
+	if (kmd_buf_len > kmd_buf_size) {
+		CAM_ERR(CAM_OPE, "Invalid KMD buf: len(%u) > size(%u)",
+				kmd_buf_len, kmd_buf_size);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	/* Second check: size-len must cover offset
+	 * (prevents underflow in size - len - off)
+	 */
+	if (prepare_req.kmd_buf_offset > (kmd_buf_size - kmd_buf_len)) {
+		CAM_ERR(CAM_OPE,
+				"Invalid KMD buf: off(%u) > (size(%u)-len(%u))=%u",
+				prepare_req.kmd_buf_offset,
+				kmd_buf_size,
+				kmd_buf_len,
+				(kmd_buf_size - kmd_buf_len));
+		rc = -EINVAL;
+		goto end;
+	}
+
+	remaining = kmd_buf_size -
+				kmd_buf_len -
+				prepare_req.kmd_buf_offset;
+	if (!remaining) {
+		CAM_ERR(CAM_OPE, "No space left for CDM GenIRQ (remaining=0)");
+		rc = -EINVAL;
+		goto end;
+	}
+
 	ope_req->genirq_buff_info.handle         = ope_req->ope_kmd_buf.mem_handle;
-	ope_req->genirq_buff_info.cpu_addr       = (uint32_t *)ope_req->ope_kmd_buf.cpu_addr;
+	ope_req->genirq_buff_info.cpu_addr       = (uint32_t *)kmd_buf_cpu_addr;
 	ope_req->genirq_buff_info.offset         = prepare_req.kmd_buf_offset;
 	ope_req->genirq_buff_info.used_bytes     = 0;
-	ope_req->genirq_buff_info.size           = ope_req->ope_kmd_buf.size -
-		ope_req->ope_kmd_buf.len - prepare_req.kmd_buf_offset;
+	ope_req->genirq_buff_info.size           = remaining;
 
-	if (!ope_req->genirq_buff_info.size) {
-		CAM_ERR(CAM_OPE, "Not enough memory available for CDM GenIRQ Command");
-		return -ENOMEM;
-	}
+	CAM_DBG(CAM_OPE, "GenIRQ buf: size=%u len=%u offset=%u remaining=%u",
+		kmd_buf_size, kmd_buf_len, prepare_req.kmd_buf_offset, remaining);
 
 end:
 	return rc;
@@ -3100,7 +3151,7 @@ static int cam_ope_mgr_remove_bw(struct cam_ope_hw_mgr *hw_mgr, int ctx_id)
 		ctx_data->clk_info.axi_path[i].path_data_type -
 		CAM_AXI_PATH_DATA_OPE_START_OFFSET;
 
-		if (path_index >= CAM_OPE_MAX_PER_PATH_VOTES) {
+		if (path_index < 0 || path_index >= CAM_OPE_MAX_PER_PATH_VOTES) {
 			CAM_WARN(CAM_OPE,
 				"Invalid path %d, start offset=%d, max=%d",
 				ctx_data->clk_info.axi_path[i].path_data_type,

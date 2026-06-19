@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022,2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/device.h>
@@ -153,10 +153,9 @@ static int cam_lrme_component_bind(struct device *dev,
 
 	mutex_init(&g_lrme_dev->lock);
 
-	rc = cam_subdev_probe(&g_lrme_dev->sd, pdev, CAM_LRME_DEV_NAME,
-		CAM_LRME_DEVICE_TYPE);
+	rc = cam_subdev_node_create(&g_lrme_dev->sd);
 	if (rc) {
-		CAM_ERR(CAM_LRME, "LRME cam_subdev_probe failed");
+		CAM_ERR(CAM_LRME, "LRME node create failed");
 		goto free_mem;
 	}
 	node = (struct cam_node *)g_lrme_dev->sd.token;
@@ -164,7 +163,7 @@ static int cam_lrme_component_bind(struct device *dev,
 	rc = cam_lrme_hw_mgr_init(&hw_mgr_intf, cam_lrme_dev_buf_done_cb);
 	if (rc) {
 		CAM_ERR(CAM_LRME, "Can not initialized LRME HW manager");
-		goto unregister;
+		goto hw_init_fail;
 	}
 
 	for (i = 0; i < CAM_CTX_MAX; i++) {
@@ -185,6 +184,15 @@ static int cam_lrme_component_bind(struct device *dev,
 	}
 
 	node->sd_handler = cam_lrme_dev_close_internal;
+
+	rc = cam_subdev_probe(&g_lrme_dev->sd, pdev, CAM_LRME_DEV_NAME,
+		CAM_LRME_DEVICE_TYPE);
+	if (rc) {
+		CAM_ERR(CAM_LRME, "LRME cam_subdev_probe failed");
+		i = CAM_CTX_MAX;
+		goto probe_fail;
+	}
+
 	CAM_DBG(CAM_LRME, "Component bound successfully");
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
@@ -192,14 +200,16 @@ static int cam_lrme_component_bind(struct device *dev,
 
 	return 0;
 
+probe_fail:
+	cam_node_deinit((struct cam_node *)g_lrme_dev->sd.token);
 deinit_ctx:
 	for (--i; i >= 0; i--) {
 		if (cam_lrme_context_deinit(&g_lrme_dev->lrme_ctx[i]))
 			CAM_ERR(CAM_LRME, "LRME context %d deinit failed", i);
 	}
-unregister:
-	if (cam_subdev_remove(&g_lrme_dev->sd))
-		CAM_ERR(CAM_LRME, "Failed in subdev remove");
+	cam_lrme_hw_mgr_deinit();
+hw_init_fail:
+	cam_subdev_node_destroy(&g_lrme_dev->sd);
 free_mem:
 	CAM_MEM_FREE(g_lrme_dev);
 

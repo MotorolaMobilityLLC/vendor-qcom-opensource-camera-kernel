@@ -70,6 +70,9 @@ static int __cam_isp_ctx_print_event_record(struct cam_isp_context *ctx_isp);
 static int __cam_isp_ctx_flush_req(struct cam_context *ctx,
 	struct list_head *req_list, struct cam_req_mgr_flush_request *flush_req);
 
+static inline void __cam_isp_ctx_move_req_to_free_list(
+	struct cam_context *ctx, struct cam_ctx_request *req);
+
 static void __cam_isp_ctx_check_previous_req(struct cam_isp_context *ctx_isp,
 	int64_t curr_request_id);
 
@@ -1839,6 +1842,22 @@ static int __cam_isp_ctx_update_sof_ts(
 	return 0;
 }
 
+/*
+ * Drop the SMMU buffer refs held by a request, reset its reapply state,
+ * unlink it and return it to the free list.
+ */
+static void __cam_isp_ctx_reset_and_free_req(
+	struct cam_context *ctx, struct cam_ctx_request *req)
+{
+	struct cam_isp_ctx_req *req_isp = (struct cam_isp_ctx_req *)req->req_priv;
+
+	cam_smmu_buffer_tracker_putref(&req->buf_tracker);
+	req_isp->reapply_type = CAM_CONFIG_REAPPLY_NONE;
+	req_isp->cdm_reset_before_apply = false;
+	list_del_init(&req->list);
+	__cam_isp_ctx_move_req_to_free_list(ctx, req);
+}
+
 static int __cam_isp_ctx_enqueue_init_request(
 	struct cam_context *ctx, struct cam_ctx_request *req)
 {
@@ -1866,6 +1885,24 @@ static int __cam_isp_ctx_enqueue_init_request(
 		struct cam_ctx_request, list);
 	req_isp_old = (struct cam_isp_ctx_req *) req_old->req_priv;
 	req_isp_new = (struct cam_isp_ctx_req *) req->req_priv;
+
+	/* Discard the stale req-0 and keep the latest one instead */
+	if ((req_old->request_id == 0) && (req->request_id == 0)) {
+		CAM_INFO(CAM_ISP,
+			"Replacing stale req-0 INIT pkt, ctx_idx: %u, link: 0x%x",
+			ctx->ctx_id, ctx->link_hdl);
+
+		/* Release resources held by previous INIT req with req id 0 */
+		__cam_isp_ctx_reset_and_free_req(ctx, req_old);
+
+		/* Decrease init count if we discard old req-0 */
+		if (ctx_isp->num_inits_post_flush)
+			ctx_isp->num_inits_post_flush--;
+
+		list_add_tail(&req->list, &ctx->pending_req_list);
+		goto end;
+	}
+
 	if (req_isp_old->hw_update_data.packet_opcode_type ==
 		CAM_ISP_PACKET_INIT_DEV) {
 		if ((req_isp_old->num_cfg + req_isp_new->num_cfg) >=
@@ -5377,6 +5414,26 @@ static void __cam_isp_get_notification_evt_params(
 		err_type = CAM_SYNC_ISP_EVENT_CSID_SENSOR_SWITCH_ERROR;
 		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
 	}
+	if (hw_error & CAM_ISP_HW_ERROR_CSID_ILLEGAL_PROGRAMMING) {
+		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
+		err_type = CAM_SYNC_ISP_EVENT_CSID_RX_ERROR;
+		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
+	}
+	if (hw_error & CAM_ISP_HW_ERROR_CSID_CPHY_EPD_HDR_ALIGNMENT) {
+		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
+		err_type = CAM_SYNC_ISP_EVENT_CSID_RX_ERROR;
+		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
+	}
+	if (hw_error & CAM_ISP_HW_ERROR_CSID_FLL_ILLEGAL_PROGRAMMING) {
+		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
+		err_type = CAM_SYNC_ISP_EVENT_CSID_RX_ERROR;
+		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
+	}
+	if (hw_error & CAM_ISP_HW_ERROR_CSID_LANE_WORD_COUNT_MISMATCH) {
+		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
+		err_type = CAM_SYNC_ISP_EVENT_CSID_RX_ERROR;
+		recovery_type_temp |= CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY;
+	}
 	if (hw_error & CAM_ISP_HW_ERROR_DRV_VOTEUP_LATE) {
 		err_code |= CAM_REQ_MGR_ISP_ERR_OVERFLOW;
 		err_type = CAM_SYNC_ISP_EVENT_OVERFLOW;
@@ -7613,8 +7670,6 @@ static int __cam_isp_ctx_flush_req(struct cam_context *ctx,
 	}
 
 	list_for_each_entry_safe(req, req_temp, &flush_list, list) {
-		cam_smmu_buffer_tracker_putref(&req->buf_tracker);
-
 		req_isp = (struct cam_isp_ctx_req *) req->req_priv;
 		for (i = 0; i < req_isp->num_fence_map_out; i++) {
 			if (req_isp->fence_map_out[i].sync_id != -1) {
@@ -7654,10 +7709,7 @@ static int __cam_isp_ctx_flush_req(struct cam_context *ctx,
 			}
 		}
 
-		req_isp->reapply_type = CAM_CONFIG_REAPPLY_NONE;
-		req_isp->cdm_reset_before_apply = false;
-		list_del_init(&req->list);
-		__cam_isp_ctx_move_req_to_free_list(ctx, req);
+		__cam_isp_ctx_reset_and_free_req(ctx, req);
 	}
 
 	return 0;

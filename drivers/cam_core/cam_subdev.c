@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2018, 2021 The Linux Foundation. All rights reserved.
- * Copyright (c) 2022, 2024 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_subdev.h"
@@ -144,24 +144,39 @@ int cam_subdev_remove(struct cam_subdev *sd)
 	return 0;
 }
 
-int cam_subdev_probe(struct cam_subdev *sd, struct platform_device *pdev,
-	char *name, uint32_t dev_type)
+int cam_subdev_node_create(struct cam_subdev *sd)
 {
-	int rc;
-	struct cam_node *node = NULL;
+	struct cam_node *node;
 
-	if (!sd || !pdev || !name)
+	if (!sd)
 		return -EINVAL;
 
 	node = CAM_MEM_ZALLOC(sizeof(*node), GFP_KERNEL);
 	if (!node)
 		return -ENOMEM;
 
+	sd->token = node;
+	return 0;
+}
+
+void cam_subdev_node_destroy(struct cam_subdev *sd)
+{
+	CAM_MEM_FREE(sd->token);
+	sd->token = NULL;
+}
+
+int cam_subdev_probe(struct cam_subdev *sd, struct platform_device *pdev,
+	char *name, uint32_t dev_type)
+{
+	int rc;
+
+	if (!sd || !pdev || !name)
+		return -EINVAL;
+
 	/* Setup camera v4l2 subdevice */
 	sd->pdev = pdev;
 	sd->name = name;
 	sd->ops = &cam_subdev_ops;
-	sd->token = node;
 	sd->sd_flags =
 		V4L2_SUBDEV_FL_HAS_DEVNODE | V4L2_SUBDEV_FL_HAS_EVENTS;
 	sd->ent_function = dev_type;
@@ -170,11 +185,9 @@ int cam_subdev_probe(struct cam_subdev *sd, struct platform_device *pdev,
 	if (rc) {
 		CAM_ERR(CAM_CORE, "cam_register_subdev() failed for dev: %s",
 			sd->name);
-		goto err;
+		return rc;
 	}
+
 	platform_set_drvdata(sd->pdev, sd);
-	return rc;
-err:
-	CAM_MEM_FREE(node);
 	return rc;
 }

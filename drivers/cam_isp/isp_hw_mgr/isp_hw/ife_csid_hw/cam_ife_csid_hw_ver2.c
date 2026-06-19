@@ -59,6 +59,21 @@
 
 #define CAM_CSID_IRQ_CTRL_NAME_LEN                     20
 
+/*
+ * DEBUG_ILLEGAL_DOMAIN_ID register inline field positions.
+ * These are bit indices in the HW debug status register.
+ */
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP0               0
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP1               1
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP2               2
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_PPP0               8
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_PPP1               9
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI0               16
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI1               17
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI2               18
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI3               19
+#define CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI4               20
+
 /* Trustedvm domain id 0x08 for all CSID path */
 #define CAM_IFE_CSID_PATH_DOMAIN_ID                    0x08080808
 
@@ -443,6 +458,8 @@ static void cam_ife_csid_ver2_send_cdr_sweep_csi2_rx_vals(
 	csid_cdr_sweep_info.csi2_rx_status = csi2_rx_val ? csi2_rx_val :
 		cam_io_r_mb(base + csi2_reg->irq_status_addr[
 			CAM_IFE_CSID_RX_IRQ_STATUS_REG0]);
+	csid_cdr_sweep_info.csi2_rx_status_2 = cam_io_r_mb(base +
+		csi2_reg->irq_status_addr[CAM_IFE_CSID_RX2_IRQ_STATUS_REG1]);
 	csid_cdr_sweep_info.lane_cfg = csid_hw->rx_cfg.lane_cfg;
 	csid_cdr_sweep_info.epd_enabled = csid_hw->rx_cfg.epd_supported;
 	csid_cdr_sweep_info.csi2_err_seen = (csi2_rx_val != 0);
@@ -2312,46 +2329,128 @@ static int cam_ife_csid_ver2_handle_event_err(
 	return 0;
 }
 
+static uint32_t cam_ife_csid_ver2_parse_rx_irq_status(
+	struct cam_ife_csid_ver2_hw          *csid_hw,
+	struct cam_ife_csid_ver2_evt_payload *payload,
+	uint32_t                              irq_status,
+	uint32_t                              num_irqs,
+	struct cam_ife_csid_rx_irq_desc      *rx_irq_desc,
+	const char                           *err_type_str)
+{
+	uint32_t  bit_pos = 0;
+	uint32_t  status = irq_status;
+	uint32_t  event_type = 0;
+	uint8_t  *log_buf = csid_hw->log_buf;
+
+	while (status) {
+		if (bit_pos >= num_irqs) {
+			CAM_ERR(CAM_ISP, "CSID[%u] Invalid bit position: %u for rx reg",
+			csid_hw->hw_intf->hw_idx, bit_pos);
+			break;
+		}
+
+		csid_hw->log_buf_len = 0;
+		if (irq_status & rx_irq_desc[bit_pos].bitmask) {
+			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+				&csid_hw->log_buf_len,
+				"CSID[%u] %s occurred at [%llu: %09llu]",
+				csid_hw->hw_intf->hw_idx,
+				rx_irq_desc[bit_pos].desc ? rx_irq_desc[bit_pos].desc : "RX_IRQ",
+				payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
+
+			if (rx_irq_desc[bit_pos].debug)
+				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+					&csid_hw->log_buf_len,
+					"Debug: %s", rx_irq_desc[bit_pos].debug);
+
+			if (rx_irq_desc[bit_pos].err_handler)
+				rx_irq_desc[bit_pos].err_handler(csid_hw);
+
+			if (csid_hw->log_buf_len)
+				CAM_ERR(CAM_ISP, "CSID[%u] %s: 0x%x Errors:%s",
+					csid_hw->hw_intf->hw_idx, err_type_str,
+					irq_status, log_buf);
+
+			event_type |= rx_irq_desc[bit_pos].err_type;
+		}
+
+		bit_pos++;
+		status >>= 1;
+	}
+
+	return event_type;
+}
+
+static void cam_ife_csid_ver2_rx_captured_info(
+	struct cam_ife_csid_ver2_hw *csid_hw)
+{
+	struct cam_ife_csid_ver2_csi2_rx_reg_info *csi2_reg = NULL;
+	struct cam_ife_csid_ver2_reg_info         *csid_reg = NULL;
+	struct cam_hw_soc_info                    *soc_info = NULL;
+	uint8_t                                   *log_buf = csid_hw->log_buf;
+	uint32_t                                   val, total_crc;
+
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
+	csi2_reg = csid_reg->csi2_reg;
+	soc_info = &csid_hw->hw_info->soc_info;
+
+	csid_hw->log_buf_len = 0;
+
+	CAM_INFO_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &csid_hw->log_buf_len,
+		"CSID:%d is_EPD: %s, PHY_Type: %s(%u)",
+		csid_hw->hw_intf->hw_idx,
+		CAM_BOOL_TO_YESNO(csid_hw->rx_cfg.epd_supported & CAM_ISP_EPD_SUPPORT),
+		(csid_hw->rx_cfg.lane_type) ? "cphy" : "dphy",
+		csid_hw->rx_cfg.lane_type);
+
+	val = cam_io_r_mb(soc_info->reg_map[0].mem_base + csi2_reg->captured_long_pkt_0_addr);
+	CAM_INFO_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &csid_hw->log_buf_len,
+		"CSID:%d captured_long_pkt_0: Virtual Channel: %u, Data Type: %u Word Count: %u",
+		csid_hw->hw_intf->hw_idx,
+		(val >> 22), ((val >> 16) & 0x3F), (val & 0xFFFF));
+
+	val = cam_io_r_mb(soc_info->reg_map[0].mem_base + csi2_reg->captured_long_pkt_1_addr);
+	CAM_INFO_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &csid_hw->log_buf_len,
+		"CSID:%d captured_long_pkt_1: Error Correction Code: 0x%x",
+		csid_hw->hw_intf->hw_idx, val);
+
+	total_crc = cam_io_r_mb(soc_info->reg_map[0].mem_base + csi2_reg->total_crc_err_addr);
+	if (csid_hw->rx_cfg.lane_type == CAM_ISP_LANE_TYPE_CPHY) {
+		val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+			csi2_reg->captured_cphy_pkt_hdr_addr);
+		CAM_INFO_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+			&csid_hw->log_buf_len,
+			"Total CRC Errors: %u, Virtual Channel: %u, Data Type: %u, Word Count: %u",
+			total_crc, val >> 22, (val >> 16) & 0x3F, val & 0xFFFF);
+	} else {
+		CAM_INFO_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+			&csid_hw->log_buf_len,
+			"Total CRC Errors: %u", total_crc);
+	}
+
+	CAM_INFO_RATE_LIMIT(CAM_ISP, "%s", log_buf);
+}
+
 static int cam_ife_csid_ver2_rx_err_process_bottom_half(
 	struct cam_ife_csid_ver2_hw          *csid_hw,
 	struct cam_ife_csid_ver2_evt_payload *payload,
 	enum cam_ife_csid_rx_irq_regs         rx_idx)
 {
-	struct cam_ife_csid_ver2_csi2_rx_reg_info       *csi2_reg = NULL;
-	struct cam_ife_csid_ver2_reg_info               *csid_reg = NULL;
-	uint32_t                                         irq_status = 0;
-	struct cam_hw_soc_info                          *soc_info = NULL;
-	uint8_t                                         *log_buf = NULL;
-	uint32_t                                         rx_irq_status = 0;
-	int                                              data_idx = 0;
-	uint32_t                                         total_crc;
-	uint32_t                                         long_pkt_ftr_val;
-	uint32_t                                         event_type = 0;
-	size_t                                           len = 0, i;
-	uint32_t                                         val = 0;
-	uint64_t                                        *evt_bitmap = NULL;
-	uint8_t                                         *bit_pos = NULL;
-	uint32_t                                         irq_reg_val = payload->irq_reg_val;
+	struct cam_ife_csid_ver2_csi2_rx_reg_info *csi2_reg = NULL;
+	struct cam_ife_csid_ver2_reg_info         *csid_reg = NULL;
+	uint32_t                                   irq_status = 0;
+	uint32_t                                   rx_irq_status = 0;
+	int                                        data_idx = 0;
+	uint32_t                                   event_type = 0;
+	uint32_t                                   num_irqs;
+	struct cam_ife_csid_rx_irq_desc           *rx_irq_desc;
+	uint32_t                                   irq_reg_val = payload->irq_reg_val;
 
-	soc_info = &csid_hw->hw_info->soc_info;
-
-	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
-			csid_hw->core_info->csid_reg;
-
-	csi2_reg = csid_reg->csi2_reg;
-
-	evt_bitmap = csid_reg->rx_debug_mask->evt_bitmap;
-
-	bit_pos = csid_reg->rx_debug_mask->bit_pos;
-
-	irq_status = irq_reg_val & csi2_reg->fatal_err_mask[rx_idx];
-
-	log_buf = csid_hw->log_buf;
-	log_buf[0] = '\0';
+	csid_hw->log_buf[0] = '\0';
 
 	if (!csid_hw->flags.device_enabled) {
 		CAM_DBG(CAM_ISP, "CSID[%u] bottom-half after stop [0x%x]",
-			csid_hw->hw_intf->hw_idx, irq_status);
+			csid_hw->hw_intf->hw_idx, irq_reg_val);
 		return 0;
 	}
 
@@ -2362,298 +2461,61 @@ static int cam_ife_csid_ver2_rx_err_process_bottom_half(
 		goto unlock;
 	}
 
+	cam_ife_csid_ver2_rx_captured_info(csid_hw);
+
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
+	csi2_reg = csid_reg->csi2_reg;
+
+	rx_irq_desc = (*csid_reg->rx_irq_desc)[rx_idx];
+	num_irqs = csid_reg->num_rx_err_irqs[rx_idx];
+
+	irq_status = irq_reg_val & csi2_reg->fatal_err_mask[rx_idx];
 	if (irq_status) {
-		bool lane_overflow = false;
-		bool lane_sot_lost = false;
-		bool lane_eot_lost = false;
-		char tmp_buf[10];
-		int tmp_len = 0;
-
-		for (i = 0; i < 4; i++) {
-			/* NOTE: Hardware specific bits */
-			if ((evt_bitmap[rx_idx] &
-				(BIT_ULL(CAM_IFE_CSID_RX_LANE0_FIFO_OVERFLOW)<<i)) && (irq_status &
-				(BIT(bit_pos[CAM_IFE_CSID_RX_LANE0_FIFO_OVERFLOW]) << i))) {
-				tmp_len += scnprintf(tmp_buf + tmp_len, 10 - tmp_len, " %zu", i);
-				lane_overflow = true;
-			}
-		}
-
-		if (lane_overflow) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_LANE_FIFO_OVERFLOW;
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"DLn_FIFO_OVERFLOW, Lanes:%s, occurred at [%llu: %09llu]",
-				tmp_buf, payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"System: Data has been lost when transferring from PHY to CSID");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Debug: Check PHY clock, CSID clock and possible skew among the data lanes");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"DPHY: Enable skew calibration for datarate > 1.5Gbps/lane");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"CPHY: Perform CDR tuning");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Current CSID clock rate: %lluHz", csid_hw->clk_rate);
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
-		tmp_len = 0;
-		len = 0;
-		for (i = 0; i < 4; i++) {
-			/* NOTE: Hardware specific bits */
-			if ((evt_bitmap[rx_idx] &
-				(BIT_ULL(CAM_IFE_CSID_RX_DL0_SOT_LOST)<<i)) && (irq_status &
-				(BIT(bit_pos[CAM_IFE_CSID_RX_DL0_SOT_LOST]) << i))) {
-				tmp_len += scnprintf(tmp_buf + tmp_len, 10 - tmp_len, " %zu", i);
-				lane_sot_lost = true;
-			}
-		}
-
-		if (lane_sot_lost) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_MISSING_SOT;
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"DLn_SOT_LOST, Lanes:%s, occurred at [%llu: %09llu]",
-				tmp_buf, payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Sensor: Timing signals are missed received in the CPHY packet");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Debug: Check PHY/sensor config");
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
-		tmp_len = 0;
-		len = 0;
-		for (i = 0; i < 4; i++) {
-			/* NOTE: Hardware specific bits */
-			if ((evt_bitmap[rx_idx] &
-				(BIT_ULL(CAM_IFE_CSID_RX_DL0_EOT_LOST)<<i)) && (irq_status &
-				(BIT(bit_pos[CAM_IFE_CSID_RX_DL0_EOT_LOST]) << i))) {
-				tmp_len += scnprintf(tmp_buf + tmp_len, 10 - tmp_len, " %zu", i);
-				lane_eot_lost = true;
-			}
-		}
-
-		if (lane_eot_lost) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_MISSING_EOT;
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"DLn_EOT_LOST, Lanes:%s, occurred at [%llu: %09llu]",
-				tmp_buf, payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Sensor: Timing signals are missed received in the CPHY packet");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Debug: Check PHY/sensor config");
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
-		len = 0;
-		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_ERROR_CPHY_PH_CRC)) &&
-			(irq_status & BIT(bit_pos[CAM_IFE_CSID_RX_ERROR_CPHY_PH_CRC]))) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_PKT_HDR_CORRUPTED;
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"CPHY_PACKET_HEADER_CRC occurred at [%llu: %09llu]",
-				payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Sensor: All CPHY packet headers received are corrupted");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Debug: Check sensor data rate in output pixel clock in XML for proper PHY configuration");
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
-		len = 0;
-		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_STREAM_UNDERFLOW)) &&
-			(irq_status & BIT(bit_pos[CAM_IFE_CSID_RX_STREAM_UNDERFLOW]))) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_MISSING_PKT_HDR_DATA;
-			val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-				csi2_reg->captured_long_pkt_0_addr);
-
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"STREAM_UNDERFLOW occurred at [%llu: %09llu]",
-				payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Sensor: Long packet payload size is less than payload header size, resulting a corrupted frame");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Debug: Perform PHY Tuning/Check sensor limitations");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Word Count: %u", val & 0xFFFF);
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
-		len = 0;
-		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_ERROR_ECC)) && (irq_status &
-			BIT(bit_pos[CAM_IFE_CSID_RX_ERROR_ECC]))) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_PKT_HDR_CORRUPTED;
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"DPHY_PACKET_HEADER_ECC_DETECTED occurred on [%llu: %09llu]",
-				payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Sensor: A short or long packet is corrupted and cannot be recovered");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Debug: Check sensor datarate in output pixel clock in XML for proper PHY configuration");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Error Correction Code: 0x%x",
-					cam_io_r_mb(soc_info->reg_map[0].mem_base +
-					csi2_reg->captured_long_pkt_1_addr));
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
-		len = 0;
-		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_UNBOUNDED_FRAME)) &&
-			(irq_status & BIT(bit_pos[CAM_IFE_CSID_RX_UNBOUNDED_FRAME]))) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_UNBOUNDED_FRAME;
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"UNBOUNDED_FRAME: Frame started with EOF or No EOF");
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
-		len = 0;
-		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_CPHY_EOT_RECEPTION)) &&
-			(irq_status & (BIT(bit_pos[CAM_IFE_CSID_RX_CPHY_EOT_RECEPTION])))) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_MISSING_EOT;
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"CPHY_EOT_RECEPTION: No EOT on lane/s, is_EPD: %c, PHY_Type: %s(%u)",
-				(csid_hw->rx_cfg.epd_supported & CAM_ISP_EPD_SUPPORT) ? 'Y' : 'N',
-				(csid_hw->rx_cfg.lane_type) ? "cphy" : "dphy",
-				csid_hw->rx_cfg.lane_type);
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
-		/**
-		 * Starting from v880, CRC errors wil be treated as part fatal errors and
-		 * only be flagged after happening several times. Leave this for backward
-		 * compatibility.
-		 */
-		len = 0;
-		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_ERROR_CRC)) && (irq_status &
-			BIT(bit_pos[CAM_IFE_CSID_RX_ERROR_CRC]))) {
-			event_type |= CAM_ISP_HW_ERROR_CSID_PKT_PAYLOAD_CORRUPTED;
-			long_pkt_ftr_val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-				csi2_reg->captured_long_pkt_ftr_addr);
-			total_crc = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-				csi2_reg->total_crc_err_addr);
-
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"LONG_PACKET_PAYLOAD_CRC occurred at [%llu: %09llu]",
-				payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Sensor: The calculated CRC of a long packet does not match the transmitted (expected) CRC, possible corruption");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Debug: First frame CRC: Check sensor data rate / settle count in XML for proper PHY configuration; Streaming state: Check sensor constraints for exposure control else perform PHY CDR-EQ Tuning");
-
-			if (csid_hw->rx_cfg.lane_type == CAM_ISP_LANE_TYPE_CPHY) {
-				val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-					csi2_reg->captured_cphy_pkt_hdr_addr);
-
-				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-					"Total CRC Errors: %u, Virtual Channel: %u, Data Type: %u, Word Count: %u",
-					total_crc, val >> 22, (val >> 16) & 0x3F, val & 0xFFFF);
-			} else {
-				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-					"Total CRC Errors: %u", total_crc);
-			}
-			CAM_ERR(CAM_ISP, "CSID[%u] Fatal Errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
-
+		event_type |= cam_ife_csid_ver2_parse_rx_irq_status(csid_hw, payload,
+			irq_status, num_irqs, rx_irq_desc, "Fatal RX errors");
 		rx_irq_status |= irq_status;
 		csid_hw->flags.fatal_err_detected = true;
-
 		cam_ife_csid_ver2_send_cdr_sweep_csi2_rx_vals(csid_hw, csid_reg, irq_reg_val);
 	}
 
-	irq_status = irq_reg_val &
-			csi2_reg->part_fatal_err_mask[rx_idx];
-
+	irq_status = irq_reg_val & csi2_reg->part_fatal_err_mask[rx_idx];
 	if (irq_status) {
-		len = 0;
-		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_CPHY_SOT_RECEPTION)) &&
-			(irq_status & BIT(bit_pos[CAM_IFE_CSID_RX_CPHY_SOT_RECEPTION]))) {
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"CPHY_SOT_RECEPTION: Less SOTs on lane/s");
-			CAM_ERR(CAM_ISP, "CSID[%u] Partly fatal errors: %s",
-				csid_hw->hw_intf->hw_idx, log_buf);
-		}
+		uint32_t crc_bit = 0;
+		uint64_t *evt_bitmap = csid_reg->rx_debug_mask->evt_bitmap;
+		uint8_t  *bit_pos = csid_reg->rx_debug_mask->bit_pos;
 
-		len = 0;
+		/*
+		 * For CRC errors in part_fatal: only log when threshold is reached
+		 * or CDR sweep is active. Other part_fatal errors are logged normally.
+		 */
 		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_ERROR_CRC)) &&
 			(irq_status & BIT(bit_pos[CAM_IFE_CSID_RX_ERROR_CRC]))) {
+			crc_bit = BIT(bit_pos[CAM_IFE_CSID_RX_ERROR_CRC]);
 			event_type |= CAM_ISP_HW_ERROR_CSID_PKT_PAYLOAD_CORRUPTED;
-
-			/* Only print the CRC error logs when reaching the threshold/sweep test */
 			if (csid_hw->debug_info.cdr_sweep_debug_enabled ||
 				(csid_hw->counters.crc_error_irq_count >
 				csid_hw->crc_error_threshold)) {
-				long_pkt_ftr_val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-					csi2_reg->captured_long_pkt_ftr_addr);
-				total_crc = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-					csi2_reg->total_crc_err_addr);
-				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-					"LONG_PACKET_PAYLOAD_CRC occurred at [%llu: %09llu]",
-					payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-					"Sensor: The calculated CRC of a long packet does not match the transmitted (expected) CRC, possible corruption");
-				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-					"Debug: First frame CRC: Check sensor data rate / settle count in XML for proper PHY configuration; Streaming state: Check sensor constraints for exposure control else perform PHY CDR-EQ Tuning");
-
-				if (csid_hw->rx_cfg.lane_type == CAM_ISP_LANE_TYPE_CPHY) {
-					val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-						csi2_reg->captured_cphy_pkt_hdr_addr);
-
-					CAM_ERR_BUF(CAM_ISP, log_buf,
-						CAM_IFE_CSID_LOG_BUF_LEN, &len,
-						"Total CRC Errors: %u, Virtual Channel: %u, Data Type: %u, Word Count: %u",
-						total_crc, val >> 22, (val >> 16) & 0x3F,
-						val & 0xFFFF);
-				} else {
-					CAM_ERR_BUF(CAM_ISP, log_buf,
-						CAM_IFE_CSID_LOG_BUF_LEN, &len,
-						"Total CRC Errors: %u", total_crc);
-				}
-
-				CAM_ERR(CAM_ISP, "CSID[%u] Partly fatal errors: %s",
-					csid_hw->hw_intf->hw_idx, log_buf);
+				cam_ife_csid_ver2_parse_rx_irq_status(csid_hw, payload,
+					crc_bit, num_irqs, rx_irq_desc,
+					"Partly fatal RX errors");
 			}
 		}
 
-		rx_irq_status |= irq_status;
+		event_type |= cam_ife_csid_ver2_parse_rx_irq_status(csid_hw, payload,
+			irq_status & ~crc_bit, num_irqs, rx_irq_desc,
+			"Partly fatal RX errors");
 
+		rx_irq_status |= irq_status;
 		cam_ife_csid_ver2_send_cdr_sweep_csi2_rx_vals(csid_hw, csid_reg, irq_reg_val);
 	}
 
-	irq_status = irq_reg_val &
-			csi2_reg->non_fatal_err_mask[rx_idx];
+	irq_status = irq_reg_val & csi2_reg->non_fatal_err_mask[rx_idx];
+	if (irq_status)
+		cam_ife_csid_ver2_parse_rx_irq_status(csid_hw, payload,
+			irq_status, num_irqs, rx_irq_desc, "Non-fatal RX errors");
 
-	if (irq_status) {
-		len = 0;
-		if ((evt_bitmap[rx_idx] & BIT_ULL(CAM_IFE_CSID_RX_MMAPPED_VC_DT)) && (irq_status &
-			BIT(bit_pos[CAM_IFE_CSID_RX_MMAPPED_VC_DT]))) {
-			val = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-				csi2_reg->captured_long_pkt_0_addr);
-
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"MMAPPED_VC_DT occurred at [%llu: %09llu]",
-				payload->timestamp.tv_sec, payload->timestamp.tv_nsec);
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"SW: A long packet has a VC_DT combination that is configured for more than one IPP or RDIs");
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
-				"Virtual Channel: %u, Data Type: %u",
-				(val >> 22), ((val >> 16) & 0x3F));
-		}
-
-		CAM_ERR(CAM_ISP, "CSID[%u] Non-fatal-errors: %s",
-			csid_hw->hw_intf->hw_idx, log_buf);
-	}
-
-	CAM_WARN_RATE_LIMIT(CAM_ISP, "CSID[%u] Rx Status 0x%x",
-		csid_hw->hw_intf->hw_idx,
-		irq_reg_val);
+	CAM_WARN_RATE_LIMIT(CAM_ISP, "CSID[%u] Rx Status 0x%x, CSID clock rate: %lluHz",
+		csid_hw->hw_intf->hw_idx, irq_reg_val, csid_hw->clk_rate);
 
 	data_idx = (int)(csid_hw->rx_cfg.phy_sel - csid_reg->cmn_reg->phy_sel_base_idx);
 	if ((!csid_hw->flags.reset_awaited) && csid_hw->flags.fatal_err_detected) {
@@ -2738,12 +2600,8 @@ void cam_ife_csid_hw_ver2_rdi_line_buffer_conflict_handler(
 		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
 	struct cam_ife_csid_ver2_path_reg_info *path_reg;
 	uint32_t i = 0, rdi_cfg = 0;
-	uint8_t *log_buf = csid_hw->log_buf;
-	size_t len = 0;
 	struct cam_ife_csid_ver2_path_data *path_data = NULL;
 	struct cam_isp_resource_node *res = NULL;
-
-	memset(log_buf, 0x0, sizeof(uint8_t) * CAM_IFE_CSID_LOG_BUF_LEN);
 
 	for (i = CAM_IFE_PIX_PATH_RES_RDI_0; i < CAM_IFE_PIX_PATH_RES_RDI_4; i++) {
 
@@ -2761,13 +2619,10 @@ void cam_ife_csid_hw_ver2_rdi_line_buffer_conflict_handler(
 		rdi_cfg = cam_io_r_mb(base + path_reg->base + path_data->reg_offsets->cfg1_addr);
 
 		if (rdi_cfg & path_reg->pix_store_en_shift_val)
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+			CAM_ERR_BUF(CAM_ISP, csid_hw->log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+				&csid_hw->log_buf_len,
 				"LINE BUFFER ENABLED for RDI%d", (i - CAM_IFE_PIX_PATH_RES_RDI_0));
 	}
-
-	if (len)
-		CAM_ERR(CAM_ISP, "CSID[%u] %s", csid_hw->hw_intf->hw_idx, log_buf);
-
 }
 
 void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(
@@ -2780,8 +2635,6 @@ void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(
 		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
 	struct cam_ife_csid_ver2_path_reg_info *path_reg;
 	uint32_t i = 0, value = 0;
-	uint8_t *log_buf = csid_hw->log_buf;
-	size_t len = 0;
 	struct cam_ife_csid_ver2_path_data *path_data = NULL;
 	struct cam_isp_resource_node *res = NULL;
 
@@ -2790,11 +2643,10 @@ void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(
 		return;
 	}
 
-	memset(log_buf, 0x0, sizeof(uint8_t) * CAM_IFE_CSID_LOG_BUF_LEN);
-
 	value = cam_io_r_mb(base + csid_reg->cmn_reg->ppp_output_sel_cfg0_addr);
 
-	CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len, "PPP output sel %d", value);
+	CAM_ERR_BUF(CAM_ISP, csid_hw->log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &csid_hw->log_buf_len,
+		"PPP output sel %d", value);
 
 	for (i = 0; i < csid_reg->cmn_reg->num_ppp; i++) {
 		if (i == 0) {
@@ -2812,12 +2664,10 @@ void cam_ife_csid_hw_ver2_ppp_line_buffer_conflict_handler(
 		value = cam_io_r_mb(base + path_reg->pix_store_cfg0_addr);
 
 		if (value & BIT(path_reg->pix_store_en_shift_val))
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+			CAM_ERR_BUF(CAM_ISP, csid_hw->log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+				&csid_hw->log_buf_len,
 				"Line Buffer enabled for PPP%d", i);
 	}
-
-	if (len)
-		CAM_ERR(CAM_ISP, "CSID[%u] %s", csid_hw->hw_intf->hw_idx, log_buf);
 
 }
 
@@ -2889,7 +2739,6 @@ void cam_ife_csid_hw_ver2_drv_err_handler(void *csid)
 		CAM_INFO(CAM_ISP, "CSID[%u] DEBUG_FLL_CAPTURE: IPP0_FLL:%u IPP1_FLL:%u IPP2_FLL:%u",
 			csid_hw->hw_intf->hw_idx, ipp0_fll, ipp1_fll, ipp2_fll);
 	}
-
 }
 
 void cam_ife_csid_hw_ver2_master_slave_sof_checker_handler(void *csid)
@@ -2910,6 +2759,59 @@ void cam_ife_csid_hw_ver2_master_slave_sof_checker_handler(void *csid)
 	CAM_INFO(CAM_ISP,
 		"CSID[%u] Master slave sof checker sof_status0:0x%x sof_status1:0x%x",
 		csid_hw->hw_intf->hw_idx, sof_status0, sof_status1);
+}
+
+void cam_ife_csid_hw_ver2_domain_id_err_handler(void *csid)
+{
+	struct cam_ife_csid_ver2_hw       *csid_hw  = csid;
+	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
+	struct cam_hw_soc_info            *soc_info = &csid_hw->hw_info->soc_info;
+	void __iomem                      *base =
+		soc_info->reg_map[CAM_IFE_CSID_CLC_MEM_BASE_ID].mem_base;
+	static const char * const domain_id_path[] = {
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP0] = "IPP0",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP1] = "IPP1",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_IPP2] = "IPP2",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_PPP0] = "PPP0",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_PPP1] = "PPP1",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI0] = "RDI0",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI1] = "RDI1",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI2] = "RDI2",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI3] = "RDI3",
+		[CAM_IFE_CSID_DBG_ILL_DOM_ID_RDI4] = "RDI4",
+	};
+	uint32_t dbg_ill_dom_id_val = 0;
+	unsigned long dbg_bits = 0;
+	unsigned long bit = 0;
+
+	if (!(csid_reg->cmn_reg->capabilities &
+		CAM_IFE_CSID_CAP_ILLEGAL_DOMAIN_ID_DBG)) {
+		CAM_DBG(CAM_ISP, "CSID[%u] DEBUG_ILLEGAL_DOMAIN_ID unsupported",
+			csid_hw->hw_intf->hw_idx);
+		return;
+	}
+
+	dbg_ill_dom_id_val = cam_io_r_mb(base + csid_reg->cmn_reg->debug_ill_dom_id_addr);
+	dbg_bits = dbg_ill_dom_id_val;
+
+	if (!dbg_ill_dom_id_val) {
+		CAM_ERR(CAM_ISP, "CSID[%u] DEBUG_ILLEGAL_DOMAIN_ID:0x%x (no path bit set)",
+			csid_hw->hw_intf->hw_idx, dbg_ill_dom_id_val);
+	} else {
+		CAM_ERR(CAM_ISP, "CSID[%u] DEBUG_ILLEGAL_DOMAIN_ID raw:0x%x",
+			csid_hw->hw_intf->hw_idx, dbg_ill_dom_id_val);
+		for_each_set_bit(bit, &dbg_bits, 32) {
+			if ((bit < ARRAY_SIZE(domain_id_path)) &&
+				domain_id_path[bit]) {
+				CAM_ERR(CAM_ISP, "CSID[%u] Illegal domain id path: %s",
+					csid_hw->hw_intf->hw_idx,
+					domain_id_path[bit]);
+			} else {
+				CAM_ERR(CAM_ISP, "CSID[%u] DEBUG_ILLEGAL_DOMAIN_ID unknown bit:%lu",
+					csid_hw->hw_intf->hw_idx, bit);
+			}
+		}
+	}
 }
 
 void cam_ife_csid_hw_ver2_mup_mismatch_handler(
@@ -3200,14 +3102,11 @@ static int cam_ife_csid_ver2_parse_path_irq_status(
 	uint32_t                                 bit_pos = 0;
 	uint32_t                                 status, err_type = 0;
 	uint32_t                                 sof_irq_debug_en = 0;
-	size_t                                   len;
-	uint8_t                                 *log_buf = NULL;
+	uint8_t                                 *log_buf = csid_hw->log_buf;
 	struct cam_ife_csid_ver2_path_data      *path_data = res->res_priv;
 
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
 		csid_hw->core_info->csid_reg;
-
-	log_buf = csid_hw->log_buf;
 
 	irq_reg_tag = cam_ife_csid_get_irq_reg_tag_ptr();
 
@@ -3218,18 +3117,21 @@ static int cam_ife_csid_ver2_parse_path_irq_status(
 			break;
 		}
 
-		len = 0;
+		csid_hw->log_buf_len = 0;
 		if ((csid_reg->path_irq_desc[bit_pos].bitmask != 0) && (status & 0x1)) {
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+				&csid_hw->log_buf_len,
 				"CSID[%u] %s occurred at [%llu: %09llu]",
 				csid_hw->hw_intf->hw_idx, csid_reg->path_irq_desc[bit_pos].irq_name,
 				path_data->path_cfg.error_ts.tv_sec,
 				path_data->path_cfg.error_ts.tv_nsec);
 			if (csid_reg->path_irq_desc[bit_pos].desc)
-				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+					&csid_hw->log_buf_len,
 					"%s", csid_reg->path_irq_desc[bit_pos].desc);
 			if (csid_reg->path_irq_desc[bit_pos].debug)
-				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+				CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+					&csid_hw->log_buf_len,
 					"Debug: %s", csid_reg->path_irq_desc[bit_pos].debug);
 
 			/* List possbilities for illegal programming */
@@ -3237,11 +3139,13 @@ static int cam_ife_csid_ver2_parse_path_irq_status(
 				if (csid_reg->path_irq_desc[bit_pos].err_type ==
 					CAM_ISP_HW_ERROR_CSID_FATAL) {
 					CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
-						&len, "1. MUP programmed without RUP");
+						&csid_hw->log_buf_len,
+						"1. MUP programmed without RUP");
 					CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
-						&len, "2. Early EOF enabled with vCrop disabled");
+						&csid_hw->log_buf_len,
+						"2. Early EOF enabled with vCrop disabled");
 					CAM_ERR_BUF(CAM_ISP, log_buf,
-						CAM_IFE_CSID_LOG_BUF_LEN, &len,
+						CAM_IFE_CSID_LOG_BUF_LEN, &csid_hw->log_buf_len,
 						"3. Mismatch in the decode formats configured for multi vc-dt");
 				}
 
@@ -3252,7 +3156,7 @@ static int cam_ife_csid_ver2_parse_path_irq_status(
 				csid_reg->path_irq_desc[bit_pos].err_handler(csid_hw, res);
 		}
 
-		if (len)
+		if (csid_hw->log_buf_len)
 			CAM_ERR(CAM_ISP, "CSID[%u] %s status: 0x%x Errors:%s",
 				csid_hw->hw_intf->hw_idx, irq_reg_tag[index],
 				irq_status, log_buf);
@@ -3268,25 +3172,28 @@ static int cam_ife_csid_ver2_parse_path_irq_status(
 			break;
 		}
 
-		len = 0;
+		csid_hw->log_buf_len = 0;
 		if ((csid_reg->path_irq_desc[bit_pos].bitmask != 0) && (status & 0x1)) {
-			CAM_WARN_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+			CAM_WARN_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+				&csid_hw->log_buf_len,
 				"CSID[%u] %s occurred at [%llu: %09llu]",
 				csid_hw->hw_intf->hw_idx, csid_reg->path_irq_desc[bit_pos].irq_name,
 				path_data->path_cfg.error_ts.tv_sec,
 				path_data->path_cfg.error_ts.tv_nsec);
 			if (csid_reg->path_irq_desc[bit_pos].desc)
-				CAM_WARN_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+				CAM_WARN_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+					&csid_hw->log_buf_len,
 					"%s", csid_reg->path_irq_desc[bit_pos].desc);
 			if (csid_reg->path_irq_desc[bit_pos].debug)
-				CAM_WARN_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+				CAM_WARN_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+					&csid_hw->log_buf_len,
 					"Debug: %s", csid_reg->path_irq_desc[bit_pos].debug);
 
 			if (csid_reg->path_irq_desc[bit_pos].err_handler)
 				csid_reg->path_irq_desc[bit_pos].err_handler(csid_hw, res);
 		}
 
-		if (len)
+		if (csid_hw->log_buf_len)
 			CAM_WARN(CAM_ISP, "CSID[%u] %s status: 0x%x Errors:%s",
 				csid_hw->hw_intf->hw_idx, irq_reg_tag[index],
 				irq_status, log_buf);
@@ -3643,35 +3550,34 @@ static void cam_ife_csid_ver2_notify_illegal_dt(
 	struct cam_isp_resource_node *res,
 	struct cam_ife_csid_ver2_hw *csid_hw)
 {
-	size_t len;
 	uint32_t index = path_data->path_cfg.irq_reg_idx, err_type = 0;
-	uint8_t *log_buf;
+	uint8_t *log_buf = csid_hw->log_buf;
 	uint8_t **irq_reg_tag = cam_ife_csid_get_irq_reg_tag_ptr();
 	struct cam_ife_csid_ver2_reg_info *csid_reg = csid_hw->core_info->csid_reg;
 
-	log_buf = csid_hw->log_buf;
 	if (csid_reg->path_irq_desc[bit_pos].bitmask != 0) {
-		CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+		csid_hw->log_buf_len = 0;
+		CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &csid_hw->log_buf_len,
 			"CSID[%u] %s detected at epoch", csid_hw->hw_intf->hw_idx,
 			csid_reg->path_irq_desc[bit_pos].irq_name);
 		if (csid_reg->path_irq_desc[bit_pos].desc)
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+				&csid_hw->log_buf_len,
 				"%s", csid_reg->path_irq_desc[bit_pos].desc);
 		if (csid_reg->path_irq_desc[bit_pos].debug)
-			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN, &len,
+			CAM_ERR_BUF(CAM_ISP, log_buf, CAM_IFE_CSID_LOG_BUF_LEN,
+				&csid_hw->log_buf_len,
 				"Debug: %s", csid_reg->path_irq_desc[bit_pos].debug);
 
 		if (csid_reg->path_irq_desc[bit_pos].err_handler)
 			csid_reg->path_irq_desc[bit_pos].err_handler(csid_hw, res);
 
-		if (len)
+		if (csid_hw->log_buf_len)
 			CAM_ERR(CAM_ISP, "CSID[%u] %s status: 0x%x Errors:%s",
 				csid_hw->hw_intf->hw_idx, irq_reg_tag[index],
 				bit_pos, log_buf);
 
 		err_type = csid_reg->path_irq_desc[bit_pos].err_type;
-		if (csid_reg->path_irq_desc[bit_pos].err_handler)
-			csid_reg->path_irq_desc[bit_pos].err_handler(csid_hw, res);
 
 		cam_ife_csid_ver2_handle_event_err(csid_hw,
 			bit_pos, err_type, false, res);
@@ -7773,9 +7679,9 @@ static void cam_ife_csid_ver2_send_secure_info(
 	struct cam_csid_hw_start_args *start_args,
 	struct cam_ife_csid_ver2_hw    *csid_hw)
 {
-	struct cam_ife_csid_secure_info        secure_info;
-	struct cam_ife_csid_ver2_reg_info     *csid_reg;
-	int                                    phy_sel = 0;
+	struct cam_subdev_msg_phy_secure_params    secure_info;
+	struct cam_ife_csid_ver2_reg_info         *csid_reg;
+	int                                        phy_sel = 0;
 
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
 			csid_hw->core_info->csid_reg;

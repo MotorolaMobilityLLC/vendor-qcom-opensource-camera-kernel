@@ -18,6 +18,8 @@ struct cam_csiphy_aon_sel_params_t aon_cam_select_params_2_5_0 = {
 struct cam_cphy_dphy_status_reg_params_t status_regs_2_5_0 = {
 	.csiphy_3ph_status0_offset = 0x0340,
 	.csiphy_2ph_status0_offset = 0x00C0,
+	.csiphy_2ph_cal_status_offset = 0x00E0,
+	.csiphy_2ph_cal_code_offset = 0x00E4,
 	.refgen_status_offset = 0x1184,
 	.cphy_lane_status = {0x0358, 0x0758, 0x0B58},
 	.csiphy_3ph_status_size = 24,
@@ -67,7 +69,7 @@ struct csiphy_reg_t csiphy_2ph_v2_5_0_reg[] = {
 	{0x0098, 0x08, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL38
 	{0x0094, 0x07, 0x01, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL37
 	{0x0030, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL12
-	{0x0000, 0x8C, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL0
+	{0x0000, 0x8C, 0x00, CSIPHY_DEFAULT_PARAMS | CSIPHY_2PH_QMARGIN_PGM_DELAY}, // 2PHASE_CTRL0
 	{0x0038, 0xFE, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL14
 	{0x002C, 0x01, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL11
 	{0x0034, 0x0F, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL13
@@ -79,14 +81,17 @@ struct csiphy_reg_t csiphy_2ph_v2_5_0_reg[] = {
 	{0x0008, 0x19, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},  // 2PHASE_CTRL2
 	{0x0010, 0x72, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL4
 	{0x0094, 0xD7, 0x00, CSIPHY_SKEW_CAL},  // 2PHASE_CTRL37
-	{0x005C, 0x54, 0x00, CSIPHY_SKEW_CAL},  // 2PHASE_CTRL23
-	{0x0060, 0xFD, 0x00, CSIPHY_SKEW_CAL},  // 2PHASE_CTRL24
-	{0x0064, 0x7F, 0x00, CSIPHY_SKEW_CAL},  // 2PHASE_CTRL25
+	{0x005C, 0x74, 0x00, CSIPHY_SKEW_CAL |
+				CSIPHY_2PH_QMARGIN_DESKEW_CAL_MODE}, // 2PHASE_CTRL23
+	{0x0060, 0xFD, 0x00, CSIPHY_SKEW_CAL |
+				CSIPHY_2PH_QMARGIN_DESKEW_CAL_OFFSET}, // 2PHASE_CTRL24
+	{0x0064, 0x7F, 0x00, CSIPHY_SKEW_CAL |
+				CSIPHY_2PH_QMARGIN_DESKEW_CAL_LIMIT}, // 2PHASE_CTRL25
 };
 
 struct csiphy_reg_t csiphy_2ph_v2_5_0_clk_ln_reg[] = {
 	{0x0028, 0x04, 0x00, CSIPHY_2PH_SEC_CLK_LN_SETTINGS},  // 2PHASE_CTRL10
-	{0x0000, 0x80, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL0
+	{0x0000, 0x80, 0x00, CSIPHY_DEFAULT_PARAMS | CSIPHY_2PH_QMARGIN_PGM_DELAY}, // 2PHASE_CTRL0
 	{0x000C, 0xFF, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL3
 	{0x0038, 0x1F, 0x00, CSIPHY_DEFAULT_PARAMS},  // 2PHASE_CTRL14
 };
@@ -1084,7 +1089,7 @@ struct csiphy_ctrl_t ctrl_reg_2_5_0 = {
 	.getclockvoting = get_clk_voting_dynamic,
 	.link_overhead = 110,
 	.csiphy_settings_revision_major = 11,
-	.csiphy_settings_revision_minor = 0,
+	.csiphy_settings_revision_minor = 1,
 };
 
 #endif /* _CAM_CSIPHY_2_5_0_HWREG_H_ */

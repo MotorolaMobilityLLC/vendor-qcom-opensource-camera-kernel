@@ -85,6 +85,24 @@ struct cam_subdev_msg_phy_halt_resume_info {
 };
 
 /**
+ * struct cam_subdev_msg_phy_secure_params: Contains secure session info
+ *                                          sent from CSID to CSIPHY
+ *
+ * @phy_sel:          PHY index identifying the target CSIPHY device
+ * @lane_cfg:         Lane configuration value used to match the PHY session
+ * @vc_mask:          Virtual channel masks (unused for mobile use case)
+ * @csid_hw_idx_mask: Bit mask of CSID core(s) in use for the secure session
+ * @cdm_hw_idx_mask:  Bit mask of CDM in use for the secure session
+ */
+struct cam_subdev_msg_phy_secure_params {
+	uint32_t phy_sel;
+	uint32_t lane_cfg;
+	uint64_t vc_mask;
+	uint32_t csid_hw_idx_mask;
+	uint32_t cdm_hw_idx_mask;
+};
+
+/**
  * struct cam_subdev_msg_cdr_sweep_info: Contains all relevant info wrt
  *                                       CSID register values needed as
  *                                       part of CSIPHY CDR tuning
@@ -95,6 +113,7 @@ struct cam_subdev_msg_phy_halt_resume_info {
  *                           PHY instance with which this IFE session is
  *                           connected to
  * @csi2_rx_status:          Rx irq status register value
+ * @csi2_rx_status_2:        Rx irq status 2 register value
  * @csi2_rx_total_crc_err:   Rx total crc err register value
  * @csi2_rx_total_pkts_rcvd: Rx total pkts rcvd register value
  * @csi2_err_seen:           If CSI RX has an error
@@ -105,6 +124,7 @@ struct cam_subdev_msg_cdr_sweep_info {
 	uint32_t phy_idx;
 	uint32_t lane_cfg;
 	uint32_t csi2_rx_status;
+	uint32_t csi2_rx_status_2;
 	uint32_t csi2_rx_total_crc_err;
 	uint32_t csi2_rx_total_pkts_rcvd;
 	bool     csi2_err_seen;
@@ -191,6 +211,30 @@ struct cam_subdev {
 void cam_subdev_notify_message(u32 subdev_type,
 		enum cam_subdev_message_type_t message_type,
 		void *data);
+
+/**
+ * cam_subdev_node_create()
+ *
+ * @brief:      Allocate and assign the cam_node for a subdevice. Must be
+ *              called before cam_subdev_probe() when the node is needed
+ *              prior to subdev registration.
+ *
+ * @sd:         Camera subdevice object
+ *
+ */
+int cam_subdev_node_create(struct cam_subdev *sd);
+
+/**
+ * cam_subdev_node_destroy()
+ *
+ * @brief:      Free the cam_node allocated by cam_subdev_node_create() and
+ *              clear the sd->token pointer. Call this on any error path where
+ *              cam_subdev_probe() was not reached or failed.
+ *
+ * @sd:         Camera subdevice object
+ *
+ */
+void cam_subdev_node_destroy(struct cam_subdev *sd);
 
 /**
  * cam_subdev_probe()

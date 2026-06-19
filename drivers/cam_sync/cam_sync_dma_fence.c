@@ -6,6 +6,7 @@
 #include "cam_sync_dma_fence.h"
 #include "cam_sync_util.h"
 #include "cam_mem_mgr_api.h"
+#include "cam_compat.h"
 
 extern unsigned long cam_sync_monitor_mask;
 
@@ -494,7 +495,7 @@ static int __cam_dma_fence_signal_fence(
 	if (status)
 		dma_fence_set_error(dma_fence, status);
 
-	rc = dma_fence_signal_locked(dma_fence);
+	rc = cam_compat_dma_fence_signal_locked(dma_fence);
 
 end:
 	spin_unlock_bh(dma_fence->lock);
@@ -718,7 +719,7 @@ end:
 	return rc;
 }
 
-void __cam_dma_fence_save_previous_monitor_data(int dma_row_idx)
+static void __cam_dma_fence_save_previous_monitor_data(int dma_row_idx)
 {
 	struct cam_generic_fence_monitor_data *row_mon_data;
 	struct cam_dma_fence_row *row;

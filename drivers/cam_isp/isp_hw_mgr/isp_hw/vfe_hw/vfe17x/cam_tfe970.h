@@ -758,6 +758,7 @@ static struct cam_vfe_bus_ver3_reg_offset_ubwc_client
 	.lossy_thresh1    = 0x00000D58,
 	.off_lossy_var    = 0x00000D5C,
 	.bw_limit         = 0x00000D1C,
+	.ubwc_en_bit      = BIT(0),
 	.ubwc_comp_en_bit = BIT(1),
 };
 
@@ -773,6 +774,7 @@ static struct cam_vfe_bus_ver3_reg_offset_ubwc_client
 	.lossy_thresh1    = 0x00001258,
 	.off_lossy_var    = 0x0000125C,
 	.bw_limit         = 0x0000121C,
+	.ubwc_en_bit      = BIT(0),
 	.ubwc_comp_en_bit = BIT(1),
 };
 
@@ -787,6 +789,7 @@ static struct cam_vfe_bus_ver3_reg_offset_ubwc_client
 	.lossy_thresh1    = 0x00001358,
 	.off_lossy_var    = 0x0000135C,
 	.bw_limit         = 0x0000131C,
+	.ubwc_en_bit      = BIT(0),
 	.ubwc_comp_en_bit = BIT(1),
 };
 
@@ -2251,6 +2254,26 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 	.ccif_violation_shift       = 30,
 	.image_size_violation_shift = 31,
 	.max_bw_counter_limit  = 0xFF,
+	.ubwc_cfa_format_val                      = { 0x0, 0x1, 0x2, 0x3 },
+	.bpp_indicator_val                        = { 0x0, 0x1, 0x2, 0x3 },
+	.lossy_mode_val                           = { 0x0, 0x1 },
+	.ubwc_ver_supported.bits                  = {
+		.ver_3_0 = 1, .ver_4_0 = 1,
+		.ver_4_4 = 1, .ver_5_0 = 1,
+		.ver_6_0 = 1, .ver_7_0 = 1,
+		.ver_7_1 = 0,
+	},
+	.ubwc_format_supported.bits               = {
+		.nv12_y     = 1, .nv12_uv    = 1,
+		.tp10_y     = 1, .tp10_uv    = 1,
+		.nv12_4r_Y  = 1, .nv12_4r_UV = 1,
+		.p010_y     = 1, .p010_uv    = 1,
+		.p016_y     = 1, .p016_uv    = 1,
+		.bayer_tP10 = 1, .p012_y     = 1,
+		.p012_uv    = 1, .g016_y     = 1,
+		.g016_uv    = 1, .bayer16    = 1,
+	},
+	.ubwc_clients_mask                        = 0x61,
 	.skip_regdump          = true,
 	.skip_regdump_start_offset = 0x800,
 	.skip_regdump_stop_offset = 0x209C,

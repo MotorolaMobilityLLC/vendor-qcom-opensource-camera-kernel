@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #ifndef _CAM_IFE_CSID_880_H_
@@ -19,7 +19,7 @@
 
 /* Offsets might not match due to csid secure regs at beginning of reg space */
 
-static struct cam_ife_csid_irq_desc cam_ife_csid_880_rx_irq_desc[][32] = {
+static struct cam_ife_csid_rx_irq_desc cam_ife_csid_880_rx_irq_desc[][32] = {
 	{
 		{
 			.bitmask = BIT(0),
@@ -55,79 +55,117 @@ static struct cam_ife_csid_irq_desc cam_ife_csid_880_rx_irq_desc[][32] = {
 		},
 		{
 			.bitmask = BIT(8),
-			.desc = "LONG_PKT",
+			.desc =
+				"LONG_PKT, Debug: The header of the first long pkt matching the configured vc-dt has been captured",
 		},
 		{
 			.bitmask = BIT(9),
-			.desc = "SHORT_PKT",
+			.desc =
+				"SHORT_PKT, Debug: The header of the first short pkt matching the configured vc-dt has been captured",
 		},
 		{
 			.bitmask = BIT(10),
-			.desc = "CPHY_PKT_HDR",
+			.desc =
+				"CPHY_PKT_HDR, Debug: The header of the first cphy pkt matching the configured vc-dt has been captured",
 		},
 		{
 			.bitmask = BIT(11),
-			.desc = "ERROR_CPHY_EOT_RECEPTION",
+			.desc =
+				"ERROR_CPHY_EOT_RECEPTION, Sensor: CPHY end of transmission not received",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_EOT,
 		},
 		{
 			.bitmask = BIT(12),
-			.desc = "ERROR_CPHY_SOT_RECEPTION",
+			.desc =
+				"ERROR_CPHY_SOT_RECEPTION, Sensor: CPHY start of transmission not received",
+			.debug = "Check phy/sensor config",
 		},
 		{
 			.bitmask = BIT(13),
-			.desc = "ERROR_CPHY_PH_CRC",
+			.desc =
+				"ERROR_CPHY_PH_CRC, Sensor: All CPHY packet headers received are corrupted",
+			.debug =
+				"Check sensor data rate in output pixel clock in XML for proper PHY configuration",
 		},
 		{
 			.bitmask = BIT(14),
-			.desc = "WARNING_ECC",
+			.desc = "WARNING_ECC, Sensor: ECC warning, single bit error corrected",
+			.debug = "Check phy/sensor config",
 		},
 		{
 			.bitmask = BIT(15),
-			.desc = "ERROR_LANE0_FIFO_OVERFLOW",
+			.desc =
+				"ERROR_LANE0_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 0",
+			.debug =
+				"Check PHY clock, CSID clock and possible skew among the data lanes; DPHY: Enable skew calibration for datarate > 1.5Gbps/lane; CPHY: Perform CDR tuning",
 		},
 		{
 			.bitmask = BIT(16),
-			.desc = "ERROR_LANE1_FIFO_OVERFLOW",
+			.desc =
+				"ERROR_LANE1_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 1",
+			.debug =
+				"Check PHY clock, CSID clock and possible skew among the data lanes; DPHY: Enable skew calibration for datarate > 1.5Gbps/lane; CPHY: Perform CDR tuning",
 		},
 		{
 			.bitmask = BIT(17),
-			.desc = "ERROR_LANE2_FIFO_OVERFLOW",
+			.desc =
+				"ERROR_LANE2_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 2",
+			.debug =
+				"Check PHY clock, CSID clock and possible skew among the data lanes; DPHY: Enable skew calibration for datarate > 1.5Gbps/lane; CPHY: Perform CDR tuning",
 		},
 		{
 			.bitmask = BIT(18),
-			.desc = "ERROR_LANE3_FIFO_OVERFLOW",
+			.desc =
+				"ERROR_LANE3_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 3",
+			.debug =
+				"Check PHY clock, CSID clock and possible skew among the data lanes; DPHY: Enable skew calibration for datarate > 1.5Gbps/lane; CPHY: Perform CDR tuning",
 		},
 		{
 			.bitmask = BIT(19),
-			.desc = "ERROR_CRC",
+			.desc =
+				"ERROR_CRC, Sensor: The calculated CRC of a long packet does not match the transmitted (expected) CRC, possible corruption",
+			.debug =
+				"Check sensor data rate in output pixel clock in XML for proper PHY configuration",
 		},
 		{
 			.bitmask = BIT(20),
-			.desc = "ERROR_ECC",
+			.desc =
+				"ERROR_ECC, Sensor: A short or long packet is corrupted and cannot be recovered",
+			.debug =
+				"Check sensor data rate in output pixel clock in XML for proper PHY configuration",
 		},
 		{
 			.bitmask = BIT(21),
-			.desc = "ERROR_MMAPPED_VC_DT",
+			.desc =
+				"ERROR_MMAPPED_VC_DT, SW: A long packet has a VC_DT combination that is configured for more than one IPP or RDIs",
 		},
 		{
 			.bitmask = BIT(22),
-			.desc = "ERROR_UNMAPPED_VC_DT",
+			.desc =
+				"ERROR_UNMAPPED_VC_DT, Sensor: A long packet has a VC_DT combination that is not configured for IPP or RDIs",
 		},
 		{
 			.bitmask = BIT(23),
-			.desc = "ERROR_STREAM_UNDERFLOW",
+			.desc =
+				"ERROR_STREAM_UNDERFLOW, Sensor: Long packet payload size is less than payload header size, resulting a corrupted frame",
+			.debug = "Perform PHY Tuning/Check sensor limitations",
 		},
 		{
 			.bitmask = BIT(24),
-			.desc = "ERROR_UNBOUNDED_FRAME",
+			.desc =
+				"ERROR_UNBOUNDED_FRAME, Sensor: Frame end or frame start is missing",
+			.debug = "Check the settle count in sensor driver XML",
 		},
 		{
 			.bitmask = BIT(25),
-			.desc = "ERROR_ILLEGAL_PROGRAMMING_IRQ",
+			.desc =
+				"ERROR_ILLEGAL_PROGRAMMING_IRQ, SW: Illegal programming sequence detected",
 		},
 		{
 			.bitmask = BIT(26),
-			.desc = "INFO_SENSOR_MODE_ID_CHANGE_IRQ",
+			.desc =
+				"INFO_SENSOR_MODE_ID_CHANGE_IRQ, Sensor: Sensor mode ID has changed",
 		},
 	},
 };

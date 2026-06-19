@@ -212,6 +212,7 @@ static int cam_cre_mgr_process_cmd_io_buf_req(struct cam_cre_hw_mgr *hw_mgr,
 				if (rc) {
 					CAM_ERR(CAM_CRE, "get buf failed: %d",
 						rc);
+					cam_cre_free_io_config(cre_request);
 					return -EINVAL;
 				}
 				iova_addr += io_cfg_ptr[j].offsets[k];
@@ -405,7 +406,7 @@ static int cam_cre_mgr_remove_bw(struct cam_cre_hw_mgr *hw_mgr, int ctx_id)
 		path_index =
 		ctx_data->clk_info.axi_path[i].path_data_type -
 			CAM_AXI_PATH_DATA_CRE_START_OFFSET;
-		if (path_index >= CAM_CRE_MAX_PER_PATH_VOTES) {
+		if (path_index < 0 || path_index >= CAM_CRE_MAX_PER_PATH_VOTES) {
 			CAM_WARN(CAM_CRE,
 				"Invalid path %d, start offset=%d, max=%d",
 				ctx_data->clk_info.axi_path[i].path_data_type,
@@ -473,7 +474,7 @@ static bool cam_cre_update_bw_v2(struct cam_cre_hw_mgr *hw_mgr,
 		ctx_data->clk_info.axi_path[i].path_data_type -
 			CAM_AXI_PATH_DATA_CRE_START_OFFSET;
 
-		if (path_index >= CAM_CRE_MAX_PER_PATH_VOTES) {
+		if (path_index < 0 || path_index >= CAM_CRE_MAX_PER_PATH_VOTES) {
 			CAM_WARN(CAM_CRE,
 				"Invalid path %d, start offset=%d, max=%d",
 				ctx_data->clk_info.axi_path[i].path_data_type,
@@ -506,7 +507,7 @@ static bool cam_cre_update_bw_v2(struct cam_cre_hw_mgr *hw_mgr,
 		ctx_data->clk_info.axi_path[i].path_data_type -
 			CAM_AXI_PATH_DATA_CRE_START_OFFSET;
 
-		if (path_index >= CAM_CRE_MAX_PER_PATH_VOTES) {
+		if (path_index < 0 || path_index >= CAM_CRE_MAX_PER_PATH_VOTES) {
 			CAM_WARN(CAM_CRE,
 				"Invalid path %d, start offset=%d, max=%d",
 				ctx_data->clk_info.axi_path[i].path_data_type,
@@ -831,6 +832,7 @@ static int cam_cre_mgr_process_cmd(void *priv, void *data)
 				cam_cre_device_timer_reset(cre_hw_mgr);
 				CAM_ERR(CAM_CRE,
 					"Timedout waiting for bufdone on last frame");
+				mutex_unlock(&hw_mgr->hw_mgr_mutex);
 				return -ETIMEDOUT;
 			} else {
 				reinit_completion(&ctx_data->cre_top->bufdone);
@@ -906,8 +908,11 @@ static int32_t cam_cre_mgr_process_msg(void *priv, void *data)
 		active_req_idx, ctx->last_done_req_idx);
 
 	active_req = ctx->req_list[active_req_idx];
-	if (!active_req)
+	if (!active_req) {
 		CAM_ERR(CAM_CRE, "Active req cannot be null");
+		mutex_unlock(&ctx->ctx_mutex);
+		return -EINVAL;
+	}
 
 	if (irq_data.error) {
 		evt_id = CAM_CTX_EVT_ID_ERROR;

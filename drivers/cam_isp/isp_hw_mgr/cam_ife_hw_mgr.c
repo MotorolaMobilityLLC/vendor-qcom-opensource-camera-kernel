@@ -1405,7 +1405,7 @@ static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args,
 			}
 			hw_fence_device_info->num_valid_hws++;
 			dev_type = cam_convert_hw_idx_to_ife_hw_num(hw_intf->hw_idx);
-			if (dev_type == -1) {
+			if (dev_type == 0) {
 				CAM_ERR(CAM_ISP, "Invalid dev type");
 				CAM_MEM_FREE(query_isp_v2);
 				return -EINVAL;
@@ -3133,6 +3133,12 @@ static int cam_ife_hw_mgr_acquire_res_ife_out_pixel(
 			out_port->res_type, ife_ctx->ctx_index);
 
 		k = out_port->res_type & 0xFF;
+		if (k >= max_ife_out_res) {
+			CAM_ERR(CAM_ISP,
+				"Cannot acquire out resource, i=%d, num_out_res=%d, ctx_idx: %u res_id: %d",
+				i, in_port->num_out_res, ife_ctx->ctx_index, k);
+			goto err;
+		}
 
 		/*
 		 * For Multi-context cases, acquire for different hw contexts of the same port
@@ -20891,7 +20897,7 @@ end:
 	return dumped_len;
 }
 
-void cam_ife_hw_mgr_send_ipcc_region_info(struct cam_ife_hw_mgr *ife_hw_mgr,
+static void cam_ife_hw_mgr_send_ipcc_region_info(struct cam_ife_hw_mgr *ife_hw_mgr,
 	dma_addr_t iova, size_t len)
 {
 	int j, rc;
@@ -21447,6 +21453,7 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 		rc = 0;
 		iova_queue = 0;
 
+		num_ipcc_clients = 0;
 		init_params.client_core = CAM_SYNC_HW_FENCE_CLIENT_IFE0_CTX0 + i;
 		init_params.fencing_protocol = true;
 

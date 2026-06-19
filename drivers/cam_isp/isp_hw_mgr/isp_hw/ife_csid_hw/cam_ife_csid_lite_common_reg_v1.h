@@ -14,7 +14,7 @@
 #include "cam_irq_controller.h"
 #include "cam_isp_hw_mgr_intf.h"
 
-static struct cam_ife_csid_irq_desc cam_ife_csid_lite_common_reg_v1_rx_irq_desc[][32] = {
+static struct cam_ife_csid_rx_irq_desc cam_ife_csid_lite_common_reg_v1_rx_irq_desc[][32] = {
 	{
 		{
 			.bitmask = BIT(0),
@@ -61,77 +61,111 @@ static struct cam_ife_csid_irq_desc cam_ife_csid_lite_common_reg_v1_rx_irq_desc[
 		{
 			.bitmask = BIT(12),
 			.desc =
-				"DL0_EOT_LOST, Sensor: Issue is with the timing signals received in the cphy packet on lane 0 - Check phy/sensor config",
+				"DL0_EOT_LOST, Sensor: Issue is with the timing signals received in the cphy packet on lane 0",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_EOT,
 		},
 		{
 			.bitmask = BIT(13),
 			.desc =
-				"DL1_EOT_LOST, Sensor: Issue is with the timing signals received in the cphy packet on lane 1 - Check phy/sensor config",
+				"DL1_EOT_LOST, Sensor: Issue is with the timing signals received in the cphy packet on lane 1",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_EOT,
 		},
 		{
 			.bitmask = BIT(14),
 			.desc =
-				"DL2_EOT_LOST, Sensor: Issue is with the timing signals received in the cphy packet on lane 2 - Check phy/sensor config",
+				"DL2_EOT_LOST, Sensor: Issue is with the timing signals received in the cphy packet on lane 2",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_EOT,
 		},
 		{
 			.bitmask = BIT(15),
 			.desc =
-				"DL3_EOT_LOST, Sensor: Issue is with the timing signals received in the cphy packet on lane 3 - Check phy/sensor config",
+				"DL3_EOT_LOST, Sensor: Issue is with the timing signals received in the cphy packet on lane 3",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_EOT,
 		},
 		{
 			.bitmask = BIT(16),
 			.desc =
-				"DL0_SOT_LOST, Sensor: Timing signals are missed received in the cphy packet on lane 0 - Check phy/sensor config",
+				"DL0_SOT_LOST, Sensor: Timing signals are missed received in the cphy packet on lane 0",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_SOT,
 		},
 		{
 			.bitmask = BIT(17),
 			.desc =
-				"DL1_SOT_LOST, Sensor: Timing signals are missed received in the cphy packet on lane 1 - Check phy/sensor config",
+				"DL1_SOT_LOST, Sensor: Timing signals are missed received in the cphy packet on lane 1",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_SOT,
 		},
 		{
 			.bitmask = BIT(18),
 			.desc =
-				"DL2_SOT_LOST, Sensor: Timing signals are missed received in the cphy packet on lane 2 - Check phy/sensor config",
+				"DL2_SOT_LOST, Sensor: Timing signals are missed received in the cphy packet on lane 2",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_SOT,
 		},
 		{
 			.bitmask = BIT(19),
 			.desc =
-				"DL3_SOT_LOST, Sensor: Timing signals are missed received in the cphy packet on lane 3 - Check phy/sensor config",
+				"DL3_SOT_LOST, Sensor: Timing signals are missed received in the cphy packet on lane 3",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_SOT,
 		},
 		{
 			.bitmask = BIT(20),
 			.desc =
-				"DL0_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 0 - Check PHY clock, CSID clock and possible skew among the data lanes",
+				"DL0_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 0",
+			.debug =
+				"Check PHY clock, CSID clock and possible skew among the data lanes",
+			.err_type = CAM_ISP_HW_ERROR_CSID_LANE_FIFO_OVERFLOW,
 		},
 		{
 			.bitmask = BIT(21),
 			.desc =
-				"DL1_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 1 - Check PHY clock, CSID clock and possible skew among the data lanes",
+				"DL1_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 1",
+			.debug =
+				"Check PHY clock, CSID clock and possible skew among the data lanes",
+			.err_type = CAM_ISP_HW_ERROR_CSID_LANE_FIFO_OVERFLOW,
 		},
 		{
 			.bitmask = BIT(22),
 			.desc =
-				"DL2_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 2 - Check PHY clock, CSID clock and possible skew among the data lanes",
+				"DL2_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 2",
+			.debug =
+				"Check PHY clock, CSID clock and possible skew among the data lanes",
+			.err_type = CAM_ISP_HW_ERROR_CSID_LANE_FIFO_OVERFLOW,
 		},
 		{
 			.bitmask = BIT(23),
 			.desc =
-				"DL3_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 3 - Check PHY clock, CSID clock and possible skew among the data lanes",
+				"DL3_FIFO_OVERFLOW, System: Data has been lost when transferring from PHY to CSID on Lane 3",
+			.debug =
+				"Check PHY clock, CSID clock and possible skew among the data lanes",
+			.err_type = CAM_ISP_HW_ERROR_CSID_LANE_FIFO_OVERFLOW,
 		},
 		{
 			.bitmask = BIT(24),
 			.desc =
-				"CPHY_PH_CRC, Sensor: All CPHY packet headers received are corrupted - Check phy/sensor config",
+				"CPHY_PH_CRC, Sensor: All CPHY packet headers received are corrupted",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_PKT_HDR_CORRUPTED,
 		},
 		{
 			.bitmask = BIT(25),
 			.desc =
-				"PAYLOAD_CRC, Sensor: The calculated CRC of a long packet does not match the transmitted (expected) CRC, possible corruption - Check phy/sensor config",
+				"PAYLOAD_CRC, Sensor: The calculated CRC of a long packet does not match the transmitted (expected) CRC, possible corruption",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_PKT_PAYLOAD_CORRUPTED,
 		},
 		{
 			.bitmask = BIT(26),
 			.desc =
-				"DPHY_PH_ECC_DED, Sensor: A short or long packet is corrupted and cannot be recovered - Check phy/sensor config",
+				"DPHY_PH_ECC_DED, Sensor: A short or long packet is corrupted and cannot be recovered",
+			.debug = "Check phy/sensor config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_PKT_HDR_CORRUPTED,
 		},
 		{
 			.bitmask = BIT(27),
@@ -146,7 +180,9 @@ static struct cam_ife_csid_irq_desc cam_ife_csid_lite_common_reg_v1_rx_irq_desc[
 		{
 			.bitmask = BIT(29),
 			.desc =
-				"STREAM_UNDERFLOW, Sensor: Long packet payload size is less than payload header size, resulting a corrupted frame - Perform PHY Tuning/Check sensor limitations",
+				"STREAM_UNDERFLOW, Sensor: Long packet payload size is less than payload header size, resulting a corrupted frame",
+			.debug = "Perform PHY Tuning/Check sensor limitations",
+			.err_type = CAM_ISP_HW_ERROR_CSID_MISSING_PKT_HDR_DATA,
 		},
 		{0},
 		{
@@ -173,6 +209,53 @@ static struct cam_ife_csid_irq_desc cam_ife_csid_lite_common_reg_v1_rx_irq_desc[
 		{
 			.bitmask = BIT(3),
 			.desc = "Illegal programming for next frame ID config",
+			.err_type = CAM_ISP_HW_ERROR_CSID_ILLEGAL_PROGRAMMING,
+		},
+		{0},
+		{
+			.bitmask = BIT(5),
+			.desc =
+				"ERROR_DL0_CPHY_EPD_HDR_ALIGNMENT: Lane 0 fails to receive expected legacy header alignment during initialization",
+			.err_type = CAM_ISP_HW_ERROR_CSID_CPHY_EPD_HDR_ALIGNMENT,
+		},
+		{
+			.bitmask = BIT(6),
+			.desc =
+				"ERROR_DL1_CPHY_EPD_HDR_ALIGNMENT: Lane 1 fails to receive expected legacy header alignment during initialization",
+			.err_type = CAM_ISP_HW_ERROR_CSID_CPHY_EPD_HDR_ALIGNMENT,
+		},
+		{
+			.bitmask = BIT(7),
+			.desc =
+				"ERROR_DL2_CPHY_EPD_HDR_ALIGNMENT: Lane 2 fails to receive expected legacy header alignment during initialization",
+			.err_type = CAM_ISP_HW_ERROR_CSID_CPHY_EPD_HDR_ALIGNMENT,
+		},
+		{
+			.bitmask = BIT(8),
+			.desc =
+				"INFO_DL0_PPI_VIOLATION_ODD_WORDS: Stream has odd words when PPI violation fired on lane 0",
+		},
+		{
+			.bitmask = BIT(9),
+			.desc =
+				"INFO_DL1_PPI_VIOLATION_ODD_WORDS: Stream has odd words when PPI violation fired on lane 1",
+		},
+		{
+			.bitmask = BIT(10),
+			.desc =
+				"INFO_DL2_PPI_VIOLATION_ODD_WORDS: Stream has odd words when PPI violation fired on lane 2",
+		},
+		{
+			.bitmask = BIT(11),
+			.desc =
+				"ERROR_LANE_WORD_COUNT_MISMATCH_PRE_DESKEW: Unequal word count across active lanes (Pre de-skew FIFO)",
+			.err_type = CAM_ISP_HW_ERROR_CSID_LANE_WORD_COUNT_MISMATCH,
+		},
+		{
+			.bitmask = BIT(12),
+			.desc =
+				"ERROR_LANE_WORD_COUNT_MISMATCH_POST_DESKEW: Unequal word count across active lanes (Post de-skew FIFO)",
+			.err_type = CAM_ISP_HW_ERROR_CSID_LANE_WORD_COUNT_MISMATCH,
 		},
 	},
 };
@@ -350,6 +433,14 @@ static struct cam_ife_csid_top_irq_desc cam_ife_csid_lite_common_reg_v1_top_irq_
 			.err_name = "ERROR_SENSOR_HBI",
 			.desc = "Sensor: Sensor HBI is less than expected HBI",
 			.debug = "Check sensor configuration",
+		},
+		{
+			.bitmask = BIT(9),
+			.err_type = CAM_ISP_HW_ERROR_CSID_FATAL,
+			.err_name = "ERROR_ILLEGAL_DOMAIN_ID",
+			.desc =
+				"Sensor/System: Due to mismatch in either PHY_NUM_SEL or VC config, illegal domain id is generated",
+			.err_handler = cam_ife_csid_hw_ver2_domain_id_err_handler,
 		},
 	},
 };
@@ -613,6 +704,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.debug_err_vec_ts_lb                          = 0x2E0,
 	.debug_err_vec_ts_mb                          = 0x2E4,
 	.debug_mup_addr                               = 0x2E8,
+	.debug_ill_dom_id_addr                        = 0x324,
 
 	/*configurations */
 	.major_version                                = 10,
@@ -661,7 +753,7 @@ static struct cam_ife_csid_ver2_common_reg_info
 	.drop_supported                               = 1,
 	.ipp_irq_mask_all                             = 0x7FFF,
 	.rdi_irq_mask_all                             = 0x7FFF,
-	.top_err_irq_mask                             = {0x00000002, 0x20},
+	.top_err_irq_mask                             = {0x00000002, 0x220},
 	.rst_loc_path_only_val                        = 0x0,
 	.rst_location_shift_val                       = 4,
 	.rst_loc_complete_csid_val                    = 0x1,
@@ -783,7 +875,7 @@ static struct cam_ife_csid_ver2_csi2_rx_reg_info
 		.short_pkt_strobe_rst_shift           = 1,
 		.cphy_pkt_strobe_rst_shift            = 2,
 		.unmapped_pkt_strobe_rst_shift        = 3,
-		.fatal_err_mask                       = {0x25fff000, 0x0},
+		.fatal_err_mask                       = {0x25fff000, 0x18E8},
 		.part_fatal_err_mask                  = {0x02000000, 0x0},
 		.non_fatal_err_mask                   = {0x08000000, 0x0},
 		.top_irq_mask                         = {0x4, 0x0},
@@ -1035,6 +1127,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 static struct cam_ife_csid_rx_debug_mask cam_ife_csid_lite_common_reg_v1_rx_debug_mask = {
 
 	.evt_bitmap = {
+		/* CSI2_RX_IRQ_STATUS */
 		BIT_ULL(CAM_IFE_CSID_RX_DL0_EOT_CAPTURED) |
 			BIT_ULL(CAM_IFE_CSID_RX_DL1_EOT_CAPTURED) |
 			BIT_ULL(CAM_IFE_CSID_RX_DL2_EOT_CAPTURED) |
@@ -1043,9 +1136,6 @@ static struct cam_ife_csid_rx_debug_mask cam_ife_csid_lite_common_reg_v1_rx_debu
 			BIT_ULL(CAM_IFE_CSID_RX_DL1_SOT_CAPTURED) |
 			BIT_ULL(CAM_IFE_CSID_RX_DL2_SOT_CAPTURED) |
 			BIT_ULL(CAM_IFE_CSID_RX_DL3_SOT_CAPTURED) |
-			BIT_ULL(CAM_IFE_CSID_RX_LONG_PKT_CAPTURED) |
-			BIT_ULL(CAM_IFE_CSID_RX_SHORT_PKT_CAPTURED) |
-			BIT_ULL(CAM_IFE_CSID_RX_CPHY_PKT_HDR_CAPTURED) |
 			BIT_ULL(CAM_IFE_CSID_RX_CPHY_EOT_RECEPTION) |
 			BIT_ULL(CAM_IFE_CSID_RX_CPHY_SOT_RECEPTION) |
 			BIT_ULL(CAM_IFE_CSID_RX_ERROR_CPHY_PH_CRC) |
@@ -1059,34 +1149,74 @@ static struct cam_ife_csid_rx_debug_mask cam_ife_csid_lite_common_reg_v1_rx_debu
 			BIT_ULL(CAM_IFE_CSID_RX_MMAPPED_VC_DT) |
 			BIT_ULL(CAM_IFE_CSID_RX_UNMAPPED_VC_DT) |
 			BIT_ULL(CAM_IFE_CSID_RX_STREAM_UNDERFLOW) |
-			BIT_ULL(CAM_IFE_CSID_RX_UNBOUNDED_FRAME),
+			BIT_ULL(CAM_IFE_CSID_RX_UNBOUNDED_FRAME) |
+			BIT_ULL(CAM_IFE_CSID_RX_RX2_IRQ) |
+			BIT_ULL(CAM_IFE_CSID_RX_DL0_EOT_LOST) |
+			BIT_ULL(CAM_IFE_CSID_RX_DL1_EOT_LOST) |
+			BIT_ULL(CAM_IFE_CSID_RX_DL2_EOT_LOST) |
+			BIT_ULL(CAM_IFE_CSID_RX_DL3_EOT_LOST) |
+			BIT_ULL(CAM_IFE_CSID_RX_DL0_SOT_LOST) |
+			BIT_ULL(CAM_IFE_CSID_RX_DL1_SOT_LOST) |
+			BIT_ULL(CAM_IFE_CSID_RX_DL2_SOT_LOST) |
+			BIT_ULL(CAM_IFE_CSID_RX_DL3_SOT_LOST),
+		/* CSI2_RX_IRQ_STATUS_2 */
+		BIT_ULL(CAM_IFE_CSID_RX_LONG_PKT_CAPTURED) |
+			BIT_ULL(CAM_IFE_CSID_RX_SHORT_PKT_CAPTURED) |
+			BIT_ULL(CAM_IFE_CSID_RX_CPHY_PKT_HDR_CAPTURED) |
+			BIT_ULL(CAM_IFE_CSID_RX_ERROR_ILLEGAL_PROGRAMMING) |
+			BIT_ULL(CAM_IFE_CSID_RX_ERROR_DL0_CPHY_EPD_HDR_ALIGNMENT) |
+			BIT_ULL(CAM_IFE_CSID_RX_ERROR_DL1_CPHY_EPD_HDR_ALIGNMENT) |
+			BIT_ULL(CAM_IFE_CSID_RX_ERROR_DL2_CPHY_EPD_HDR_ALIGNMENT) |
+			BIT_ULL(CAM_IFE_CSID_RX_INFO_DL0_PPI_VIOLATION_ODD_WORDS) |
+			BIT_ULL(CAM_IFE_CSID_RX_INFO_DL1_PPI_VIOLATION_ODD_WORDS) |
+			BIT_ULL(CAM_IFE_CSID_RX_INFO_DL2_PPI_VIOLATION_ODD_WORDS) |
+			BIT_ULL(CAM_IFE_CSID_RX_ERROR_LANE_WORD_COUNT_MISMATCH_PRE_DESKEW) |
+			BIT_ULL(CAM_IFE_CSID_RX_ERROR_LANE_WORD_COUNT_MISMATCH_POST_DESKEW),
 	},
 
-	.bit_pos[CAM_IFE_CSID_RX_DL0_EOT_CAPTURED] = 0,
-	.bit_pos[CAM_IFE_CSID_RX_DL1_EOT_CAPTURED] = 1,
-	.bit_pos[CAM_IFE_CSID_RX_DL2_EOT_CAPTURED] = 2,
-	.bit_pos[CAM_IFE_CSID_RX_DL3_EOT_CAPTURED] = 3,
-	.bit_pos[CAM_IFE_CSID_RX_DL0_SOT_CAPTURED] = 4,
-	.bit_pos[CAM_IFE_CSID_RX_DL1_SOT_CAPTURED] = 5,
-	.bit_pos[CAM_IFE_CSID_RX_DL2_SOT_CAPTURED] = 6,
-	.bit_pos[CAM_IFE_CSID_RX_DL3_SOT_CAPTURED] = 7,
-	.bit_pos[CAM_IFE_CSID_RX_LONG_PKT_CAPTURED] = 8,
-	.bit_pos[CAM_IFE_CSID_RX_SHORT_PKT_CAPTURED] = 9,
-	.bit_pos[CAM_IFE_CSID_RX_CPHY_PKT_HDR_CAPTURED] = 10,
-	.bit_pos[CAM_IFE_CSID_RX_CPHY_EOT_RECEPTION] = 11,
-	.bit_pos[CAM_IFE_CSID_RX_CPHY_SOT_RECEPTION] = 12,
-	.bit_pos[CAM_IFE_CSID_RX_ERROR_CPHY_PH_CRC] = 13,
-	.bit_pos[CAM_IFE_CSID_RX_WARNING_ECC] = 14,
-	.bit_pos[CAM_IFE_CSID_RX_LANE0_FIFO_OVERFLOW] = 15,
-	.bit_pos[CAM_IFE_CSID_RX_LANE1_FIFO_OVERFLOW] = 16,
-	.bit_pos[CAM_IFE_CSID_RX_LANE2_FIFO_OVERFLOW] = 17,
-	.bit_pos[CAM_IFE_CSID_RX_LANE3_FIFO_OVERFLOW] = 18,
-	.bit_pos[CAM_IFE_CSID_RX_ERROR_CRC] = 19,
-	.bit_pos[CAM_IFE_CSID_RX_ERROR_ECC] = 20,
-	.bit_pos[CAM_IFE_CSID_RX_MMAPPED_VC_DT] = 21,
-	.bit_pos[CAM_IFE_CSID_RX_UNMAPPED_VC_DT] = 22,
-	.bit_pos[CAM_IFE_CSID_RX_STREAM_UNDERFLOW] = 23,
-	.bit_pos[CAM_IFE_CSID_RX_UNBOUNDED_FRAME] = 24,
+	/* CSI2_RX_IRQ_STATUS */
+	.bit_pos[CAM_IFE_CSID_RX_DL0_EOT_CAPTURED]      = 0,
+	.bit_pos[CAM_IFE_CSID_RX_DL1_EOT_CAPTURED]      = 1,
+	.bit_pos[CAM_IFE_CSID_RX_DL2_EOT_CAPTURED]      = 2,
+	.bit_pos[CAM_IFE_CSID_RX_DL3_EOT_CAPTURED]      = 3,
+	.bit_pos[CAM_IFE_CSID_RX_DL0_SOT_CAPTURED]      = 4,
+	.bit_pos[CAM_IFE_CSID_RX_DL1_SOT_CAPTURED]      = 5,
+	.bit_pos[CAM_IFE_CSID_RX_DL2_SOT_CAPTURED]      = 6,
+	.bit_pos[CAM_IFE_CSID_RX_DL3_SOT_CAPTURED]      = 7,
+	.bit_pos[CAM_IFE_CSID_RX_WARNING_ECC]           = 8,
+	.bit_pos[CAM_IFE_CSID_RX_DL0_EOT_LOST]          = 12,
+	.bit_pos[CAM_IFE_CSID_RX_DL1_EOT_LOST]          = 13,
+	.bit_pos[CAM_IFE_CSID_RX_DL2_EOT_LOST]          = 14,
+	.bit_pos[CAM_IFE_CSID_RX_DL3_EOT_LOST]          = 15,
+	.bit_pos[CAM_IFE_CSID_RX_DL0_SOT_LOST]          = 16,
+	.bit_pos[CAM_IFE_CSID_RX_DL1_SOT_LOST]          = 17,
+	.bit_pos[CAM_IFE_CSID_RX_DL2_SOT_LOST]          = 18,
+	.bit_pos[CAM_IFE_CSID_RX_DL3_SOT_LOST]          = 19,
+	.bit_pos[CAM_IFE_CSID_RX_LANE0_FIFO_OVERFLOW]   = 20,
+	.bit_pos[CAM_IFE_CSID_RX_LANE1_FIFO_OVERFLOW]   = 21,
+	.bit_pos[CAM_IFE_CSID_RX_LANE2_FIFO_OVERFLOW]   = 22,
+	.bit_pos[CAM_IFE_CSID_RX_LANE3_FIFO_OVERFLOW]   = 23,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_CPHY_PH_CRC]     = 24,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_CRC]             = 25,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_ECC]             = 26,
+	.bit_pos[CAM_IFE_CSID_RX_MMAPPED_VC_DT]         = 27,
+	.bit_pos[CAM_IFE_CSID_RX_UNMAPPED_VC_DT]        = 28,
+	.bit_pos[CAM_IFE_CSID_RX_STREAM_UNDERFLOW]      = 29,
+	.bit_pos[CAM_IFE_CSID_RX_RX2_IRQ]               = 31,
+
+	/* CSI2_RX_IRQ_STATUS_2 */
+	.bit_pos[CAM_IFE_CSID_RX_LONG_PKT_CAPTURED]                          = 0,
+	.bit_pos[CAM_IFE_CSID_RX_SHORT_PKT_CAPTURED]                         = 1,
+	.bit_pos[CAM_IFE_CSID_RX_CPHY_PKT_HDR_CAPTURED]                      = 2,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_ILLEGAL_PROGRAMMING]                  = 3,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_DL0_CPHY_EPD_HDR_ALIGNMENT]           = 5,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_DL1_CPHY_EPD_HDR_ALIGNMENT]           = 6,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_DL2_CPHY_EPD_HDR_ALIGNMENT]           = 7,
+	.bit_pos[CAM_IFE_CSID_RX_INFO_DL0_PPI_VIOLATION_ODD_WORDS]           = 8,
+	.bit_pos[CAM_IFE_CSID_RX_INFO_DL1_PPI_VIOLATION_ODD_WORDS]           = 9,
+	.bit_pos[CAM_IFE_CSID_RX_INFO_DL2_PPI_VIOLATION_ODD_WORDS]           = 10,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_LANE_WORD_COUNT_MISMATCH_PRE_DESKEW]  = 11,
+	.bit_pos[CAM_IFE_CSID_RX_ERROR_LANE_WORD_COUNT_MISMATCH_POST_DESKEW] = 12,
 };
 
 static struct cam_ife_csid_top_debug_mask cam_ife_csid_lite_common_reg_v1_top_debug_mask = {

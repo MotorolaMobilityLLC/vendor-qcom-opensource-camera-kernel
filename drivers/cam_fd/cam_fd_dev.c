@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022, 2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/device.h>
@@ -128,11 +128,9 @@ static int cam_fd_dev_component_bind(struct device *dev,
 	g_fd_dev.sd.internal_ops = &cam_fd_subdev_internal_ops;
 	g_fd_dev.sd.close_seq_prior = CAM_SD_CLOSE_MEDIUM_PRIORITY;
 
-	/* Initialize the v4l2 subdevice first. (create cam_node) */
-	rc = cam_subdev_probe(&g_fd_dev.sd, pdev, CAM_FD_DEV_NAME,
-		CAM_FD_DEVICE_TYPE);
+	rc = cam_subdev_node_create(&g_fd_dev.sd);
 	if (rc) {
-		CAM_ERR(CAM_FD, "FD cam_subdev_probe failed, rc=%d", rc);
+		CAM_ERR(CAM_FD, "FD node create failed, rc=%d", rc);
 		return rc;
 	}
 	node = (struct cam_node *) g_fd_dev.sd.token;
@@ -141,7 +139,7 @@ static int cam_fd_dev_component_bind(struct device *dev,
 	if (rc) {
 		CAM_ERR(CAM_FD, "Failed in initializing FD HW manager, rc=%d",
 			rc);
-		goto unregister_subdev;
+		goto hw_init_fail;
 	}
 
 	for (i = 0; i < CAM_CTX_MAX; i++) {
@@ -163,6 +161,15 @@ static int cam_fd_dev_component_bind(struct device *dev,
 
 	node->sd_handler = cam_fd_dev_close_internal;
 	mutex_init(&g_fd_dev.lock);
+
+	rc = cam_subdev_probe(&g_fd_dev.sd, pdev, CAM_FD_DEV_NAME,
+		CAM_FD_DEVICE_TYPE);
+	if (rc) {
+		CAM_ERR(CAM_FD, "FD cam_subdev_probe failed, rc=%d", rc);
+		i = CAM_CTX_MAX;
+		goto probe_fail;
+	}
+
 	g_fd_dev.probe_done = true;
 	CAM_DBG(CAM_FD, "Component bound successfully");
 	CAM_GET_TIMESTAMP(ts_end);
@@ -171,14 +178,16 @@ static int cam_fd_dev_component_bind(struct device *dev,
 
 	return 0;
 
+probe_fail:
+	cam_node_deinit((struct cam_node *)g_fd_dev.sd.token);
 deinit_ctx:
 	for (--i; i >= 0; i--) {
 		if (cam_fd_context_deinit(&g_fd_dev.fd_ctx[i]))
 			CAM_ERR(CAM_FD, "FD context %d deinit failed", i);
 	}
-unregister_subdev:
-	if (cam_subdev_remove(&g_fd_dev.sd))
-		CAM_ERR(CAM_FD, "Failed in subdev remove");
+	cam_fd_hw_mgr_deinit(pdev->dev.of_node);
+hw_init_fail:
+	cam_subdev_node_destroy(&g_fd_dev.sd);
 
 	return rc;
 }

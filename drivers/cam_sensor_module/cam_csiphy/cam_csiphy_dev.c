@@ -111,18 +111,17 @@ static int cam_csiphy_get_session_index(struct csiphy_device *csiphy_dev,
 }
 
 static void cam_csiphy_populate_secure_info(
-	struct csiphy_device *csiphy_dev, void *data)
+	struct csiphy_device *csiphy_dev,
+	struct cam_subdev_msg_phy_secure_params *secure_info)
 {
 	int i;
-	struct cam_csiphy_secure_info *secure_info =
-		(struct cam_csiphy_secure_info *)data;
 	struct cam_csiphy_param *param;
 
 	for (i = 0; i < CSIPHY_MAX_INSTANCES_PER_PHY; i++) {
 		param = &csiphy_dev->csiphy_info[i];
 
 		if (param->secure_mode &&
-			param->lane_assign == secure_info->lane_assign) {
+			param->lane_assign == secure_info->lane_cfg) {
 
 			param->secure_info.cdm_hw_idx_mask = secure_info->cdm_hw_idx_mask;
 			param->secure_info.csid_hw_idx_mask = secure_info->csid_hw_idx_mask;
@@ -244,7 +243,15 @@ static void cam_csiphy_subdev_handle_message(struct v4l2_subdev *sd,
 		break;
 	}
 	case CAM_SUBDEV_MESSAGE_DOMAIN_ID_SECURE_PARAMS: {
-		cam_csiphy_populate_secure_info(csiphy_dev, data);
+		struct cam_subdev_msg_phy_secure_params *secure_info =
+			(struct cam_subdev_msg_phy_secure_params *)data;
+
+		phy_idx = secure_info->phy_sel;
+
+		if (phy_idx != csiphy_dev->soc_info.index)
+			goto not_for_this_phy;
+
+		cam_csiphy_populate_secure_info(csiphy_dev, secure_info);
 
 		break;
 	}

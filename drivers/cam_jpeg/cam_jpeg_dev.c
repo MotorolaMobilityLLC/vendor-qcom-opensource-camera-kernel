@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022, 2024-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include <linux/delay.h>
@@ -21,6 +21,7 @@
 #include "cam_common_util.h"
 #include "cam_context_utils.h"
 #include "cam_req_mgr_dev.h"
+#include "cam_mem_mgr_api.h"
 
 #define CAM_JPEG_DEV_NAME "cam-jpeg"
 
@@ -171,10 +172,10 @@ static int cam_jpeg_dev_component_bind(struct device *dev,
 	CAM_GET_TIMESTAMP(ts_start);
 	g_jpeg_dev.sd.internal_ops = &cam_jpeg_subdev_internal_ops;
 	g_jpeg_dev.sd.close_seq_prior = CAM_SD_CLOSE_MEDIUM_PRIORITY;
-	rc = cam_subdev_probe(&g_jpeg_dev.sd, pdev, CAM_JPEG_DEV_NAME,
-		CAM_JPEG_DEVICE_TYPE);
+
+	rc = cam_subdev_node_create(&g_jpeg_dev.sd);
 	if (rc) {
-		CAM_ERR(CAM_JPEG, "JPEG cam_subdev_probe failed %d", rc);
+		CAM_ERR(CAM_JPEG, "JPEG node create failed %d", rc);
 		goto err;
 	}
 	node = (struct cam_node *)g_jpeg_dev.sd.token;
@@ -184,7 +185,7 @@ static int cam_jpeg_dev_component_bind(struct device *dev,
 		cam_jpeg_dev_mini_dump_cb);
 	if (rc) {
 		CAM_ERR(CAM_JPEG, "Can not initialize JPEG HWmanager %d", rc);
-		goto unregister;
+		goto hw_init_fail;
 	}
 
 	for (i = 0; i < CAM_JPEG_CTX_MAX; i++) {
@@ -215,6 +216,14 @@ static int cam_jpeg_dev_component_bind(struct device *dev,
 
 	mutex_init(&g_jpeg_dev.jpeg_mutex);
 
+	rc = cam_subdev_probe(&g_jpeg_dev.sd, pdev, CAM_JPEG_DEV_NAME,
+		CAM_JPEG_DEVICE_TYPE);
+	if (rc) {
+		CAM_ERR(CAM_JPEG, "JPEG cam_subdev_probe failed %d", rc);
+		i = CAM_JPEG_CTX_MAX;
+		goto probe_fail;
+	}
+
 	CAM_DBG(CAM_JPEG, "Component bound successfully");
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
@@ -222,13 +231,14 @@ static int cam_jpeg_dev_component_bind(struct device *dev,
 
 	return rc;
 
+probe_fail:
+	cam_node_deinit((struct cam_node *)g_jpeg_dev.sd.token);
 ctx_init_fail:
 	for (--i; i >= 0; i--)
 		if (cam_jpeg_context_deinit(&g_jpeg_dev.ctx_jpeg[i]))
 			CAM_ERR(CAM_JPEG, "deinit fail %d %d", i, rc);
-unregister:
-	if (cam_subdev_remove(&g_jpeg_dev.sd))
-		CAM_ERR(CAM_JPEG, "remove fail %d", rc);
+hw_init_fail:
+	cam_subdev_node_destroy(&g_jpeg_dev.sd);
 err:
 	return rc;
 }
