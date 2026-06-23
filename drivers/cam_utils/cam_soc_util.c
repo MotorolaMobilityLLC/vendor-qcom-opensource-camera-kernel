@@ -2089,7 +2089,8 @@ static int cam_soc_util_set_clk_rate(struct cam_hw_soc_info *soc_info,
 	CAM_DBG(CAM_UTIL, "set %s, rate %lld", clk_name, clk_rate);
 	if (!clk)
 		return 0;
-	if (clk_rate > 0) {
+
+	if (clk_rate >= 0) {
 		clk_rate_round = cam_wrapper_clk_round_rate(clk, clk_rate, clk_name);
 		CAM_DBG(CAM_UTIL, "new_rate %ld", clk_rate_round);
 		if (clk_rate_round < 0) {
@@ -2097,6 +2098,7 @@ static int cam_soc_util_set_clk_rate(struct cam_hw_soc_info *soc_info,
 				clk_name, clk_rate_round);
 			return clk_rate_round;
 		}
+
 		set_rate = true;
 	} else if (clk_rate == INIT_RATE) {
 		clk_rate_round = cam_wrapper_clk_get_rate(clk, clk_name);
@@ -2109,6 +2111,7 @@ static int cam_soc_util_set_clk_rate(struct cam_hw_soc_info *soc_info,
 				return clk_rate_round;
 			}
 		}
+
 		set_rate = true;
 	}
 
