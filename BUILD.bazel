@@ -1,10 +1,13 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@rules_devicetree//devicetree:devicetree_library.bzl", "devicetree_library")
+load("//build/kernel/kleaf:kernel.bzl", "ddk_headers")
+load(":camera_modules.bzl", "define_camera_module")
+
 package(
     default_visibility = [
         "//visibility:public",
     ],
 )
-
-load("//build/kernel/kleaf:kernel.bzl", "ddk_headers")
 
 ddk_headers(
     name = "camera_uapi_headers",
@@ -150,6 +153,19 @@ ddk_headers(
     ],
 )
 
+devicetree_library(
+    name = "camera_dt_headers",
+    hdrs = [
+        ":camera_src_headers",
+        ":camera_uapi_headers",
+    ],
+    includes = driver_includes + [
+        ".",
+        "include/uapi/camera",
+        "include/uapi/camera/media",
+    ],
+)
+
 genrule(
     name = "camera_banner_header",
     srcs = [],
@@ -160,7 +176,7 @@ genrule(
         printf '#define CAMERA_COMPILE_BY "%s"\n' "$$(whoami)"
         printf '#define CAMERA_COMPILE_HOST "%s"\n' "$$(uname -n)"
       } > "$@"
-    """
+    """,
 )
 
 ddk_headers(
@@ -168,11 +184,8 @@ ddk_headers(
     hdrs = [":camera_banner_header"],
 )
 
-load(":camera_modules.bzl", "define_camera_module")
-
 define_camera_module()
 
-load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 string_flag(
     name = "project_name",
     build_setting_default = "none",
