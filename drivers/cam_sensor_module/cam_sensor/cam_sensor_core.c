@@ -2002,8 +2002,18 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 
 		if (s_ctrl->sensor_state != CAM_SENSOR_HW_STANDBY) {
 			if (s_ctrl->sensor_state >= CAM_SENSOR_ACQUIRE) {
-				CAM_WARN(CAM_SENSOR,
-					"Not in HW standby, no need to partial power up");
+				CAM_DBG(CAM_SENSOR,
+					"Sensor %s:%d in state %d, no need to partial power up",
+					s_ctrl->sensor_name,
+					s_ctrl->sensordata->slave_info.sensor_id,
+					s_ctrl->sensor_state);
+				/*
+				 * Below path only restores the software state for the normal
+				 * CONFIG_DEV/START_DEV sequence. START_DEV is responsible for
+				 * applying stream-on settings.
+				 */
+				if (s_ctrl->sensor_state == CAM_SENSOR_SW_STANDBY)
+					s_ctrl->sensor_state = CAM_SENSOR_ACQUIRE;
 				rc = 0;
 			} else {
 				CAM_ERR(CAM_SENSOR, "Invalid sensor state %d for CAM_ACQUIRE_HW",
