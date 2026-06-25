@@ -23,6 +23,7 @@ extern int mot_actuator_get_workqueue_status(void);
 static atomic_t mot_actuator_ref_count = ATOMIC_INIT(0);
 static unsigned long mot_actuator_consumers = ATOMIC_INIT(0);
 static struct mutex actuator_res_lock = __MUTEX_INITIALIZER(actuator_res_lock);
+
 #define BUF_MAX 256
 
 int mot_actuator_get(mot_actuator_client user)

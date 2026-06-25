@@ -294,9 +294,9 @@ def _define_module(target, variant):
             },
             "CONFIG_MOT_DRV_AF_NOISE_ELIMINATION": {
                 True: [
-                    "drivers/cam_sensor_module/cam_actuator/mot_actuator.c",
+                    "drivers/cam_sensor_module/cam_actuator/mot_actuator_dev.c",
                     "drivers/cam_sensor_module/cam_actuator/mot_actuator_policy.c",
-                    "drivers/cam_sensor_module/cam_actuator/mot_ois.c",
+                    "drivers/cam_sensor_module/cam_actuator/mot_ois_dev.c",
                 ],
             },
             "CONFIG_MOT_DRV_CCI_DEBUG_INTF": {

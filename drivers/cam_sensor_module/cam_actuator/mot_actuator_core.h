@@ -1,8 +1,22 @@
-#ifndef __MOT_ACTUATOR_H__
-#define __MOT_ACTUATOR_H__
+/*
+ * Copyright (C) 2026 Motorola Mobility LLC.
+ *
+ * This software is licensed under the terms of the GNU General Public
+ * License version 2, as published by the Free Software Foundation, and
+ * may be copied, distributed, and modified under those terms.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ */
+#ifndef __MOT_ACTUATOR_CORE_H__
+#define __MOT_ACTUATOR_CORE_H__
 
 #include <linux/ioctl.h>
 #include <linux/videodev2.h>
+
 #define MOT_ACTUATOR_NAME "mot_actuator"
 
 #define MOT_ACTUATOR_READ \
@@ -37,4 +51,5 @@ void mot_actuator_driver_exit(void);
 int mot_actuator_on_vibrate_start(void);
 int mot_actuator_on_vibrate_stop(void);
 int mot_actuator_get_workqueue_status(void);
-#endif /*__MOT_ACTUATOR_H__*/
+
+#endif /*__MOT_ACTUATOR_CORE_H__*/

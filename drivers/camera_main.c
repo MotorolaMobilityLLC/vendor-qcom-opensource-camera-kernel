@@ -25,7 +25,7 @@
 #include "cam_sensor_dev.h"
 #include "cam_actuator_dev.h"
 #ifdef CONFIG_MOT_DRV_AF_NOISE_ELIMINATION
-#include "mot_actuator.h"
+#include "mot_actuator_core.h"
 #endif
 #include "cam_csiphy_dev.h"
 #include "cam_eeprom_dev.h"

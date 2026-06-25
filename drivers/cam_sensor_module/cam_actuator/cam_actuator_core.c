@@ -27,7 +27,7 @@ extern int cam_ois_write_af_drift(uint32_t dac);
 
 #ifdef CONFIG_MOT_DRV_AF_NOISE_ELIMINATION
 #include "mot_actuator_policy.h"
-#include "mot_actuator.h"
+#include "mot_actuator_core.h"
 #endif
 
 int32_t cam_actuator_construct_default_power_setting(
