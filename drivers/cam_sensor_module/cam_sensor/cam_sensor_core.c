@@ -241,6 +241,7 @@ static int cam_sensor_handle_res_info(struct cam_sensor_res_info *res_info,
 	s_ctrl->sensor_res[idx].request_id = s_ctrl->last_updated_req;
 	s_ctrl->sensor_res[idx].feature_mask = CAM_SENSOR_FEATURE_NONE;
 	s_ctrl->sensor_res[idx].is_mode_switch = false;
+	s_ctrl->sensor_res[idx].vc_index = 0;
 
 	if (res_info->num_valid_params > 0) {
 		if (res_info->valid_param_mask & CAM_SENSOR_FEATURE_MASK)
@@ -264,19 +265,22 @@ static int cam_sensor_handle_res_info(struct cam_sensor_res_info *res_info,
 				rc = -EINVAL;
 			}
 		}
+
+		if (res_info->valid_param_mask & CAM_SENSOR_CSI_VC_INDEX)
+			s_ctrl->sensor_res[idx].vc_index = res_info->params[3];
 	}
 
 	s_ctrl->is_res_info_updated = true;
 
 	/* If request id is 0, it will be during an initial config/acquire */
 	CAM_INFO(CAM_SENSOR,
-		"Sensor[%s-%d] Feature: 0x%x updated for request id: %lu, res index: %u, width: %d, height: %d, capability: %s, fps: %u, pipeline delay: %d ",
+		"Sensor[%s-%d] Feature: 0x%x updated for request id: %lld, res index: %u, width: %d, height: %d, capability: %s, fps: %u, pipeline delay: %d, vc_index: %u",
 		s_ctrl->sensor_name, s_ctrl->soc_info.index,
 		s_ctrl->sensor_res[idx].feature_mask,
 		s_ctrl->sensor_res[idx].request_id, s_ctrl->sensor_res[idx].res_index,
 		s_ctrl->sensor_res[idx].width, s_ctrl->sensor_res[idx].height,
 		s_ctrl->sensor_res[idx].caps, s_ctrl->sensor_res[idx].fps,
-		s_ctrl->pipeline_delay);
+		s_ctrl->pipeline_delay, s_ctrl->sensor_res[idx].vc_index);
 
 	return rc;
 }
@@ -389,10 +393,15 @@ static int cam_sensor_fill_last_applied_info(struct cam_sensor_ctrl_t *s_ctrl,
 	last_applied_info->req_id = s_ctrl->last_applied_req;
 	last_applied_info->feature_mask = s_ctrl->sensor_res[idx].feature_mask;
 	last_applied_info->res_index = s_ctrl->sensor_res[idx].res_index;
+	last_applied_info->num_valid_params = 1;
+	last_applied_info->valid_param_mask = CAM_SENSOR_LAST_APPLIED_CSI_VC_INDEX;
+	last_applied_info->params[0] = s_ctrl->sensor_res[idx].vc_index;
 
-	CAM_INFO(CAM_SENSOR, "Sensor[%d] last applied info, req:%lld feature_mask:0x%x res_idx:%d",
+	CAM_INFO(CAM_SENSOR,
+		"Sensor[%d] last applied info, req:%lld feature_mask:0x%x res_idx:%d vc_index:%u",
 		s_ctrl->soc_info.index, last_applied_info->req_id,
-		last_applied_info->feature_mask, last_applied_info->res_index);
+		last_applied_info->feature_mask, last_applied_info->res_index,
+		s_ctrl->sensor_res[idx].vc_index);
 
 	return 0;
 }

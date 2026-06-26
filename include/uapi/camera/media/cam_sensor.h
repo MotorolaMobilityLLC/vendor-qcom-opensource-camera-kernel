@@ -374,6 +374,14 @@ struct cam_cmd_i2c_info {
 #define CAM_SENSOR_FEATURE_MASK                    BIT(0)
 #define CAM_SENSOR_NUM_BATCHED_FRAMES              BIT(1)
 #define CAM_SENSOR_PIPELINE_DELAY_UPDATE           BIT(2)
+#define CAM_SENSOR_CSI_VC_INDEX                    BIT(3)
+
+/**
+ * Below macro definition is the param mask for
+ * cam_sensor_last_applied_info.
+ */
+/* params[0]: CSI Virtual Channel (VC) index of the last applied resolution */
+#define CAM_SENSOR_LAST_APPLIED_CSI_VC_INDEX       BIT(0)
 
 /* Below macro definition is the sub definition for CAM_SENSOR_FEATURE_MASK */
 #define CAM_SENSOR_FEATURE_NONE                         0
@@ -405,6 +413,10 @@ struct cam_cmd_i2c_info {
  * @num_valid_params : Number of valid params
  * @valid_param_mask : Valid param mask
  * @params           : params
+ *                     params[0]: feature mask (CAM_SENSOR_FEATURE_MASK)
+ *                     params[1]: num batched frames (CAM_SENSOR_NUM_BATCHED_FRAMES)
+ *                     params[2]: pipeline delay update (CAM_SENSOR_PIPELINE_DELAY_UPDATE)
+ *                     params[3]: CSI VC index (CAM_SENSOR_CSI_VC_INDEX)
  */
 struct cam_sensor_res_info {
 	__u16 res_index;
@@ -450,6 +462,8 @@ struct cam_sensor_frame_info {
  * @num_valid_params : Number of valid params
  * @valid_param_mask : Valid param mask
  * @params           : params
+ *                     params[0]: CSI VC index of last applied resolution
+ *                                (CAM_SENSOR_LAST_APPLIED_CSI_VC_INDEX)
  */
 struct cam_sensor_last_applied_info {
 	__u32 version;
