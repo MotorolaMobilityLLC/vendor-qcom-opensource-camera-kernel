@@ -77,8 +77,9 @@ static atomic_t cam_mem_mgr_state = ATOMIC_INIT(CAM_MEM_MGR_UNINITIALIZED);
 #define CAM_BUFQ_GET(idx) \
 	(&tbl.bufq[(idx) / CAM_BUFQ_CHUNK_SIZE][(idx) % CAM_BUFQ_CHUNK_SIZE])
 
-#define CAM_MEM_MGR_DUMP_BUF_FIXED_WORDS    13
-#define CAM_MEM_MGR_DUMP_BUF_WORDS_PER_HDL  15
+#define CAM_MEM_MGR_DUMP_BUF_FIXED_WORDS       13
+#define CAM_MEM_MGR_DUMP_BUF_WORDS_PER_HDL     15
+#define CAM_MEM_MGR_DUMP_BUF_WORDS_NO_HDL      1
 
 /* cam_mem_mgr_debug - global struct to keep track of debug settings for mem mgr
  *
@@ -3668,6 +3669,54 @@ static void *cam_mem_mgr_user_dump_buf(
 	return addr;
 }
 
+static int cam_mem_mgr_dump_user_buf(int idx,
+	struct cam_common_hw_dump_args *dump_args,
+	size_t initial_offset)
+{
+	uint32_t actual_size, active_hdls = 0;
+	int j, rc;
+
+	/* Count active handlers for this buffer */
+	for (j = 0; j < tbl.max_hdls_supported; j++) {
+		if (CAM_BUFQ_GET(idx)->hdls_info[j].addr_updated)
+			active_hdls++;
+	}
+
+	/*
+	 * Calculate actual size needed:
+	 * fixed words + (active handles × 15 words) + (inactive handles × 1 word)
+	 */
+	actual_size = CAM_MEM_MGR_DUMP_BUF_FIXED_WORDS +
+		(active_hdls * CAM_MEM_MGR_DUMP_BUF_WORDS_PER_HDL) +
+		((tbl.max_hdls_supported - active_hdls) *
+		CAM_MEM_MGR_DUMP_BUF_WORDS_NO_HDL);
+
+	rc = cam_common_user_dump_helper(dump_args,
+		cam_mem_mgr_user_dump_buf,
+		CAM_BUFQ_GET(idx),
+		actual_size * sizeof(uint64_t), "MEM_MGR_BUF.%d:", idx);
+
+	if (rc) {
+		if (rc == -ENOSPC) {
+			/*
+			 * Check if offset advanced: indicates data was written
+			 */
+			if (dump_args->offset > initial_offset) {
+				CAM_WARN(CAM_MEM,
+					"Dump buffer full, partial dump successful");
+			} else {
+				CAM_ERR(CAM_MEM,
+					"Insufficient buffer space, no data dumped");
+			}
+		} else {
+			CAM_ERR(CAM_MEM,
+				"Dump state info failed, rc: %d", rc);
+		}
+	}
+
+	return rc;
+}
+
 int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 {
 	int                             rc = 0;
@@ -3675,8 +3724,8 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 	struct cam_common_hw_dump_args  dump_args;
 	size_t                          buf_len;
 	size_t                          remain_len;
-	size_t                          expected_len;
-	uint32_t                        words_per_entry;
+	size_t                          min_space_needed;
+	size_t                          min_words_per_entry;
 	uintptr_t                       cpu_addr;
 
 	rc = cam_mem_get_cpu_buf(dump_req->buf_handle,
@@ -3694,20 +3743,22 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 	}
 
 	remain_len = buf_len - dump_req->offset;
-	words_per_entry = CAM_MEM_MGR_DUMP_BUF_FIXED_WORDS +
-		tbl.max_hdls_supported * CAM_MEM_MGR_DUMP_BUF_WORDS_PER_HDL;
-	expected_len =
-		(CAM_MEM_BUFQ_MAX *
-		(words_per_entry * sizeof(uint64_t) +
-		sizeof(struct cam_common_hw_dump_header)));
+	/*
+	 * Minimum size: buffer entry with zero active handles.
+	 * Even inactive handles write one word (false flag), so we need
+	 * FIXED_WORDS + max_hdls_supported for the worst case.
+	 */
+	min_words_per_entry = CAM_MEM_MGR_DUMP_BUF_FIXED_WORDS +
+		(tbl.max_hdls_supported * CAM_MEM_MGR_DUMP_BUF_WORDS_NO_HDL);
+	min_space_needed = (min_words_per_entry * sizeof(uint64_t) +
+		sizeof(struct cam_common_hw_dump_header));
 
-	if (remain_len < expected_len) {
-		CAM_WARN(CAM_MEM, "Dump buffer exhaust remain %zu expected %zu",
-			remain_len, expected_len);
+	if (remain_len < min_space_needed) {
+		CAM_ERR(CAM_MEM, "Insufficient space for even one entry: remain %zu needed %zu",
+			remain_len, min_space_needed);
 		cam_mem_put_cpu_buf(dump_req->buf_handle);
 		return -ENOSPC;
 	}
-
 	dump_args.req_id = dump_req->issue_req_id;
 	dump_args.cpu_addr = cpu_addr;
 	dump_args.buf_len = buf_len;
@@ -3728,23 +3779,18 @@ int cam_mem_mgr_dump_user(struct cam_dump_req_cmd *dump_req)
 		for (i = slot_start; i < slot_end; i++) {
 			mutex_lock(&CAM_BUFQ_GET(i)->q_lock);
 			if (CAM_BUFQ_GET(i)->active) {
-				rc = cam_common_user_dump_helper(&dump_args,
-					cam_mem_mgr_user_dump_buf,
-					CAM_BUFQ_GET(i),
-					words_per_entry * sizeof(uint64_t),
-					"MEM_MGR_BUF.%d:", i);
+				rc = cam_mem_mgr_dump_user_buf(i, &dump_args,
+					dump_args.offset);
 				if (rc) {
-					CAM_ERR(CAM_CRM,
-						"Dump state info failed, rc: %d",
-						rc);
 					mutex_unlock(&CAM_BUFQ_GET(i)->q_lock);
-					return rc;
+					goto end;
 				}
 			}
 			mutex_unlock(&CAM_BUFQ_GET(i)->q_lock);
 		}
 	}
 
+end:
 	dump_req->offset = dump_args.offset;
 	cam_mem_put_cpu_buf(dump_req->buf_handle);
 
