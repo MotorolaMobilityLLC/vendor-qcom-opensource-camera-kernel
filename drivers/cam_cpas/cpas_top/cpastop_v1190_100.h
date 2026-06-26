@@ -6,6 +6,29 @@
 #ifndef _CPASTOP_V1190_100_H_
 #define _CPASTOP_V1190_100_H_
 
+/* 1190 deviates from spec: DYNATTR_BASE is at 0x8000 (spec agrees 0x20000) */
+#define CAM_CPAS_1190_DYNATTR_BASE                   0x8000
+
+/* 1190 NRT deviates from spec: DCD_DIV is at 0x6B08 (spec agrees 0x8408) */
+#define CAM_CPAS_1190_NRT_DCD_DIV_OFFSET             0x6B08
+
+/* 1190 NRT icp1 addr_trans (RD_WR_2 AT) deviates: base 0xF080 (spec agrees 0x25080) */
+#define CAM_CPAS_1190_NRT_AT_ICP1_ENABLE             0xF088
+#define CAM_CPAS_1190_NRT_AT_ICP1_OFFSET0            0xF098
+#define CAM_CPAS_1190_NRT_AT_ICP1_BASE1              0xF0A0
+#define CAM_CPAS_1190_NRT_AT_ICP1_OFFSET1            0xF0A8
+#define CAM_CPAS_1190_NRT_AT_ICP1_BASE2              0xF0B0
+#define CAM_CPAS_1190_NRT_AT_ICP1_OFFSET2            0xF0B8
+#define CAM_CPAS_1190_NRT_AT_ICP1_BASE3              0xF0C0
+#define CAM_CPAS_1190_NRT_AT_ICP1_OFFSET3            0xF0C8
+
+/* 1190 RT HW_QUERY deviates: CSRUNIT at 0x6200 (spec agrees 0x6400) */
+#define CAM_CPAS_1190_RT_QUERY_VERSION               0x6290
+#define CAM_CPAS_1190_RT_QUERY_INFO                  0x6298
+#define CAM_CPAS_1190_RT_QUERY_LUT_ADDR              0x6208
+#define CAM_CPAS_1190_RT_QUERY_LUT_SEL               0x620C
+#define CAM_CPAS_1190_RT_QUERY_LUT_DATA              0x6210
+
 static struct cam_common_query_lut
 	cam1190_cpas100_camnoc_override_rt[] = {
 	/* Query Override   Query Override
@@ -241,11 +264,11 @@ static struct cam_common_query_lut
 	{227, 0xFF40200E},
 	{228, 0x00050053},
 	{229, 0x00000003},
-	{230, 0x00008001},
-	{231, 0x00008041},
-	{232, 0x0000000D},
-	{233, 0x0000004D},
-	{234, 0x0000008D},
+	{230, 0x0000000D},
+	{231, 0x0000004D},
+	{232, 0x0000008D},
+	{233, 0x00008001},
+	{234, 0x00008041},
 	{235, 0x00000000},
 	{236, 0x00000000},
 	{237, 0x00000000},
@@ -462,6 +485,7 @@ static struct cam_common_query_lut
 	{448, 0x00000000},
 	{449, 0x00000000},
 	{450, 0x00000000},
+	{451, 0x000002BC},
 };
 
 static struct cam_common_query_lut
@@ -472,7 +496,7 @@ static struct cam_common_query_lut
 	{0,   0x0700F03F},
 	{1,   0x00005000},
 	{2,   0x0000003C},
-	{3,   0x7F0800A0},
+	{3,   0x7F080000},
 	{4,   0x00030004},
 	{5,   0x00000003},
 	{6,   0x00030000},
@@ -488,7 +512,7 @@ static struct cam_common_query_lut
 	{16,  0x00000000},
 	{17,  0x00000000},
 	{18,  0x00000000},
-	{19,  0xFF2800A3},
+	{19,  0xFF280003},
 	{20,  0x0001000A},
 	{21,  0x00000003},
 	{22,  0x00020000},
@@ -504,7 +528,7 @@ static struct cam_common_query_lut
 	{32,  0x00000000},
 	{33,  0x00000000},
 	{34,  0x00000000},
-	{35,  0xFF4800A4},
+	{35,  0xFF480004},
 	{36,  0x00020031},
 	{37,  0x00000003},
 	{38,  0x00010000},
@@ -520,7 +544,7 @@ static struct cam_common_query_lut
 	{48,  0x00000000},
 	{49,  0x00000000},
 	{50,  0x00000000},
-	{51,  0xFF5A00A6},
+	{51,  0xFF5A0006},
 	{52,  0x0001003F},
 	{53,  0x00000003},
 	{54,  0x00010004},
@@ -536,7 +560,7 @@ static struct cam_common_query_lut
 	{64,  0x00000000},
 	{65,  0x00000000},
 	{66,  0x00000000},
-	{67,  0xFF4000A7},
+	{67,  0xFF400007},
 	{68,  0x0001001B},
 	{69,  0x00000003},
 	{70,  0x0000C000},
@@ -552,7 +576,7 @@ static struct cam_common_query_lut
 	{80,  0x00000000},
 	{81,  0x00000000},
 	{82,  0x00000000},
-	{83,  0xFF5C00A8},
+	{83,  0xFF5C0008},
 	{84,  0x0001002A},
 	{85,  0x00000003},
 	{86,  0x0000C004},
@@ -664,7 +688,7 @@ static struct cam_common_query_lut
 	{192, 0x00000000},
 	{193, 0x00000000},
 	{194, 0x00000000},
-	{195, 0xFF4020B0},
+	{195, 0xFF402010},
 	{196, 0x00020014},
 	{197, 0x00000003},
 	{198, 0x00010001},
@@ -680,11 +704,11 @@ static struct cam_common_query_lut
 	{208, 0x00000000},
 	{209, 0x00000000},
 	{210, 0x00000000},
-	{211, 0xFF4020B2},
+	{211, 0xFF402012},
 	{212, 0x00020014},
 	{213, 0x00000003},
 	{214, 0x00010005},
-	{215, 0x0001C001},
+	{215, 0x00020001},
 	{216, 0x00000000},
 	{217, 0x00000000},
 	{218, 0x00000000},
@@ -696,7 +720,7 @@ static struct cam_common_query_lut
 	{224, 0x00000000},
 	{225, 0x00000000},
 	{226, 0x00000000},
-	{227, 0xFF4020B4},
+	{227, 0xFF402014},
 	{228, 0x00010014},
 	{229, 0x00000003},
 	{230, 0x0000C001},
@@ -712,7 +736,7 @@ static struct cam_common_query_lut
 	{240, 0x00000000},
 	{241, 0x00000000},
 	{242, 0x00000000},
-	{243, 0xFF4010B5},
+	{243, 0xFF401015},
 	{244, 0x00010014},
 	{245, 0x00000003},
 	{246, 0x0000C005},
@@ -856,7 +880,7 @@ static struct cam_common_query_lut
 	{384, 0x00000000},
 	{385, 0x00000000},
 	{386, 0x00000000},
-	{387, 0x7F2000AC},
+	{387, 0x7F20000C},
 	{388, 0x0004000C},
 	{389, 0x00000003},
 	{390, 0x0001C000},
@@ -872,7 +896,7 @@ static struct cam_common_query_lut
 	{400, 0x00000000},
 	{401, 0x00000000},
 	{402, 0x00000000},
-	{403, 0x3F1000A9},
+	{403, 0x3F100009},
 	{404, 0x00000000},
 	{405, 0x00000004},
 	{406, 0x00004002},
@@ -888,7 +912,7 @@ static struct cam_common_query_lut
 	{416, 0x00000000},
 	{417, 0x00000000},
 	{418, 0x00000000},
-	{419, 0x3F1000AA},
+	{419, 0x3F10000A},
 	{420, 0x00000000},
 	{421, 0x00000004},
 	{422, 0x00004042},
@@ -920,6 +944,7 @@ static struct cam_common_query_lut
 	{448, 0x00000000},
 	{449, 0x00000000},
 	{450, 0x00000000},
+	{451, 0x000002BC},
 };
 
 static struct cam_common_query_lut
@@ -928,6 +953,8 @@ static struct cam_common_query_lut
 	 * LUT Address   ,   value
 	 */
 	{3,    0x0000011},
+	{11,   0x000007F},
+	{15,   0x0000096},
 	{118,  0x0000000},
 	{119,  0x0151000},
 	{120,  0x0800000},
@@ -943,21 +970,27 @@ static struct cam_common_query_lut
 	{150,  0x0033000},
 	{151,  0x002D000},
 	{152,  0x0180004},
+	{156,  0x0000181},
 	{158,  0x02D1000},
 	{159,  0x02D3000},
 	{160,  0x0380008},
+	{164,  0x0000181},
 	{166,  0x02E5000},
 	{167,  0x02E7000},
 	{168,  0x0380008},
+	{170,  0x0000091},
 	{174,  0x0251000},
 	{175,  0x0253000},
 	{176,  0x0380008},
+	{178,  0x0000091},
 	{182,  0x0261000},
 	{183,  0x0263000},
-	{184,  0x04C0004},
-	{190,  0x0217000},
-	{191,  0x0219000},
-	{192,  0x04C0004},
+	{184,  0x0380008},
+	{186,  0x0000091},
+	{187,  0x0271000},
+	{190,  0x0271000},
+	{191,  0x0273000},
+	{192,  0x0380008},
 	{198,  0x0000000},
 	{199,  0x03FD000},
 	{200,  0x0040000},
@@ -1003,12 +1036,15 @@ static struct cam_common_query_lut
 	{310,  0x0000000},
 	{311,  0x0057000},
 	{312,  0x1000000},
+	{314,  0x0200051},
+	{316,  0x0000801},
 	{318,  0x0000000},
 	{319,  0x012F000},
 	{320,  0x0240000},
 	{326,  0x0000000},
 	{327,  0x0055000},
 	{328,  0x0040000},
+	{330,  0x00000D1},
 	{334,  0x0000000},
 	{335,  0x0545000},
 	{336,  0x0200000},
@@ -1021,9 +1057,11 @@ static struct cam_common_query_lut
 	{358,  0x0000000},
 	{359,  0x0415000},
 	{360,  0x0180000},
+	{362,  0x0000111},
 	{366,  0x0000000},
 	{367,  0x056D000},
 	{368,  0x0800000},
+	{372,  0x0000000},
 	{374,  0x0001000},
 	{375,  0x0000000},
 	{376,  0x0000008},
@@ -1098,6 +1136,8 @@ static int cam_cpas_hw_info_1190_override_cb(void *hw_info)
 {
 	struct cam_cpas_hw_info *curr_hw_info = NULL;
 	struct cam_cpas_hw_info *base = NULL;
+	struct cam_camnoc_addr_trans_info *addr_trans_info;
+	struct cam_camnoc_xrt_reg_offset *reg_offset;
 
 	if (!hw_info || !((struct cam_cpas_hw_info *)hw_info)->base) {
 		CAM_ERR(CAM_CPAS, "Invalid Derived structure: %pK or base: %pK",
@@ -1109,6 +1149,44 @@ static int cam_cpas_hw_info_1190_override_cb(void *hw_info)
 	base          = ((struct cam_cpas_hw_info *)hw_info)->base;
 	/* Populate Derived structure with base structure elements */
 	*curr_hw_info = *base;
+
+	/*
+	 * 1190 DYNATTR_BASE deviates from spec; see CAM_CPAS_1190_DYNATTR_BASE.
+	 * Override both RT and NRT back to the 1190 HW value.
+	 */
+	curr_hw_info->camnoc_info[CAM_CAMNOC_HW_RT]->reg_offset->dynattr_base  =
+		CAM_CPAS_1190_DYNATTR_BASE;
+	curr_hw_info->camnoc_info[CAM_CAMNOC_HW_NRT]->reg_offset->dynattr_base =
+		CAM_CPAS_1190_DYNATTR_BASE;
+
+	/* 1190 NRT dcd_div_offset deviates from spec; see CAM_CPAS_1190_NRT_DCD_DIV_OFFSET */
+	curr_hw_info->camnoc_info[CAM_CAMNOC_HW_NRT]->dcd_div_offset =
+		CAM_CPAS_1190_NRT_DCD_DIV_OFFSET;
+
+	/*
+	 * 1190 NRT addr_trans (icp1) — RD_WR_2 AT at 0xF080;
+	 * common defaults to 0x25080-based (spec value)
+	 */
+	addr_trans_info = curr_hw_info->camnoc_info[CAM_CAMNOC_HW_NRT]->addr_trans_info;
+	addr_trans_info->addr_trans_client_info[0].reg_enable  = CAM_CPAS_1190_NRT_AT_ICP1_ENABLE;
+	addr_trans_info->addr_trans_client_info[0].reg_offset0 = CAM_CPAS_1190_NRT_AT_ICP1_OFFSET0;
+	addr_trans_info->addr_trans_client_info[0].reg_base1   = CAM_CPAS_1190_NRT_AT_ICP1_BASE1;
+	addr_trans_info->addr_trans_client_info[0].reg_offset1 = CAM_CPAS_1190_NRT_AT_ICP1_OFFSET1;
+	addr_trans_info->addr_trans_client_info[0].reg_base2   = CAM_CPAS_1190_NRT_AT_ICP1_BASE2;
+	addr_trans_info->addr_trans_client_info[0].reg_offset2 = CAM_CPAS_1190_NRT_AT_ICP1_OFFSET2;
+	addr_trans_info->addr_trans_client_info[0].reg_base3   = CAM_CPAS_1190_NRT_AT_ICP1_BASE3;
+	addr_trans_info->addr_trans_client_info[0].reg_offset3 = CAM_CPAS_1190_NRT_AT_ICP1_OFFSET3;
+
+	/*
+	 * 1190 RT HW has HW_QUERY at 0x6200 (deviates from spec which places it at 0x6400).
+	 * Override the RT query register addresses to match the actual 1190 RT HW.
+	 */
+	reg_offset = curr_hw_info->camnoc_info[CAM_CAMNOC_HW_RT]->reg_offset;
+	reg_offset->camnoc_rt_query.query_version   = CAM_CPAS_1190_RT_QUERY_VERSION;
+	reg_offset->camnoc_rt_query.query_lut_depth = CAM_CPAS_1190_RT_QUERY_INFO;
+	reg_offset->camnoc_rt_query.lut_sel         = CAM_CPAS_1190_RT_QUERY_LUT_SEL;
+	reg_offset->camnoc_rt_query.lut_addr        = CAM_CPAS_1190_RT_QUERY_LUT_ADDR;
+	reg_offset->camnoc_rt_query.lut_data        = CAM_CPAS_1190_RT_QUERY_LUT_DATA;
 
 	curr_hw_info->query_override_lut.hw_query_override_flag.bits.cam_top    = 0x1;
 	curr_hw_info->query_override_lut.hw_query_override_flag.bits.camnoc_rt  = 0x1;

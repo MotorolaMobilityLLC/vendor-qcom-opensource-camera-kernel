@@ -8,6 +8,7 @@
 
 #define MAX_NUM_CAMNOC_COMMON_NIU_RSVD  5
 #define MAX_NUM_CAMNOC_COMMON_NIU       28
+#define MAX_NUM_CAMNOC_COMMON_RSVD      18
 #define MAX_NUM_CAMNOC_COMMON_NIU_PORT  8
 
 #pragma pack(push, 1)
@@ -139,6 +140,8 @@ struct CAMNOC_COMMON_NIU {
  *     count. {8-BIT RD-WR NIUs, 12-BIT RD NIUs, 12-BIT WR NIUs}
  *     e.g. {8'b0, 12'b0, 11'b0, 1'b1}
  * @niu: This fields holds Camnoc Tree connections.
+ * @ubwc_version: UBWC block version.
+ * @rsvd: Reserved free entries for future use.
  */
 
 struct CAMNOC_COMMON_QUERY {
@@ -146,6 +149,8 @@ struct CAMNOC_COMMON_QUERY {
 	uint32_t                   ubwc_encoder_present;
 	uint32_t                   ubwc_decoder_present;
 	struct CAMNOC_COMMON_NIU   niu[MAX_NUM_CAMNOC_COMMON_NIU];
+	uint32_t                   ubwc_version;
+	uint32_t                   rsvd[MAX_NUM_CAMNOC_COMMON_RSVD];
 } __attribute((aligned(4)));
 
 #pragma pack(pop)
