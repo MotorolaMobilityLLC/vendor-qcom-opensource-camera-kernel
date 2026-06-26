@@ -593,11 +593,17 @@ static int cam_icp_update_qos(struct cam_icp_hw_mgr *hw_mgr,
 
 	/* core_freq here should be the userspace requirement for the usecase */
 	core_freq = cam_icp_get_actual_clk_rate(hw_mgr, ctx_data, dev_info->clk_info.base_clk);
+	if (!core_freq) {
+		CAM_DBG(CAM_ICP, "[%s] core_freq is 0 (base_clk=%u), skip QoS update",
+			hw_mgr->hw_mgr_name, dev_info->clk_info.base_clk);
+		return 0;
+	}
+
 	if (core_freq > cam_icp_get_highest_clk_rate(ctx_data))
 		core_freq = cam_icp_get_highest_clk_rate(ctx_data);
 
 	for (i = 0; i < CAM_ICP_CTX_MAX; i++) {
-		/* Caller stream should acquire corresponding ctx mutex outside */
+		/* Caller already holds ctx_mutex for its own context */
 		if (i != ctx_data->ctx_id)
 			mutex_lock(&hw_mgr->ctx_mutex[i]);
 
@@ -607,13 +613,18 @@ static int cam_icp_update_qos(struct cam_icp_hw_mgr *hw_mgr,
 			tmp_ctx_data->clk_info.curr_fc) {
 			fmin = mul_u64_u64_div_u64(tmp_ctx_data->clk_info.curr_fc, mul,
 				tmp_ctx_data->clk_info.budget_ns);
-			curr_fc_array[total_ent] = tmp_ctx_data->clk_info.curr_fc;
-			fw_handle_array[total_ent] = tmp_ctx_data->fw_handle;
-			CAM_DBG(CAM_ICP, "%s: curr fc %llu budget_ns %llu fmin %llu",
-				tmp_ctx_data->ctx_id_string, tmp_ctx_data->clk_info.curr_fc,
-				tmp_ctx_data->clk_info.budget_ns, fmin);
 			total_fmin += fmin;
-			total_ent++;
+			CAM_DBG(CAM_ICP,
+				"%s: rt_flag %u curr_fc %u budget_ns %llu fmin %llu fw_handle 0x%x",
+				tmp_ctx_data->ctx_id_string, tmp_ctx_data->clk_info.rt_flag,
+				tmp_ctx_data->clk_info.curr_fc,
+				tmp_ctx_data->clk_info.budget_ns, fmin,
+				tmp_ctx_data->fw_handle);
+			if (tmp_ctx_data->clk_info.rt_flag) {
+				curr_fc_array[total_ent] = tmp_ctx_data->clk_info.curr_fc;
+				fw_handle_array[total_ent] = tmp_ctx_data->fw_handle;
+				total_ent++;
+			}
 		}
 
 		if (i != ctx_data->ctx_id)
@@ -936,6 +947,7 @@ static int32_t cam_icp_ctx_timer(void *priv, void *data)
 		return -EINVAL;
 	}
 
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
 	mutex_lock(&hw_mgr->ctx_mutex[ctx_id]);
 	if (ctx_data != hw_mgr->ctx_data[ctx_id]) {
 		CAM_WARN(CAM_ICP, "ctx data is released before accessing it, ctx_id: %u",
@@ -969,6 +981,7 @@ static int32_t cam_icp_ctx_timer(void *priv, void *data)
 
 end:
 	mutex_unlock(&hw_mgr->ctx_mutex[ctx_id]);
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
 	CAM_MEM_FREE(ctx_info);
 	return rc;
 }
