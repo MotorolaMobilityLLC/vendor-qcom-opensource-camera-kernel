@@ -723,10 +723,13 @@ static ssize_t cam_mem_trace_write(struct file *file,
 	char buf[64] = {'\0'};
 	char *buf_ptr, *token;
 	uint32_t cmd, param = 0;
+	size_t count;
 
-	if (copy_from_user(buf, ubuf, sizeof(buf)))
+	count = min(size, sizeof(buf) - 1);
+	if (copy_from_user(buf, ubuf, count))
 		return -EFAULT;
 
+	buf[count] = '\0';
 	buf_ptr = buf;
 	token = strsep(&buf_ptr, " ");
 
