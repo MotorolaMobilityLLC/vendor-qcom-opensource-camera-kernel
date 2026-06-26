@@ -1176,6 +1176,7 @@ static int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 		CAM_DBG(CAM_SENSOR, "reg_bank unlock settings");
 		i2c_data = &(s_ctrl->i2c_data);
 		i2c_reg_settings = &i2c_data->reg_bank_unlock_settings;
+		delete_request(i2c_reg_settings);
 		i2c_reg_settings->request_id = 0;
 		rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
 				i2c_reg_settings, cmd_desc, 1, NULL);
@@ -1193,6 +1194,7 @@ static int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 		CAM_DBG(CAM_SENSOR, "reg_bank lock settings");
 		i2c_data = &(s_ctrl->i2c_data);
 		i2c_reg_settings = &i2c_data->reg_bank_lock_settings;
+		delete_request(i2c_reg_settings);
 		i2c_reg_settings->request_id = 0;
 		rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
 				i2c_reg_settings, cmd_desc, 1, NULL);
@@ -1210,6 +1212,7 @@ static int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 		CAM_DBG(CAM_SENSOR, "Updating the switch i2c to i3c settings");
 		i2c_data = &(s_ctrl->i2c_data);
 		i2c_reg_settings = &i2c_data->i2c_switch_i3c_settings;
+		delete_request(i2c_reg_settings);
 		i2c_reg_settings->request_id = 0;
 		rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
 				i2c_reg_settings, cmd_desc, 1, NULL);
