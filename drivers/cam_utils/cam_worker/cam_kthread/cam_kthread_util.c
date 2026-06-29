@@ -391,7 +391,6 @@ int cam_kthread_create(char *name, int32_t num_tasks,
 	char                     buf[128] = "crm_kt-";
 	int                      i, rc = 0;
 	struct cam_kthread_data *kthread_data;
-	unsigned long            rem_jiffies;
 
 	if (!kthread || *kthread) {
 		CAM_ERR(CAM_WORKER, "Invalid kthread input");
@@ -488,38 +487,13 @@ int cam_kthread_create(char *name, int32_t num_tasks,
 	 * policy/priority/etc..., set is_prop_valid to true as well
 	 */
 	if (g_cam_kthread_info.is_prop_valid) {
-		init_completion(&cam_kthread->worker_completion);
-
-		task = cam_kthread_get_task(cam_kthread);
-		if (IS_ERR_OR_NULL(task)) {
-			CAM_ERR(CAM_WORKER, "No empty task = %d", PTR_ERR(task));
-			rc = -EINVAL;
+		rc = cam_kthread_property_update(kthread_data);
+		if (rc) {
+			CAM_ERR(CAM_WORKER,
+				"Failed to set properties, worker name: %s, rc: %d",
+				cam_kthread->worker_name, rc);
 			goto free_kthread_data;
 		}
-
-		task->process_cb = &cam_set_kthread_prop_internal;
-		rc = cam_kthread_enqueue_task(task, cam_kthread, CAM_KTHREAD_TASK_PRIORITY_0);
-		if (rc) {
-			CAM_ERR(CAM_WORKER, "Could not enqueue task, worker name: %s, rc: %d",
-				cam_kthread->worker_name, rc);
-			goto put_kthread_task;
-		}
-
-		rem_jiffies = cam_common_wait_for_completion_timeout(
-			&cam_kthread->worker_completion,
-			msecs_to_jiffies(CAM_KTHREAD_PRIORITY_UPDATE_THRESHOLD));
-		if (!rem_jiffies) {
-			CAM_ERR(CAM_WORKER,
-				"Setting kthread properties timed out, worker_name: %s",
-				cam_kthread->worker_name);
-			rc = -ETIME;
-			goto put_kthread_task;
-		}
-
-		if (g_cam_kthread_info.result)
-			CAM_WARN(CAM_WORKER,
-				"Failed to set properties, worker name: %s, result: %d",
-				cam_kthread->worker_name, g_cam_kthread_info.result);
 	}
 
 	CAM_DBG(CAM_WORKER,
@@ -532,8 +506,6 @@ int cam_kthread_create(char *name, int32_t num_tasks,
 		g_cam_kthread_info.affinity);
 	return rc;
 
-put_kthread_task:
-	cam_kthread_put_task(task);
 free_kthread_data:
 	mutex_lock(&g_cam_kthread_info.kthread_list_mutex);
 	list_del_init(&kthread_data->list);
