@@ -78,7 +78,7 @@ static atomic_t cam_mem_mgr_state = ATOMIC_INIT(CAM_MEM_MGR_UNINITIALIZED);
 	(&tbl.bufq[(idx) / CAM_BUFQ_CHUNK_SIZE][(idx) % CAM_BUFQ_CHUNK_SIZE])
 
 #define CAM_MEM_MGR_DUMP_BUF_FIXED_WORDS       13
-#define CAM_MEM_MGR_DUMP_BUF_WORDS_PER_HDL     15
+#define CAM_MEM_MGR_DUMP_BUF_WORDS_PER_HDL     14
 #define CAM_MEM_MGR_DUMP_BUF_WORDS_NO_HDL      1
 
 /* cam_mem_mgr_debug - global struct to keep track of debug settings for mem mgr
