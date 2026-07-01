@@ -9071,6 +9071,15 @@ static int cam_ife_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 		goto free_mem;
 	}
 
+	ife_ctx->recovery_data = CAM_MEM_ZALLOC(
+		sizeof(struct cam_ife_hw_event_recovery_data), GFP_KERNEL);
+	if (!ife_ctx->recovery_data) {
+		CAM_ERR(CAM_ISP, "No memory for recovery_data, ctx_idx: %u",
+			ife_ctx->ctx_index);
+		rc = -ENOMEM;
+		goto free_mem;
+	}
+
 	/* Update in_port structure */
 	for (i = 0; i < acquire_hw_info->num_inputs; i++) {
 		rc = cam_ife_mgr_acquire_get_unified_structure(acquire_hw_info,
@@ -9391,6 +9400,8 @@ free_mem:
 	CAM_MEM_FREE(ife_ctx->sfe_bus_comp_grp);
 	ife_ctx->vfe_bus_comp_grp = NULL;
 	ife_ctx->sfe_bus_comp_grp = NULL;
+	CAM_MEM_FREE(ife_ctx->recovery_data);
+	ife_ctx->recovery_data = NULL;
 
 	CAM_MEM_FREE(ife_ctx->res_list_sfe_out);
 	ife_ctx->res_list_sfe_out = NULL;
@@ -12752,6 +12763,8 @@ static int cam_ife_mgr_release_hw(void *hw_mgr_priv,
 	CAM_MEM_FREE(ctx->hwfence_info);
 	ctx->hwfence_info = NULL;
 	ctx->flags.hwfence_en = false;
+	CAM_MEM_FREE(ctx->recovery_data);
+	ctx->recovery_data = NULL;
 
 	cam_packet_util_put_unique_tbl(ctx->src_tbl, ctx->dst_tbl);
 	ctx->src_tbl = NULL;
@@ -21051,7 +21064,6 @@ static int cam_ife_mgr_recover_hw(void *priv, void *data)
 	CAM_DBG(CAM_ISP, "Exit: ErrorType = %d", error_type);
 
 end:
-	CAM_MEM_FREE(recovery_data);
 	return rc;
 }
 
@@ -21081,20 +21093,27 @@ static int cam_ife_hw_mgr_do_error_recovery(
 {
 	int32_t                                 rc, i;
 	struct cam_worker_wrapper_taskdata_args task;
-	struct cam_ife_hw_event_recovery_data  *recovery_data = NULL;
 	struct cam_ife_hw_mgr_ctx *ctx;
+	struct cam_ife_hw_event_recovery_data  *recovery_data;
+	uint32_t affected_ctxt_idx;
 
-	recovery_data = kmemdup(ife_mgr_recovery_data,
-		sizeof(struct cam_ife_hw_event_recovery_data), GFP_ATOMIC);
-	if (!recovery_data)
-		return -ENOMEM;
+	affected_ctxt_idx = ife_mgr_recovery_data->no_of_context - 1;
+
+	if (!ife_mgr_recovery_data->affected_ctx[affected_ctxt_idx]) {
+		CAM_ERR(CAM_ISP, "No affected context for error recovery");
+		return -EINVAL;
+	}
+
+	ctx = ife_mgr_recovery_data->affected_ctx[affected_ctxt_idx];
+	recovery_data = ctx->recovery_data;
+	memcpy(recovery_data, ife_mgr_recovery_data,
+		sizeof(struct cam_ife_hw_event_recovery_data));
 
 	CAM_DBG(CAM_ISP, "Enter: error_type (%d)", recovery_data->error_type);
 
 	rc = cam_worker_wrapper_get(g_ife_hw_mgr.worker_ctx, &task);
 	if (rc) {
 		CAM_ERR_RATE_LIMIT(CAM_ISP, "No empty task frame");
-		kfree(recovery_data);
 		return -ENOMEM;
 	}
 

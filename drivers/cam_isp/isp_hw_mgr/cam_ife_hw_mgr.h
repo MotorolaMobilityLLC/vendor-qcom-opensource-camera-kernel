@@ -495,9 +495,9 @@ struct cam_ife_virtual_rdi_mapping {
  * @sa_data_available       Flag to indicate sensor analyzer data is available
  * @sa_read_in_progress     Flag to indicate sensor analyzer data reading in progress
  * @sa_read_complete        Indicator for sensor analyzer data read complete
- *
  * @sensor_id:              Sensor id for context
  * @mapping_table:          mapping between virtual rdi and acquired rdi
+ * @recovery_data:          Pointer to recovery data allocated per context
  */
 struct cam_ife_hw_mgr_ctx {
 	struct list_head                           list;
@@ -579,6 +579,7 @@ struct cam_ife_hw_mgr_ctx {
 	struct cam_sync_hwfence_info              *hwfence_info;
 	uint32_t                                   sensor_id;
 	struct cam_ife_virtual_rdi_mapping         mapping_table;
+	struct cam_ife_hw_event_recovery_data     *recovery_data;
 };
 
 /**
