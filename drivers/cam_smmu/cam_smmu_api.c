@@ -5623,7 +5623,7 @@ static int cam_populate_smmu_context_banks(struct device *dev,
 		goto cb_init_fail;
 	}
 	if (cb->io_support && cb->domain) {
-		cam_compat_iommu_set_fault_handler(cb->domain,
+		iommu_set_fault_handler(cb->domain,
 			cam_smmu_iommu_fault_handler,
 			(void *)cb->name[0]);
 
