@@ -1095,11 +1095,14 @@ static int32_t mot_actuator_handle_cmd(
 static long mot_actuator_ioctl(struct v4l2_subdev *sd,
 		unsigned int cmd, void *arg)
 {
+	int32_t rc = 0;
+
 	if (arg ==NULL) {
 		CAM_ERR(CAM_ACTUATOR, "arg is null pointer");
 		return -EFAULT;
 	}
-	CAM_DBG(CAM_ACTUATOR, "%s cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
+
+	CAM_DBG(CAM_ACTUATOR, "%s cmd=0x%x, arg=0x%x\n", __func__, cmd, *(int *)arg);
 
 	switch (cmd) {
 	case MOT_ACTUATOR_READ:
@@ -1108,8 +1111,14 @@ static long mot_actuator_ioctl(struct v4l2_subdev *sd,
 	case MOT_ACTUATOR_EXIT:
 	case MOT_ACTUATOR_RELEASE:
 		return mot_actuator_handle_cmd(sd, *(int *)arg, cmd);
+
+	case CAM_SD_SHUTDOWN:
+		CAM_INFO(CAM_ACTUATOR, "%s cmd=0x%x, arg=0x%x\n", __func__, cmd, *(int *)arg);
+		mot_actuator_handle_exile();
+		break;
+
 	default:
-		CAM_ERR(CAM_ACTUATOR, "%s Unsupported cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
+		CAM_ERR(CAM_ACTUATOR, "%s Unsupported cmd=0x%x, arg=0x%x\n", __func__, cmd, *(int *)arg);
 		CAM_DBG(CAM_ACTUATOR, "%s supported cmd: %lx, %lx, %lx, %lx, %lx\n", __func__,
 		        MOT_ACTUATOR_READ,
 		        MOT_ACTUATOR_WRITE,
@@ -1118,6 +1127,8 @@ static long mot_actuator_ioctl(struct v4l2_subdev *sd,
 		        MOT_ACTUATOR_RELEASE);
 		return -ENOIOCTLCMD;
 	}
+
+	return rc;
 }
 
 #ifdef CONFIG_COMPAT
@@ -1133,7 +1144,7 @@ static long mot_actuator_ioctl32(struct v4l2_subdev *sd,
 		return -EFAULT;
 	}
 
-	CAM_DBG(CAM_ACTUATOR, "%s cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
+	CAM_DBG(CAM_ACTUATOR, "%s cmd=0x%x, arg=0x%x\n", __func__, cmd, *(int *)arg);
 
 	switch (cmd) {
 		case MOT_ACTUATOR_READ32:
@@ -1152,7 +1163,7 @@ static long mot_actuator_ioctl32(struct v4l2_subdev *sd,
 			cmd = MOT_ACTUATOR_RELEASE;
 			break;
 		default:
-			CAM_ERR(CAM_ACTUATOR, "%s Unsupported cmd=%x, arg=%x\n", __func__, cmd, *(int *)arg);
+			CAM_ERR(CAM_ACTUATOR, "%s Unsupported cmd=0x%x, arg=0x%x\n", __func__, cmd, *(int *)arg);
 			CAM_DBG(CAM_ACTUATOR, "%s supported cmd: %lx, %lx, %lx, %lx, %lx\n", __func__,
 			        MOT_ACTUATOR_READ32,
 			        MOT_ACTUATOR_WRITE32,
@@ -1468,6 +1479,7 @@ static void mot_actuator_platform_shutdown(struct platform_device *pdev)
 	unsigned int consumers = 0;
 	int actuatorUsers = 0;
 	ktime_t start,end,duration;
+
 	/* cam actuator or mot actuator probe function not executed cause all camera module register failed,
 	let mot_device_index is default value MOT_DEVICE_NUM, mot_dev_list = NULL cause kernel panic. */
 	if ((mot_device_index >= MOT_DEVICE_NUM) || (ARRAY_SIZE(mot_dev_list) == 0)) {
