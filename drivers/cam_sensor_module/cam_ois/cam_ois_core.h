@@ -9,6 +9,8 @@
 #include <linux/cma.h>
 #include "cam_ois_dev.h"
 
+struct firmware;
+
 #define OIS_NAME_LEN 32
 #define OIS_ENDIANNESS_MASK_FW              0x0F
 #define OIS_ENDIANNESS_MASK_INPUTPARAM      0xF0
@@ -45,6 +47,15 @@ int cam_ois_driver_cmd(struct cam_ois_ctrl_t *e_ctrl, void *arg);
 void cam_ois_shutdown(struct cam_ois_ctrl_t *o_ctrl);
 
 struct completion *cam_ois_get_i3c_completion(uint32_t index);
+
+int32_t sem1217s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
+int32_t dw9784_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
+int32_t sem1218s_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
+int32_t dw9785_fw_update(struct cam_ois_ctrl_t *o_ctrl, const struct firmware *fw);
+
+void dw9784_deinit_gyro(struct camera_io_master * io_master_info);
+void sem1218s_deinit_gyro(struct camera_io_master * io_master_info);
+void dw9785_deinit_gyro(struct camera_io_master * io_master_info);
 
 #endif
 /* _CAM_OIS_CORE_H_ */

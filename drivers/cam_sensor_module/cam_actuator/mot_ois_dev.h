@@ -89,4 +89,9 @@ static int32_t mot_ois_sem1218s_start(struct device *device, uint32_t index);
 static int32_t mot_ois_dw9784_start(struct device *device, uint32_t index);
 static int32_t mot_ois_dw9785_start(struct device *device, uint32_t index);
 
+int32_t mot_ois_start_protection(struct device *device);
+int32_t mot_ois_stop_protection(struct device *device);
+int32_t mot_ois_handle_shut_down(struct device *device);
+int32_t mot_ois_select_device_by_name(char *dev_name);
+
 #endif

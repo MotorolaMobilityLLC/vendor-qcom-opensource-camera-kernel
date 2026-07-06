@@ -17,5 +17,6 @@ void mot_actuator_lock(void);
 void mot_actuator_unlock(void);
 ssize_t mot_actuator_dump(char *buf);
 unsigned int mot_actuator_get_consumers(void);
+int mot_actuator_get_ref_count(void);
 
 #endif /*__MOT_ACTUATOR_POLICY_H__*/

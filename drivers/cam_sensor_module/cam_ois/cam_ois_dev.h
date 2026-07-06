@@ -167,4 +167,7 @@ int cam_ois_driver_init(void);
  * @brief : API to remove OIS Hw from platform framework.
  */
 void cam_ois_driver_exit(void);
+
+int cam_ois_write_af_drift(uint32_t dac);
+
 #endif /*_CAM_OIS_DEV_H_ */
