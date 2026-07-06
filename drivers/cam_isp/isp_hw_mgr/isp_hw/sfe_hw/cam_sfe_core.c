@@ -251,6 +251,7 @@ static int cam_sfe_cmn_bus_rd_start(struct cam_sfe_hw_core_info *core_info,
 	if (!core_info->sfe_cmn_bus_rd_irq_subscribed) {
 		top_irq_mask[0] =
 			BIT(core_info->sfe_hw_info->bus_rd_top_irq_shift);
+
 		core_info->sfe_cmn_bus_rd_irq_hdl =
 			cam_irq_controller_subscribe_irq(
 				core_info->sfe_irq_controller,
@@ -533,7 +534,7 @@ int cam_sfe_init_hw(void *hw_priv, void *init_hw_args, uint32_t arg_size)
 		}
 	}
 
-	if (core_info->sfe_bus_wr->hw_ops.init) {
+	if (core_info->sfe_bus_wr && core_info->sfe_bus_wr->hw_ops.init) {
 		rc = core_info->sfe_bus_wr->hw_ops.init(
 			core_info->sfe_bus_wr->bus_priv, NULL, 0);
 		if (rc) {
@@ -611,7 +612,7 @@ int cam_sfe_deinit_hw(void *hw_priv, void *deinit_hw_args, uint32_t arg_size)
 			CAM_ERR(CAM_SFE, "Bus RD deinit failed rc=%d", rc);
 	}
 
-	if (core_info->sfe_bus_wr->hw_ops.deinit) {
+	if (core_info->sfe_bus_wr && core_info->sfe_bus_wr->hw_ops.deinit) {
 		rc = core_info->sfe_bus_wr->hw_ops.deinit(
 			core_info->sfe_bus_wr->bus_priv, NULL, 0);
 		if (rc)
@@ -698,9 +699,14 @@ int cam_sfe_reserve(void *hw_priv, void *reserve_args, uint32_t arg_size)
 			core_info->sfe_top->top_priv,
 			reserve_args, arg_size);
 	} else if (acquire->rsrc_type == CAM_ISP_RESOURCE_SFE_OUT) {
-		rc = core_info->sfe_bus_wr->hw_ops.reserve(
+		if (!cam_sfe_bus_wr_supported(core_info)) {
+			CAM_ERR(CAM_SFE, "SFE bus WR not present, cannot acquire OUT res");
+			rc = -ENODEV;
+		} else {
+			rc = core_info->sfe_bus_wr->hw_ops.reserve(
 			core_info->sfe_bus_wr->bus_priv,
 			acquire, sizeof(*acquire));
+		}
 	} else if (acquire->rsrc_type == CAM_ISP_RESOURCE_SFE_RD) {
 		if (core_info->sfe_hw_info->use_common_bus)
 			rc = cam_sfe_cmn_bus_rd_reserve(core_info,
@@ -742,9 +748,14 @@ int cam_sfe_release(void *hw_priv, void *release_args, uint32_t arg_size)
 			core_info->sfe_top->top_priv, sfe_res,
 			sizeof(struct cam_isp_resource_node));
 	} else if (sfe_res->res_type == CAM_ISP_RESOURCE_SFE_OUT) {
-		rc = core_info->sfe_bus_wr->hw_ops.release(
-			core_info->sfe_bus_wr->bus_priv,
-			sfe_res, sizeof(*sfe_res));
+		if (!cam_sfe_bus_wr_supported(core_info)) {
+			CAM_ERR(CAM_SFE, "SFE bus WR not present, cannot release OUT res");
+			rc = -ENODEV;
+		} else {
+			rc = core_info->sfe_bus_wr->hw_ops.release(
+				core_info->sfe_bus_wr->bus_priv,
+				sfe_res, sizeof(*sfe_res));
+		}
 	} else if (sfe_res->res_type == CAM_ISP_RESOURCE_SFE_RD) {
 		if (core_info->sfe_hw_info->use_common_bus)
 			rc = cam_sfe_cmn_bus_rd_release(core_info, sfe_res);
@@ -786,10 +797,15 @@ int cam_sfe_start(void *hw_priv, void *start_args, uint32_t arg_size)
 		if (rc)
 			CAM_ERR(CAM_SFE, "Failed to start SFE IN rc: %d", rc);
 	} else if (sfe_res->res_type == CAM_ISP_RESOURCE_SFE_OUT) {
-		rc = core_info->sfe_bus_wr->hw_ops.start(sfe_res, NULL, 0);
-		if (rc)
-			CAM_ERR(CAM_SFE,
-				"Failed to start SFE BUS WR rc: %d", rc);
+		if (!cam_sfe_bus_wr_supported(core_info)) {
+			CAM_ERR(CAM_SFE, "SFE bus WR not present, cannot start OUT res");
+			rc = -ENODEV;
+		} else {
+			rc = core_info->sfe_bus_wr->hw_ops.start(sfe_res, NULL, 0);
+			if (rc)
+				CAM_ERR(CAM_SFE,
+					"Failed to start SFE BUS WR rc: %d", rc);
+		}
 	} else if (sfe_res->res_type == CAM_ISP_RESOURCE_SFE_RD) {
 		if (core_info->sfe_hw_info->use_common_bus)
 			rc = cam_sfe_cmn_bus_rd_start(core_info, sfe_res);
@@ -835,7 +851,12 @@ int cam_sfe_stop(void *hw_priv, void *stop_args, uint32_t arg_size)
 			core_info->sfe_top->top_priv, sfe_res,
 			sizeof(struct cam_isp_resource_node));
 	} else if (sfe_res->res_type == CAM_ISP_RESOURCE_SFE_OUT) {
-		rc = core_info->sfe_bus_wr->hw_ops.stop(sfe_res, NULL, 0);
+		if (!cam_sfe_bus_wr_supported(core_info)) {
+			CAM_ERR(CAM_SFE, "SFE bus WR not present, cannot stop OUT res");
+			rc = -ENODEV;
+		} else {
+			rc = core_info->sfe_bus_wr->hw_ops.stop(sfe_res, NULL, 0);
+		}
 	} else if (sfe_res->res_type == CAM_ISP_RESOURCE_SFE_RD) {
 		if (core_info->sfe_hw_info->use_common_bus)
 			rc = cam_sfe_cmn_bus_rd_stop(core_info, sfe_res);
@@ -896,6 +917,11 @@ int cam_sfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_USER_DUMP:
 	case CAM_ISP_HW_CMD_GET_LAST_CONSUMED_ADDR:
 	case CAM_ISP_HW_CMD_READ_RST_PERF_CNTRS:
+		if (!cam_sfe_bus_wr_supported(core_info)) {
+			CAM_ERR(CAM_SFE, "SFE bus WR not present for cmd: %d", cmd_type);
+			rc = -ENODEV;
+			break;
+		}
 		rc = core_info->sfe_bus_wr->hw_ops.process_cmd(
 			core_info->sfe_bus_wr->bus_priv, cmd_type,
 			cmd_args, arg_size);
@@ -928,10 +954,12 @@ int cam_sfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 	case CAM_ISP_HW_CMD_DUMP_BUS_INFO:
 	case CAM_ISP_HW_CMD_IRQ_INJECTION:
 	case CAM_ISP_HW_CMD_DUMP_IRQ_DESCRIPTION:
-		/* propagate to SFE bus wr */
-		core_info->sfe_bus_wr->hw_ops.process_cmd(
-			core_info->sfe_bus_wr->bus_priv, cmd_type,
-			cmd_args, arg_size);
+		/* propagate to SFE bus wr if present */
+		if (cam_sfe_bus_wr_supported(core_info))
+			core_info->sfe_bus_wr->hw_ops.process_cmd(
+				core_info->sfe_bus_wr->bus_priv, cmd_type,
+				cmd_args, arg_size);
+
 		/* propagate to SFE bus rd */
 		if (core_info->sfe_hw_info->use_common_bus)
 			cam_sfe_cmn_bus_rd_process_cmd(core_info,
@@ -946,10 +974,12 @@ int cam_sfe_process_cmd(void *hw_priv, uint32_t cmd_type,
 		core_info->sfe_top->hw_ops.process_cmd(
 			core_info->sfe_top->top_priv, cmd_type,
 			cmd_args, arg_size);
-		/* propagate to SFE bus wr */
-		core_info->sfe_bus_wr->hw_ops.process_cmd(
-			core_info->sfe_bus_wr->bus_priv, cmd_type,
-			cmd_args, arg_size);
+
+		/* propagate to SFE bus wr if present */
+		if (cam_sfe_bus_wr_supported(core_info))
+			core_info->sfe_bus_wr->hw_ops.process_cmd(
+				core_info->sfe_bus_wr->bus_priv, cmd_type,
+				cmd_args, arg_size);
 		break;
 	case CAM_ISP_HW_CMD_QUERY_REGSPACE_DATA:
 		*((struct cam_hw_soc_info **)cmd_args) = soc_info;
@@ -1006,12 +1036,15 @@ int cam_sfe_core_init(
 		goto deinit_controller;
 	}
 
-	rc = cam_sfe_bus_init(sfe_hw_info->bus_wr_version, BUS_TYPE_SFE_WR,
-		soc_info, hw_intf, sfe_hw_info->bus_wr_hw_info,
-		core_info->sfe_irq_controller, &core_info->sfe_bus_wr);
-	if (rc) {
-		CAM_ERR(CAM_SFE, "SFE bus wr init failed rc: %d", rc);
-		goto deinit_top;
+	/* Bus WR is optional: SFE Lite has no write engine */
+	if (sfe_hw_info->bus_wr_hw_info) {
+		rc = cam_sfe_bus_init(sfe_hw_info->bus_wr_version, BUS_TYPE_SFE_WR,
+			soc_info, hw_intf, sfe_hw_info->bus_wr_hw_info,
+			core_info->sfe_irq_controller, &core_info->sfe_bus_wr);
+		if (rc) {
+			CAM_ERR(CAM_SFE, "SFE bus wr init failed rc: %d", rc);
+			goto deinit_top;
+		}
 	}
 
 	/*
@@ -1049,8 +1082,9 @@ int cam_sfe_core_init(
 	return rc;
 
 deinit_bus_wr:
-	cam_sfe_bus_deinit(sfe_hw_info->bus_wr_version,
-		BUS_TYPE_SFE_WR, &core_info->sfe_bus_wr);
+	if (core_info->sfe_bus_wr)
+		cam_sfe_bus_deinit(sfe_hw_info->bus_wr_version,
+			BUS_TYPE_SFE_WR, &core_info->sfe_bus_wr);
 deinit_top:
 	cam_sfe_top_deinit(sfe_hw_info->top_version, &core_info->sfe_top);
 deinit_controller:
@@ -1079,10 +1113,13 @@ int cam_sfe_core_deinit(
 				"SFE bus rd deinit failed rc: %d", rc);
 	}
 
-	rc = cam_sfe_bus_deinit(sfe_hw_info->bus_wr_version,
-		BUS_TYPE_SFE_WR, &core_info->sfe_bus_wr);
-	if (rc)
-		CAM_ERR(CAM_SFE, "SFE bus wr deinit failed rc: %d", rc);
+	/* Bus WR is optional: only deinit if it was initialised */
+	if (core_info->sfe_bus_wr) {
+		rc = cam_sfe_bus_deinit(sfe_hw_info->bus_wr_version,
+			BUS_TYPE_SFE_WR, &core_info->sfe_bus_wr);
+		if (rc)
+			CAM_ERR(CAM_SFE, "SFE bus wr deinit failed rc: %d", rc);
+	}
 
 	rc = cam_sfe_top_deinit(sfe_hw_info->top_version,
 		&core_info->sfe_top);

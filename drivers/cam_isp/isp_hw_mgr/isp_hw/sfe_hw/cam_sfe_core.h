@@ -120,6 +120,38 @@ struct cam_sfe_hw_core_info {
 #define SFE_DEBUG_ENABLE_TESTBUS_RESERVED3        BIT(12)
 #define SFE_DEBUG_ENABLE_TESTBUS_RESERVED4        BIT(13)
 
+/**
+ * cam_sfe_bus_wr_supported() - true if a bus WR path is present on this SFE
+ *   instance, regardless of whether it uses the legacy or common bus driver.
+ *
+ * @core_info: pointer to struct cam_sfe_hw_core_info
+ */
+static inline bool cam_sfe_bus_wr_supported(
+	const struct cam_sfe_hw_core_info *core_info)
+{
+	/*
+	 * Today WR always uses the legacy cam_sfe_bus path, so the presence
+	 * of sfe_bus_wr is the authoritative signal.  When WR migrates to the
+	 * common bus driver this function is the single place to update.
+	 */
+	return core_info->sfe_bus_wr != NULL;
+}
+
+/**
+ * cam_sfe_bus_rd_supported() - true if a bus RD path is present on this SFE
+ *   instance, regardless of whether it uses the legacy or common bus driver.
+ *
+ * @core_info: pointer to struct cam_sfe_hw_core_info
+ */
+static inline bool cam_sfe_bus_rd_supported(
+	const struct cam_sfe_hw_core_info *core_info)
+{
+	if (core_info->sfe_hw_info->use_common_bus)
+		return core_info->sfe_cmn_bus_rd_hdl != NULL;
+
+	return core_info->sfe_bus_rd != NULL;
+}
+
 int cam_sfe_get_hw_caps(void *device_priv,
 	void *get_hw_cap_args, uint32_t arg_size);
 int cam_sfe_reset(void *device_priv,

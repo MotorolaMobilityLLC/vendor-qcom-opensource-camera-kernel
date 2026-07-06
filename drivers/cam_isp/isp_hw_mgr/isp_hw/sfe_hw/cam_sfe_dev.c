@@ -15,6 +15,7 @@
 #include "cam_sfe680.h"
 #include "cam_sfe780.h"
 #include "cam_sfe880.h"
+#include "cam_sfe_lite_common_reg_v1.h"
 #include "cam_debug_util.h"
 #include "camera_main.h"
 #include "cam_vmrm_interface.h"
@@ -303,6 +304,10 @@ static const struct of_device_id cam_sfe_dt_match[] = {
 	{
 		.compatible = "qcom,sfe880",
 		.data = &cam_sfe880_hw_info,
+	},
+	{
+		.compatible = "qcom,sfe-lite1290",
+		.data = &cam_sfe_lite_common_hw_info,
 	},
 	{}
 };
