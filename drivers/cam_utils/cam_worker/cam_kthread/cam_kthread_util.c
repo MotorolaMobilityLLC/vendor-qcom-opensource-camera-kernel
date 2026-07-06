@@ -114,6 +114,11 @@ inline void cam_kthread_flush(struct cam_core_kthread *kthread)
 
 static void cam_kthread_process_task(struct cam_kthread_task *task)
 {
+	if (!task->process_cb) {
+		CAM_ERR(CAM_WORKER, "FATAL: process_cb is NULL");
+		return;
+	}
+
 	task->process_cb(task->priv, task->payload);
 }
 
@@ -246,6 +251,12 @@ int cam_kthread_enqueue_task(struct cam_kthread_task *task,
 	if (!kthread) {
 		CAM_DBG(CAM_WORKER, "Invalid kthread pointer, suspect mem corruption");
 		return -EINVAL;
+	}
+
+	if (!task->process_cb) {
+		CAM_ERR(CAM_WORKER, "process_cb not set before enqueue, worker name: %s",
+			kthread->worker_name);
+		goto abort;
 	}
 
 	if (task->cancel == 1 || atomic_read(&kthread->flush_in_process)) {
