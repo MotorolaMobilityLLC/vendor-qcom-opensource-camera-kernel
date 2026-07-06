@@ -181,6 +181,11 @@ static void tpg_subdev_handle_message(struct v4l2_subdev *sd,
 	case CAM_SUBDEV_MESSAGE_REG_DUMP:
 		cam_tpg_trigger_memdump(tpg_dev);
 		break;
+	/* Camera open/close lifecycle events are not handled by TPG */
+	case CAM_SUBDEV_MESSAGE_CAMERA_OPEN:
+		fallthrough;
+	case CAM_SUBDEV_MESSAGE_CAMERA_CLOSE:
+		break;
 	default:
 		CAM_ERR(CAM_TPG, "TPG[%u] Invalid subdev msg type: %d",
 			tpg_dev->soc_info.index,

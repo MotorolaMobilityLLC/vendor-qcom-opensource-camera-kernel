@@ -932,6 +932,12 @@ static int __cam_synx_init_session(void)
 
 void cam_synx_obj_open(void)
 {
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+	if (!g_cam_synx_obj_dev) {
+		CAM_DBG(CAM_SYNX, "Synx obj driver not initialized");
+		return;
+	}
+#endif
 	mutex_lock(&g_cam_synx_obj_dev->dev_lock);
 	if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ, &cam_sync_monitor_mask)) {
 		g_cam_synx_obj_dev->monitor_data = CAM_MEM_ZALLOC(
@@ -951,6 +957,12 @@ void cam_synx_obj_close(void)
 	int i;
 	struct cam_synx_obj_row *row = NULL;
 
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+	if (!g_cam_synx_obj_dev) {
+		CAM_DBG(CAM_SYNX, "Synx obj driver not initialized");
+		return;
+	}
+#endif
 	mutex_lock(&g_cam_synx_obj_dev->dev_lock);
 	for (i = 0; i < CAM_SYNX_MAX_OBJS; i++) {
 		row = &g_cam_synx_obj_dev->rows[i];

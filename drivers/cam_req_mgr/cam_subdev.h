@@ -139,7 +139,10 @@ enum cam_subdev_message_type_t {
 	CAM_SUBDEV_MESSAGE_DRV_INFO,
 	CAM_SUBDEV_MESSAGE_NOTIFY_HALT_RESUME,
 	CAM_SUBDEV_MESSAGE_CLOCK_UPDATE,
-	CAM_SUBDEV_MESSAGE_CDR_SWEEP
+	CAM_SUBDEV_MESSAGE_CDR_SWEEP,
+	/* Broadcast when userspace opens/closes the first/last camera. */
+	CAM_SUBDEV_MESSAGE_CAMERA_OPEN,
+	CAM_SUBDEV_MESSAGE_CAMERA_CLOSE,
 };
 
 /* Enum for close sequence priority */

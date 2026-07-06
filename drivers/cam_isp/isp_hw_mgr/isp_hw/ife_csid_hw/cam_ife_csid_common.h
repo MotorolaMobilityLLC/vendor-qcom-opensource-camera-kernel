@@ -64,6 +64,7 @@
 #define CAM_IFE_CSID_CAP_DEBUG_MUP_AND_ILLEGAL_DT_SWITCH  BIT(14)
 #define CAM_IFE_CSID_CAP_SENSOR_ANALYZER                  BIT(15)
 #define CAM_IFE_CSID_CAP_ILLEGAL_DOMAIN_ID_DBG            BIT(16)
+#define CAM_IFE_CSID_CAP_IRQ_SRC_CFG_SEL                  BIT(17)
 
 /*
  * CSID RUP AUP reg-val pair array

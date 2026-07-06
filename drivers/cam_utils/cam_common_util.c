@@ -344,12 +344,6 @@ int cam_common_user_dump_helper(
 			dump_args->buf_len);
 		return -EINVAL;
 	}
-	if (dump_args->buf_len <= dump_args->offset) {
-		CAM_WARN(CAM_UTIL,
-			"Dump offset overshoot offset %zu buf_len %zu",
-			dump_args->offset, dump_args->buf_len);
-		return -ENOSPC;
-	}
 	if (dump_args->offset + size + sizeof(struct cam_common_hw_dump_header)
 		> dump_args->buf_len) {
 		CAM_ERR(CAM_UTIL,
@@ -357,7 +351,7 @@ int cam_common_user_dump_helper(
 			dump_args->offset,
 			size + sizeof(struct cam_common_hw_dump_header),
 			dump_args->buf_len);
-		return -EINVAL;
+		return -ENOSPC;
 	}
 
 	dst = (uint8_t *)dump_args->cpu_addr + dump_args->offset;

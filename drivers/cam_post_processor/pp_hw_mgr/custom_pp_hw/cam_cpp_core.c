@@ -178,21 +178,17 @@ int cam_cpp_core_init(struct cam_cpp_hw_core_info *core_info,
 	/* Power on the core */
 	__cam_cpp_init_hw_util(core_info);
 
-	/* Set HW index */
-	hw_info->rd_bus_hw_info->hw_idx = hw_intf->hw_idx;
-	hw_info->wr_bus_hw_info->hw_idx = hw_intf->hw_idx;
-
 	/* Bus Rd init */
-	hw_info->rd_bus_hw_info->hw_base = soc_info->reg_map[0].mem_base;
-	core_info->common_bus_rd = cam_common_rd_bus_init(hw_info->rd_bus_hw_info);
+	core_info->common_bus_rd = cam_common_rd_bus_init(hw_info->rd_bus_hw_info,
+		soc_info->reg_map[0].mem_base, hw_intf->hw_idx);
 	if (IS_ERR_OR_NULL(core_info->common_bus_rd))  {
 		rc = -EINVAL;
 		goto bus_rd_init_failed;
 	}
 
 	/* Bus Wr init */
-	hw_info->wr_bus_hw_info->hw_base = soc_info->reg_map[0].mem_base;
-	core_info->common_bus_wr = cam_common_wr_bus_init(hw_info->wr_bus_hw_info);
+	core_info->common_bus_wr = cam_common_wr_bus_init(hw_info->wr_bus_hw_info,
+		soc_info->reg_map[0].mem_base, hw_intf->hw_idx);
 	if (IS_ERR_OR_NULL(core_info->common_bus_wr)) {
 		rc = -EINVAL;
 		goto bus_wr_init_failed;
@@ -205,12 +201,20 @@ int cam_cpp_core_init(struct cam_cpp_hw_core_info *core_info,
 		goto mod_init_failed;
 
 	/* Initialized with common bus output settings after core setup */
-	dependent_handlers.wr_th = hw_info->wr_bus_hw_info->top_half_handler;
-	dependent_handlers.wr_bh = hw_info->wr_bus_hw_info->bottom_half_handler;
+	rc = cam_common_wr_bus_get_handlers(core_info->common_bus_wr,
+		&dependent_handlers.wr_th, &dependent_handlers.wr_bh);
+	if (rc) {
+		CAM_ERR(CAM_PP, "Failed to get WR bus handlers rc=%d", rc);
+		goto mod_init_failed;
+	}
 	dependent_handlers.common_bus_wr = core_info->common_bus_wr;
 
-	dependent_handlers.rd_th = hw_info->rd_bus_hw_info->top_half_handler;
-	dependent_handlers.rd_bh = hw_info->rd_bus_hw_info->bottom_half_handler;
+	rc = cam_common_rd_bus_get_handlers(core_info->common_bus_rd,
+		&dependent_handlers.rd_th, &dependent_handlers.rd_bh);
+	if (rc) {
+		CAM_ERR(CAM_PP, "Failed to get RD bus handlers rc=%d", rc);
+		goto mod_init_failed;
+	}
 	dependent_handlers.common_bus_rd = core_info->common_bus_rd;
 
 	dependent_handlers.mod_th = core_info->cpp_mod->mod_th;

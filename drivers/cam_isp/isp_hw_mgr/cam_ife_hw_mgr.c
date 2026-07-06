@@ -2495,6 +2495,7 @@ static void cam_ife_hw_mgr_print_acquire_info(
 	int sfe_hw_idx[CAM_ISP_HW_SPLIT_MAX] = {-1, -1};
 	int i, len = 0;
 	uint64_t ms, sec, min, hrs;
+	struct timespec64 ts;
 
 	if (!list_empty(&hw_mgr_ctx->res_list_ife_src)) {
 		hw_mgr_res = list_first_entry(&hw_mgr_ctx->res_list_ife_src,
@@ -2566,9 +2567,11 @@ static void cam_ife_hw_mgr_print_acquire_info(
 	CAM_GET_TIMESTAMP(hw_mgr_ctx->ts);
 	CAM_CONVERT_TIMESTAMP_FORMAT(hw_mgr_ctx->ts, hrs, min, sec, ms);
 
+	ts = ktime_to_timespec64(ktime_get_boottime());
 	CAM_INFO(CAM_ISP,
-		"%llu:%llu:%llu.%llu Acquired %s with [%u pix] [%u pd] [%u rdi] ports for ctx:%u",
-		hrs, min, sec, ms,
+		"[%llu:%llu:%llu.%llu] [%lld:%06ld] Acquired %s with [%u pix] [%u pd] [%u rdi] ports for ctx:%u",
+		hrs, min, sec, ms, ts.tv_sec,
+		ts.tv_nsec / NSEC_PER_USEC,
 		log_info,
 		num_pix_port, num_pd_port, num_rdi_port,
 		hw_mgr_ctx->ctx_index);
@@ -3044,7 +3047,7 @@ static int cam_ife_hw_mgr_acquire_res_ife_out_rdi(
 			continue;
 
 		res_id = out_port->res_type & 0xFF;
-		CAM_DBG(CAM_ISP, "i = %d, ctx: %d out_res_id = %d, out_port: %d",
+		CAM_DBG(CAM_ISP, "i = %d, ctx: %d out_res_id = %d, out_port: 0x%x",
 			i, ife_ctx->ctx_index, res_id, out_port->res_type);
 
 		vfe_acquire.vfe_out.cdm_ops = ife_ctx->cdm_ops;
@@ -9432,6 +9435,17 @@ start_only:
 		goto cdm_streamoff;
 	}
 
+	if (cam_isp_is_ctx_primary_rdi(ctx) && (ctx->pri_rdi_out_res <
+		g_ife_hw_mgr.isp_caps.max_vfe_out_res_type)) {
+		hw_mgr_res =
+			&ctx->res_list_ife_out[ctx->vfe_out_map[ctx->pri_rdi_out_res & 0xff]];
+		hw_mgr_res->hw_res[0]->is_rdi_primary_res =  true;
+		primary_rdi_src_res =
+			cam_convert_rdi_out_res_id_to_src(ctx->pri_rdi_out_res);
+		primary_rdi_csid_res =
+			cam_ife_hw_mgr_get_ife_csid_rdi_res_type(ctx->pri_rdi_out_res);
+	}
+
 	CAM_DBG(CAM_ISP, "START IFE OUT ... in ctx id:%u",
 		ctx->ctx_index);
 	/* start the IFE out devices */
@@ -9443,17 +9457,6 @@ start_only:
 				 i, ctx->ctx_index);
 			goto err;
 		}
-	}
-
-	if (cam_isp_is_ctx_primary_rdi(ctx) && (ctx->pri_rdi_out_res <
-		g_ife_hw_mgr.isp_caps.max_vfe_out_res_type)) {
-		hw_mgr_res =
-			&ctx->res_list_ife_out[ctx->vfe_out_map[ctx->pri_rdi_out_res & 0xff]];
-		hw_mgr_res->hw_res[0]->is_rdi_primary_res =  true;
-		primary_rdi_src_res =
-			cam_convert_rdi_out_res_id_to_src(ctx->pri_rdi_out_res);
-		primary_rdi_csid_res =
-			cam_ife_hw_mgr_get_ife_csid_rdi_res_type(ctx->pri_rdi_out_res);
 	}
 
 	CAM_DBG(CAM_ISP, "START IFE SRC ... in ctx id:%u",
@@ -9634,6 +9637,7 @@ static int cam_ife_mgr_release_hw(void *hw_mgr_priv,
 	struct cam_ife_hw_mgr_ctx        *ctx;
 	uint32_t                          i;
 	uint64_t                          ms, sec, min, hrs;
+	struct timespec64                 ts;
 
 	if (!hw_mgr_priv || !release_hw_args) {
 		CAM_ERR(CAM_ISP, "Invalid arguments");
@@ -9734,9 +9738,11 @@ static int cam_ife_mgr_release_hw(void *hw_mgr_priv,
 
 	CAM_GET_TIMESTAMP(ctx->ts);
 	CAM_CONVERT_TIMESTAMP_FORMAT(ctx->ts, hrs, min, sec, ms);
+	ts = ktime_to_timespec64(ktime_get_boottime());
 
-	CAM_INFO(CAM_ISP, "%llu:%llu:%llu.%llu Release HW success ctx id: %u",
+	CAM_INFO(CAM_ISP, "[%llu:%llu:%llu.%llu] [%lld:%06ld] Release HW success ctx id: %u",
 		hrs, min, sec, ms,
+		ts.tv_sec, ts.tv_nsec / NSEC_PER_USEC,
 		ctx->ctx_index);
 	ctx->ctx_index = CAM_IFE_CTX_MAX;
 
@@ -10226,7 +10232,7 @@ static int cam_isp_blob_ubwc_update_v3(
 		ubwc_plane_cfg = &ubwc_config->ubwc_plane_cfg_array_flex[i][0];
 		res_id_out = ubwc_plane_cfg->port_type & 0xFF;
 
-		CAM_DBG(CAM_ISP, "UBWC config idx %d, port_type=%d ctx_idx: %u", i,
+		CAM_DBG(CAM_ISP, "UBWC config idx %d, port_type=0x%x ctx_idx: %u", i,
 			ubwc_plane_cfg->port_type, ctx->ctx_index);
 
 		if (res_id_out >= max_ife_out_res) {
@@ -19204,7 +19210,7 @@ static int cam_ife_hw_mgr_handle_hw_buf_done(
 
 	if (buf_done_event_data.resource_handle > 0 && ife_hwr_irq_wm_done_cb) {
 		CAM_DBG(CAM_ISP,
-			"Notify ISP context for %u handles in ctx: %u",
+			"Notify ISP context for 0x%x handles in ctx: %u",
 			buf_done_event_data.resource_handle, ife_hw_mgr_ctx->ctx_index);
 		ife_hwr_irq_wm_done_cb(ife_hw_mgr_ctx->common.cb_priv,
 			CAM_ISP_HW_EVENT_DONE, (void *)&buf_done_event_data);

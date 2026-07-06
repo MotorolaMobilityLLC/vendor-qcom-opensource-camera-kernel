@@ -63,6 +63,7 @@ struct sensor_intf_params {
  * @res_index        : The resolution index that gets updated
  *                     during a mode switch
  * @feature_mask     : Feature mask
+ * @vc_index         : CSI Virtual Channel (VC) index for this resolution mode
  * @fps              : Frame rate
  * @width            : Pixel width to output to csiphy
  * @height           : Pixel height to output to csiphy
@@ -75,6 +76,7 @@ struct sensor_intf_params {
 struct cam_sensor_dev_res_info {
 	uint16_t   res_index;
 	uint16_t   feature_mask;
+	uint16_t   vc_index;
 	uint32_t   fps;
 	uint32_t   width;
 	uint32_t   height;

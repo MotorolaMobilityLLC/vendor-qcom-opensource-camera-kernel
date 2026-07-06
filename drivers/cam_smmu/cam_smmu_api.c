@@ -478,7 +478,6 @@ end:
 		*addr++ = closest_mapping->i_ino;
 		*addr++ = (unsigned long)closest_mapping->paddr;
 		*addr++ = (unsigned long)closest_mapping->paddr + closest_mapping->len;
-		*addr++ = mapping->len;
 		*addr++ = closest_mapping->len;
 		*addr++ = closest_mapping->region_id;
 	} else {

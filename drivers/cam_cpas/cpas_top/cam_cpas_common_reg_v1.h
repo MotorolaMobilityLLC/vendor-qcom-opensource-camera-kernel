@@ -65,7 +65,8 @@
 #define CAM_CPAS_REG_V1_DANGER_LUT_LOW                 0x40
 #define CAM_CPAS_REG_V1_SAFE_LUT_LOW                   0x48
 
-#define CAM_CPAS_REG_V1_DYNATTR_BASE                 0x8000
+/* spec agreed value; 1190 overrides to 0x8000 in cpastop_v1190_100.h */
+#define CAM_CPAS_REG_V1_DYNATTR_BASE                 0x20000
 #define CAM_CPAS_REG_V1_DYNATTR_SIZE                 0x80
 #define CAM_CPAS_REG_V1_DYNATTR_MAINCTL_LOW          0x8
 
@@ -94,17 +95,16 @@
 #define CAM_CPAS_REG_V1_TOP_QUERY_LUT_SEL          0x414
 #define CAM_CPAS_REG_V1_TOP_QUERY_LUT_DATA         0x418
 
-#define CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_VERSION    0x6290
-#define CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_INFO       0x6298
-#define CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_LUT_ADDR   0x6208
-#define CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_LUT_SEL    0x620C
-#define CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_LUT_DATA   0x6210
-
-#define CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_VERSION   0x6490
-#define CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_INFO      0x6498
-#define CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_LUT_ADDR  0x6408
-#define CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_LUT_SEL   0x640C
-#define CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_LUT_DATA  0x6410
+/*
+ * Per agreed spec, HW_QUERY_LUT_CSRUNIT is at 0x6400.
+ * Note: 1190 RT deviates from spec - its HW_QUERY is at 0x6200. 1190 NRT is at 0x6400 correctly
+ * The 1190-specific override is in cpastop_v1190_100.h.
+ */
+#define CAM_CPAS_REG_V1_CAMNOC_QUERY_VERSION    0x6490
+#define CAM_CPAS_REG_V1_CAMNOC_QUERY_INFO       0x6498
+#define CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_ADDR   0x6408
+#define CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_SEL    0x640C
+#define CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_DATA   0x6410
 
 #define CAM_CPAS_REG_V1_QUERY_COMMON_LUT           1
 
@@ -169,19 +169,19 @@ static struct cam_camnoc_xrt_reg_offset cam_cpas_reg_v1_offset = {
 		.shaping_high        = CAM_CPAS_REG_V1_QOSGEN_SHAPING_HIGH,
 	},
 	.camnoc_rt_query  = {
-		.query_version       = CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_VERSION,
-		.query_lut_depth     = CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_INFO,
-		.lut_sel             = CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_LUT_SEL,
-		.lut_addr            = CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_LUT_ADDR,
-		.lut_data            = CAM_CPAS_REG_V1_CAMNOC_RT_QUERY_LUT_DATA,
+		.query_version       = CAM_CPAS_REG_V1_CAMNOC_QUERY_VERSION,
+		.query_lut_depth     = CAM_CPAS_REG_V1_CAMNOC_QUERY_INFO,
+		.lut_sel             = CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_SEL,
+		.lut_addr            = CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_ADDR,
+		.lut_data            = CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_DATA,
 		.lut_sel_value       = CAM_CPAS_REG_V1_QUERY_COMMON_LUT,
 	},
 	.camnoc_nrt_query  = {
-		.query_version       = CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_VERSION,
-		.query_lut_depth     = CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_INFO,
-		.lut_sel             = CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_LUT_SEL,
-		.lut_addr            = CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_LUT_ADDR,
-		.lut_data            = CAM_CPAS_REG_V1_CAMNOC_NRT_QUERY_LUT_DATA,
+		.query_version       = CAM_CPAS_REG_V1_CAMNOC_QUERY_VERSION,
+		.query_lut_depth     = CAM_CPAS_REG_V1_CAMNOC_QUERY_INFO,
+		.lut_sel             = CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_SEL,
+		.lut_addr            = CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_ADDR,
+		.lut_data            = CAM_CPAS_REG_V1_CAMNOC_QUERY_LUT_DATA,
 		.lut_sel_value       = CAM_CPAS_REG_V1_QUERY_COMMON_LUT,
 	},
 };
@@ -620,18 +620,22 @@ static struct cam_cpas_hw_errata_wa_list cpas_errata_wa_list = {
 	},
 };
 
+/*
+ * 1290 addr_trans (icp1) values — RD_WR_2 AT at 0x25080.
+ * 1190 overrides to 0xF080-based in cpastop_v1190_100.h.
+ */
 static struct cam_camnoc_addr_trans_client_info
 	cpas_addr_trans_client_info[] = {
 	{
 		.client_name = "icp1",
-		.reg_enable = 0xF088,   /* NRT_RD_WR_2_AddressTranslator_Enable_Low */
-		.reg_offset0 = 0xF098,  /* NRT_RD_WR_2_AddressTranslator_Offset0_Low */
-		.reg_base1 = 0xF0A0,    /* NRT_RD_WR_2_AddressTranslator_Base1_Low */
-		.reg_offset1 = 0xF0A8,  /* NRT_RD_WR_2_AddressTranslator_Offset1_Low */
-		.reg_base2 = 0xF0B0,    /* NRT_RD_WR_2_AddressTranslator_Base2_Low */
-		.reg_offset2 = 0xF0B8,  /* NRT_RD_WR_2_AddressTranslator_Offset2_Low */
-		.reg_base3 = 0xF0C0,    /* NRT_RD_WR_2_AddressTranslator_Base3_Low */
-		.reg_offset3 = 0xF0C8,  /* NRT_RD_WR_2_AddressTranslator_Offset3_Low */
+		.reg_enable  = 0x25088,    /* NRT_RD_WR_2_AddressTranslator_Enable_Low */
+		.reg_offset0 = 0x25098,    /* NRT_RD_WR_2_AddressTranslator_Offset0_Low */
+		.reg_base1   = 0x250A0,    /* NRT_RD_WR_2_AddressTranslator_Base1_Low */
+		.reg_offset1 = 0x250A8,    /* NRT_RD_WR_2_AddressTranslator_Offset1_Low */
+		.reg_base2   = 0x250B0,    /* NRT_RD_WR_2_AddressTranslator_Base2_Low */
+		.reg_offset2 = 0x250B8,    /* NRT_RD_WR_2_AddressTranslator_Offset2_Low */
+		.reg_base3   = 0x250C0,    /* NRT_RD_WR_2_AddressTranslator_Base3_Low */
+		.reg_offset3 = 0x250C8,    /* NRT_RD_WR_2_AddressTranslator_Offset3_Low */
 	},
 };
 
@@ -714,7 +718,8 @@ static struct cam_camnoc_info cpas_camnoc_info_nrt = {
 	.niu_present_mask = 0x700f03f,
 	.ubwc_niu_get_field = cam_cpas_ubwc_niu_get_field_v1,
 	.enable_sbm_irq_flag = cam_cpas_enable_sbm_irq_flag,
-	.dcd_div_offset = 0x6B08,
+	/* spec agreed value; 1190 overrides to 0x6B08 in cpastop_v1190_100.h */
+	.dcd_div_offset = 0x8408,
 };
 
 static struct cam_camnoc_info cpas_camnoc_info_pdx = {

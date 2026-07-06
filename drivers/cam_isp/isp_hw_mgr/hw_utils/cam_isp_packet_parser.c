@@ -779,7 +779,7 @@ static int cam_isp_io_buf_get_entries_util(
 	bool                                    found = false;
 
 	CAM_DBG(CAM_REQ|CAM_ISP,
-		"req_id %llu resource_type:%d fence:%d direction %d format %d",
+		"req_id %llu resource_type:0x%x fence:%d direction %d format %d",
 		buf_info->prepare->packet->header.request_id,
 		io_cfg->resource_type, io_cfg->fence,
 		io_cfg->direction, io_cfg->format);
@@ -1005,7 +1005,7 @@ static int cam_isp_add_io_buffers_util(
 	}
 
 	if (!res) {
-		CAM_ERR(CAM_ISP, "invalid res, io res id:%d split_id :%d",
+		CAM_ERR(CAM_ISP, "invalid res, io res id:0x%x split_id :%d",
 			io_cfg->resource_type, buf_info->base->split_id);
 		return -EINVAL;
 	}
@@ -1016,7 +1016,7 @@ static int cam_isp_add_io_buffers_util(
 	}
 
 	if (res->res_id != io_cfg->resource_type) {
-		CAM_ERR(CAM_ISP, "err res id:%d io res id:%d",
+		CAM_ERR(CAM_ISP, "err res id:0x%x io res id:0x%x",
 			res->res_id, io_cfg->resource_type);
 		return -EINVAL;
 	}
@@ -1035,7 +1035,7 @@ static int cam_isp_add_io_buffers_util(
 		res->hw_intf->hw_priv, secure_mode_cmd,
 		&secure_mode, sizeof(struct cam_isp_hw_get_cmd_update));
 	if (rc) {
-		CAM_ERR(CAM_ISP, "Get secure mode failed cmd_type %d res_id %d",
+		CAM_ERR(CAM_ISP, "Get secure mode failed cmd_type %d res_id 0x%x",
 			secure_mode_cmd, res->res_id);
 		return -EINVAL;
 	}
@@ -1080,7 +1080,7 @@ static int cam_isp_add_io_buffers_util(
 	}
 
 	if (!plane_id) {
-		CAM_ERR(CAM_ISP, "No valid planes for res%d", res->res_id);
+		CAM_ERR(CAM_ISP, "No valid planes for res 0x%x", res->res_id);
 		rc = -ENOMEM;
 		return rc;
 	}
@@ -1131,8 +1131,7 @@ static int cam_isp_add_io_buffers_util(
 		sizeof(struct cam_isp_hw_get_cmd_update));
 
 	if (rc) {
-		CAM_ERR(CAM_ISP, "get buf cmd error:%d",
-				res->res_id);
+		CAM_ERR(CAM_ISP, "get buf cmd error:0x%x rc:%d", res->res_id, rc);
 		rc = -ENOMEM;
 		return rc;
 	}
@@ -1174,7 +1173,7 @@ static int cam_isp_add_io_buffers_util(
 			if (new_head_entry && old_head_entry != new_head_entry) {
 				out_map_entry->buffer_tracker = new_head_entry;
 				CAM_DBG(CAM_ISP,
-					"[SMMU_BT] Tracking io_buf, buf_handle: 0x%x, fd: 0x%x, res_id: %d",
+					"[SMMU_BT] Tracking io_buf, buf_handle: 0x%x, fd: 0x%x, res_id: 0x%x",
 					io_cfg->mem_handle[0],
 					out_map_entry->buffer_tracker->ion_fd, res->res_id);
 			}

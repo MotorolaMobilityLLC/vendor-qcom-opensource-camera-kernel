@@ -593,11 +593,17 @@ static int cam_icp_update_qos(struct cam_icp_hw_mgr *hw_mgr,
 
 	/* core_freq here should be the userspace requirement for the usecase */
 	core_freq = cam_icp_get_actual_clk_rate(hw_mgr, ctx_data, dev_info->clk_info.base_clk);
+	if (!core_freq) {
+		CAM_DBG(CAM_ICP, "[%s] core_freq is 0 (base_clk=%u), skip QoS update",
+			hw_mgr->hw_mgr_name, dev_info->clk_info.base_clk);
+		return 0;
+	}
+
 	if (core_freq > cam_icp_get_highest_clk_rate(ctx_data))
 		core_freq = cam_icp_get_highest_clk_rate(ctx_data);
 
 	for (i = 0; i < CAM_ICP_CTX_MAX; i++) {
-		/* Caller stream should acquire corresponding ctx mutex outside */
+		/* Caller already holds ctx_mutex for its own context */
 		if (i != ctx_data->ctx_id)
 			mutex_lock(&hw_mgr->ctx_mutex[i]);
 
@@ -607,13 +613,18 @@ static int cam_icp_update_qos(struct cam_icp_hw_mgr *hw_mgr,
 			tmp_ctx_data->clk_info.curr_fc) {
 			fmin = mul_u64_u64_div_u64(tmp_ctx_data->clk_info.curr_fc, mul,
 				tmp_ctx_data->clk_info.budget_ns);
-			curr_fc_array[total_ent] = tmp_ctx_data->clk_info.curr_fc;
-			fw_handle_array[total_ent] = tmp_ctx_data->fw_handle;
-			CAM_DBG(CAM_ICP, "%s: curr fc %llu budget_ns %llu fmin %llu",
-				tmp_ctx_data->ctx_id_string, tmp_ctx_data->clk_info.curr_fc,
-				tmp_ctx_data->clk_info.budget_ns, fmin);
 			total_fmin += fmin;
-			total_ent++;
+			CAM_DBG(CAM_ICP,
+				"%s: rt_flag %u curr_fc %u budget_ns %llu fmin %llu fw_handle 0x%x",
+				tmp_ctx_data->ctx_id_string, tmp_ctx_data->clk_info.rt_flag,
+				tmp_ctx_data->clk_info.curr_fc,
+				tmp_ctx_data->clk_info.budget_ns, fmin,
+				tmp_ctx_data->fw_handle);
+			if (tmp_ctx_data->clk_info.rt_flag) {
+				curr_fc_array[total_ent] = tmp_ctx_data->clk_info.curr_fc;
+				fw_handle_array[total_ent] = tmp_ctx_data->fw_handle;
+				total_ent++;
+			}
 		}
 
 		if (i != ctx_data->ctx_id)
@@ -936,6 +947,7 @@ static int32_t cam_icp_ctx_timer(void *priv, void *data)
 		return -EINVAL;
 	}
 
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
 	mutex_lock(&hw_mgr->ctx_mutex[ctx_id]);
 	if (ctx_data != hw_mgr->ctx_data[ctx_id]) {
 		CAM_WARN(CAM_ICP, "ctx data is released before accessing it, ctx_id: %u",
@@ -969,6 +981,7 @@ static int32_t cam_icp_ctx_timer(void *priv, void *data)
 
 end:
 	mutex_unlock(&hw_mgr->ctx_mutex[ctx_id]);
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
 	CAM_MEM_FREE(ctx_info);
 	return rc;
 }
@@ -6053,6 +6066,17 @@ static int cam_icp_mgr_hw_open_u(void *hw_mgr_priv, void *download_fw_args)
 		open_args.icp_pc = !(*((bool *)download_fw_args));
 
 
+	/*
+	 * When defer_fw_load is set (default), skip the direct open from UMD
+	 * unless this is a proxy boot-up (secondary VM / TVM path).
+	 * The actual open will be triggered via cam_icp_trigger_fw_load().
+	 */
+	if (hw_mgr->defer_fw_load && !open_args.use_proxy_boot_up) {
+		CAM_DBG(CAM_ICP, "[%s] hw_open from umd deferred (defer_fw_load=true)",
+			hw_mgr->hw_mgr_name);
+		return 0;
+	}
+
 	if (cam_presil_mode_enabled()) {
 		CAM_DBG(CAM_PRESIL, "[%s] hw_open from umd skipped for presil",
 			hw_mgr->hw_mgr_name);
@@ -6158,6 +6182,8 @@ static int cam_icp_mgr_hw_open(
 	int rc = 0;
 	struct cam_icp_mgr_hw_args *open_args =
 		(struct cam_icp_mgr_hw_args *) hw_args;
+	struct timespec64 ts_start, ts_end;
+	long microsec = 0;
 
 	if (!hw_mgr) {
 		CAM_ERR(CAM_ICP, "hw_mgr is NULL");
@@ -6186,6 +6212,7 @@ static int cam_icp_mgr_hw_open(
 	}
 
 	CAM_DBG(CAM_ICP, "[%s] Start icp hw open", hw_mgr->hw_mgr_name);
+	CAM_GET_TIMESTAMP(ts_start);
 	atomic_set(&hw_mgr->load_in_process, 1);
 
 	if (open_args->hfi_setup) {
@@ -6255,7 +6282,10 @@ static int cam_icp_mgr_hw_open(
 	atomic_set(&hw_mgr->recovery, 0);
 	atomic_set(&hw_mgr->load_in_process, 0);
 
-	CAM_INFO(CAM_ICP, "[%s] FW download done successfully", hw_mgr->hw_mgr_name);
+	CAM_GET_TIMESTAMP(ts_end);
+	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
+	CAM_DBG(CAM_ICP, "[%s] FW download done successfully, time: %ld us",
+		hw_mgr->hw_mgr_name, microsec);
 
 	hw_mgr->enable_nrt_qos = cam_cpas_is_nrt_qos_modulation_enabled();
 	CAM_DBG(CAM_ICP, "[%s] NRT QoS is enabled: %s",
@@ -8629,7 +8659,8 @@ static int cam_icp_mgr_release_hw(void *hw_mgr_priv, void *release_hw_args)
 		CAM_DBG(CAM_ICP, "[%s] Last Release, all_handle_invalid %d",
 			hw_mgr->hw_mgr_name, hw_mgr->all_handle_invalid);
 		hw_mgr->all_handle_invalid = false;
-		cam_icp_mgr_icp_power_collapse(hw_mgr, &hw_args);
+		if (hw_mgr->icp_booted && hw_mgr->icp_resumed)
+			cam_icp_mgr_icp_power_collapse(hw_mgr, &hw_args);
 		cam_icp_hw_mgr_reset_clk_info(hw_mgr);
 		rc = cam_icp_device_deint(hw_mgr);
 	}
@@ -9371,6 +9402,25 @@ static int cam_icp_mgr_acquire_hw(void *hw_mgr_priv, void *acquire_hw_args)
 
 	hw_args.hfi_setup = true;
 	hw_args.use_proxy_boot_up = CAM_IS_SECONDARY_VM();
+
+	/*
+	 * If an async open_worker is in flight, wait for it to finish before
+	 * taking the mutex.  The open_worker holds hw_mgr_mutex while loading
+	 * FW, so we would serialize on the mutex anyway — but waiting here
+	 * explicitly ensures acquire always sees the fully-settled post-boot
+	 * state (icp_booted, icp_resumed, hfi_init_done) rather than racing
+	 * with a concurrent cold-boot and getting an inconsistent view.
+	 */
+	if (atomic_read(&hw_mgr->fw_load_pending)) {
+		CAM_WARN(CAM_ICP, "[%s] FW load in progress, waiting for open_worker",
+			hw_mgr->hw_mgr_name);
+		if (!wait_for_completion_timeout(&hw_mgr->fw_load_complete,
+				msecs_to_jiffies(2000))) {
+			CAM_ERR(CAM_ICP, "[%s] Timed out waiting for FW open_worker",
+				hw_mgr->hw_mgr_name);
+			return -ETIMEDOUT;
+		}
+	}
 
 	mutex_lock(&hw_mgr->hw_mgr_mutex);
 	ctx_id = cam_icp_mgr_allocate_ctx(hw_mgr);
@@ -10524,6 +10574,253 @@ static int cam_icp_mgr_get_hw_mgr_name(uint32_t device_idx, char *hw_mgr_name)
 	return 0;
 }
 
+static int32_t cam_icp_mgr_fw_load_worker(void *priv, void *data)
+{
+	struct cam_icp_hw_mgr *hw_mgr = priv;
+	struct cam_icp_mgr_hw_args open_args = {0};
+	struct timespec64 ts_start, ts_end;
+	long microsec = 0;
+	int rc;
+
+	CAM_DBG(CAM_ICP, "[%s] FW open worker enter", hw_mgr->hw_mgr_name);
+	CAM_GET_TIMESTAMP(ts_start);
+
+	open_args.hfi_setup = true;
+	open_args.icp_pc = hw_mgr->icp_pc_flag;
+
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
+	rc = cam_icp_mgr_hw_open(hw_mgr, &open_args);
+	atomic_set(&hw_mgr->fw_load_pending, 0);
+	complete_all(&hw_mgr->fw_load_complete);
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
+
+	if (rc)
+		CAM_ERR(CAM_ICP, "[%s] deferred hw open failed rc: %d",
+			hw_mgr->hw_mgr_name, rc);
+
+	CAM_GET_TIMESTAMP(ts_end);
+	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
+	CAM_DBG(CAM_ICP, "[%s] FW open worker exit rc: %d time(usec): %ld",
+		hw_mgr->hw_mgr_name, rc, microsec);
+	return rc;
+}
+
+static int32_t cam_icp_mgr_fw_unload_worker(void *priv, void *data)
+{
+	struct cam_icp_hw_mgr *hw_mgr = priv;
+	struct cam_icp_mgr_hw_args close_args = {0};
+
+	CAM_DBG(CAM_ICP, "[%s] FW unload worker enter", hw_mgr->hw_mgr_name);
+
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
+	close_args.hfi_setup = hw_mgr->hfi_init_done;
+	close_args.use_proxy_boot_up = CAM_IS_SECONDARY_VM();
+	close_args.icp_pc = hw_mgr->icp_pc_flag;
+	cam_icp_mgr_hw_close(hw_mgr, &close_args);
+	atomic_set(&hw_mgr->recovery, 0);
+	atomic_set(&hw_mgr->fw_unload_pending, 0);
+	complete_all(&hw_mgr->fw_unload_complete);
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
+
+	CAM_DBG(CAM_ICP, "[%s] FW unload worker exit", hw_mgr->hw_mgr_name);
+	return 0;
+}
+
+int cam_icp_trigger_fw_load(int device_idx)
+{
+	struct cam_icp_hw_mgr *hw_mgr;
+	struct cam_worker_wrapper_taskdata_args task;
+	struct hfi_cmd_work_data *task_data;
+	struct timespec64 ts_start, ts_end;
+	long microsec = 0;
+	int rc;
+
+	if (device_idx < 0 || device_idx >= CAM_ICP_SUBDEV_MAX) {
+		CAM_ERR(CAM_ICP, "Invalid device_idx: %d", device_idx);
+		return -EINVAL;
+	}
+
+	hw_mgr = g_icp_hw_mgr[device_idx];
+	if (!hw_mgr) {
+		CAM_DBG(CAM_ICP, "ICP hw mgr[%d] not initialized, skipping open",
+			device_idx);
+		return 0;
+	}
+
+	CAM_DBG(CAM_ICP, "[%s] camera open trigger enter", hw_mgr->hw_mgr_name);
+	CAM_GET_TIMESTAMP(ts_start);
+
+	/*
+	 * Drain any in-flight close first.  close_worker holds hw_mgr_mutex
+	 * while signaling fw_unload_complete, so this wait must be outside the lock.
+	 */
+	if (atomic_read(&hw_mgr->fw_unload_pending)) {
+		CAM_DBG(CAM_ICP, "[%s] waiting for in-flight close to settle",
+			hw_mgr->hw_mgr_name);
+		if (!wait_for_completion_timeout(&hw_mgr->fw_unload_complete,
+				msecs_to_jiffies(5000))) {
+			/*
+			 * 5 s covers the longest ICP HFI internal timeout, so
+			 * reaching here implies a genuine deadlock.  The open_worker
+			 * we enqueue below shares the same FIFO workqueue as the
+			 * close_worker, so it will not run until the close_worker
+			 * unblocks regardless.  Log and continue — if the worker
+			 * thread is truly dead a higher-level watchdog will fire.
+			 */
+			CAM_ERR(CAM_ICP,
+				"[%s] close_worker stalled for 5s, proceeding with open",
+				hw_mgr->hw_mgr_name);
+		}
+	}
+
+	/* Hold mutex across check + reinit + enqueue to avoid TOCTOU races. */
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
+	if (hw_mgr->icp_booted || atomic_read(&hw_mgr->fw_load_pending)) {
+		mutex_unlock(&hw_mgr->hw_mgr_mutex);
+		CAM_DBG(CAM_ICP, "[%s] already booted or open already in flight, skipping",
+			hw_mgr->hw_mgr_name);
+		return 0;
+	}
+
+	reinit_completion(&hw_mgr->fw_load_complete);
+	atomic_set(&hw_mgr->fw_load_pending, 1);
+
+	rc = cam_worker_wrapper_get(hw_mgr->cmd_worker_ctx, &task);
+	if (rc) {
+		CAM_ERR(CAM_ICP, "[%s] no empty task for deferred open",
+			hw_mgr->hw_mgr_name);
+		atomic_set(&hw_mgr->fw_load_pending, 0);
+		mutex_unlock(&hw_mgr->hw_mgr_mutex);
+		return rc;
+	}
+
+	task_data = (struct hfi_cmd_work_data *)
+		cam_worker_wrapper_get_task_payload(hw_mgr->cmd_worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_ICP, "[%s] get task payload failed for deferred open",
+			hw_mgr->hw_mgr_name);
+		atomic_set(&hw_mgr->fw_load_pending, 0);
+		mutex_unlock(&hw_mgr->hw_mgr_mutex);
+		return -EINVAL;
+	}
+
+	task_data->data       = NULL;
+	task_data->request_id = 0;
+	task_data->type       = ICP_WORKER_TASK_CMD_TYPE;
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
+		hw_mgr, task_data, cam_icp_mgr_fw_load_worker,
+		"cam_icp_hw_mgr_async_load");
+	if (rc) {
+		CAM_ERR(CAM_ICP, "[%s] Failed to enqueue deferred open task",
+			hw_mgr->hw_mgr_name);
+		atomic_set(&hw_mgr->fw_load_pending, 0);
+	}
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
+
+	CAM_GET_TIMESTAMP(ts_end);
+	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
+	CAM_DBG(CAM_ICP, "[%s] camera open trigger exit rc: %d time(usec): %ld",
+		hw_mgr->hw_mgr_name, rc, microsec);
+	return rc;
+}
+
+int cam_icp_trigger_fw_unload(int device_idx)
+{
+	struct cam_icp_hw_mgr *hw_mgr;
+	struct cam_worker_wrapper_taskdata_args task;
+	struct hfi_cmd_work_data *task_data;
+	struct timespec64 ts_start, ts_end;
+	long microsec = 0;
+	int rc;
+
+	if (device_idx < 0 || device_idx >= CAM_ICP_SUBDEV_MAX) {
+		CAM_ERR(CAM_ICP, "Invalid device_idx: %d", device_idx);
+		return -EINVAL;
+	}
+
+	hw_mgr = g_icp_hw_mgr[device_idx];
+	if (!hw_mgr) {
+		CAM_DBG(CAM_ICP, "ICP hw mgr[%d] not initialized, skipping close",
+			device_idx);
+		return 0;
+	}
+
+	CAM_DBG(CAM_ICP, "[%s] camera close trigger enter", hw_mgr->hw_mgr_name);
+	CAM_GET_TIMESTAMP(ts_start);
+
+	/* Hold mutex across check + reinit + enqueue to avoid TOCTOU races. */
+	mutex_lock(&hw_mgr->hw_mgr_mutex);
+	if (hw_mgr->ctxt_cnt) {
+		mutex_unlock(&hw_mgr->hw_mgr_mutex);
+		CAM_GET_TIMESTAMP(ts_end);
+		CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
+		CAM_DBG(CAM_ICP,
+			"[%s] camera close trigger exit: skipped (active ctx %u) time(usec): %ld",
+			hw_mgr->hw_mgr_name, hw_mgr->ctxt_cnt, microsec);
+		return 0;
+	}
+	if (atomic_read(&hw_mgr->fw_unload_pending)) {
+		mutex_unlock(&hw_mgr->hw_mgr_mutex);
+		CAM_DBG(CAM_ICP, "[%s] close already in flight, skipping",
+			hw_mgr->hw_mgr_name);
+		return 0;
+	}
+
+	reinit_completion(&hw_mgr->fw_unload_complete);
+	atomic_set(&hw_mgr->fw_unload_pending, 1);
+
+	/*
+	 * Always enqueue the close_worker.  Both the close_worker and any
+	 * in-flight open_worker share the same FIFO workqueue, so the
+	 * close_worker is guaranteed to run only after the open_worker has
+	 * finished booting the FW
+	 */
+	rc = cam_worker_wrapper_get(hw_mgr->cmd_worker_ctx, &task);
+	if (rc) {
+		CAM_ERR(CAM_ICP, "[%s] no empty task for async close",
+			hw_mgr->hw_mgr_name);
+		goto err_cleanup;
+	}
+
+	task_data = (struct hfi_cmd_work_data *)
+		cam_worker_wrapper_get_task_payload(hw_mgr->cmd_worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_ICP, "[%s] get task payload failed for async close",
+			hw_mgr->hw_mgr_name);
+		rc = -EINVAL;
+		goto err_cleanup;
+	}
+
+	task_data->data       = NULL;
+	task_data->request_id = 0;
+	task_data->type       = ICP_WORKER_TASK_CMD_TYPE;
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+	rc = cam_worker_wrapper_enqueue(hw_mgr->cmd_worker_ctx, &task,
+		hw_mgr, task_data, cam_icp_mgr_fw_unload_worker,
+		"cam_icp_hw_mgr_async_close");
+	if (rc) {
+		CAM_ERR(CAM_ICP, "[%s] Failed to enqueue async close task",
+			hw_mgr->hw_mgr_name);
+		goto err_cleanup;
+	}
+
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
+	CAM_GET_TIMESTAMP(ts_end);
+	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
+	CAM_DBG(CAM_ICP, "[%s] camera close trigger exit: worker enqueued time(usec): %ld",
+		hw_mgr->hw_mgr_name, microsec);
+	return 0;
+
+err_cleanup:
+	atomic_set(&hw_mgr->fw_unload_pending, 0);
+	complete_all(&hw_mgr->fw_unload_complete);
+	mutex_unlock(&hw_mgr->hw_mgr_mutex);
+	return rc;
+}
+
 int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	int *iommu_hdl, cam_icp_mini_dump_cb mini_dump_cb, int device_idx)
 {
@@ -10695,7 +10992,16 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	}
 
 	g_icp_hw_mgr[device_idx] = hw_mgr;
+	atomic_set(&hw_mgr->fw_load_pending, 0);
+	init_completion(&hw_mgr->fw_load_complete);
+	atomic_set(&hw_mgr->fw_unload_pending, 0);
+	init_completion(&hw_mgr->fw_unload_complete);
 	atomic_set(&hw_mgr->abort_in_process, 0);
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+	hw_mgr->defer_fw_load = true;
+#else
+	hw_mgr->defer_fw_load = false;
+#endif
 
 	CAM_DBG(CAM_ICP, "Done hw mgr[%u] init: icp name:%s",
 		device_idx, hw_mgr->hw_mgr_name);

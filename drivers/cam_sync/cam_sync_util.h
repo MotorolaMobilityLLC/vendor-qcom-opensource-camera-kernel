@@ -43,11 +43,17 @@ int cam_sync_init_row(struct sync_table_row *table,
 /**
  * @brief: Function to uninitialize a row in the sync table
  *
- * @param table                           : Pointer to the sync objects table
- * @param idx                             : Index of row to initialize
+ * @param table           : Pointer to the sync objects table
+ * @param idx             : Index of row to initialize
+ * @param fence_sel_mask  : Bitmask of fence types (using CAM_GENERIC_FENCE_TYPE_*
+ *                          as bit positions) to release alongside the sync obj.
+ *                          Pass CAM_SYNC_FENCE_SEL_RELEASE_ALL to release all
+ *                          associated external fences unconditionally.
+ *
  * @return Status of operation. Negative in case of error. Zero otherwise.
  */
-int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx);
+int cam_sync_deinit_object(struct sync_table_row *table, uint32_t idx,
+	unsigned long fence_sel_mask);
 
 /**
  * @brief: Function to initialize a row in the sync table when the object is a

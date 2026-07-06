@@ -378,6 +378,7 @@ struct cam_signalable_info {
  * @row_spinlocks        : Spinlock array, one for each row in the table
  * @table_lock           : Mutex used to lock the table
  * @open_cnt             : Count of file open calls made on the sync driver
+ * @camera_open_cnt      : Count of camera open calls made by user mode
  * @dentry               : Debugfs entry
  * @worker_ctx           : Worker used for dispatching kernel callbacks
  * @cam_sync_eventq      : Event queue used to dispatch user payloads to user space
@@ -401,6 +402,7 @@ struct sync_device {
 	spinlock_t row_spinlocks[CAM_SYNC_MAX_OBJS];
 	struct mutex table_lock;
 	int open_cnt;
+	int camera_open_cnt;
 	struct dentry *dentry;
 	void *worker_ctx;
 	struct v4l2_fh *cam_sync_eventq;

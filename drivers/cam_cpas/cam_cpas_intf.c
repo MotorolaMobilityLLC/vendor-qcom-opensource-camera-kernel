@@ -36,6 +36,7 @@
 #include "cpastop_v1080_100.h"
 #endif
 #include "cpastop_v1190_100.h"
+#include "cpastop_v1290_100.h"
 
 #ifdef CONFIG_SPECTRA_SECURE_MINK_API
 #include <linux/IClientEnv.h>
@@ -2473,6 +2474,10 @@ static const struct of_device_id cam_cpas_dt_match[] = {
 	{
 		.compatible = "qcom,cam-cpas1190",
 		.data = &cam1190_cpas100_hw_info,
+	},
+	{
+		.compatible = "qcom,cam-cpas1290",
+		.data = &cam1290_cpas100_hw_info,
 	},
 	{}
 };
