@@ -38,6 +38,7 @@ struct cam_sfe_top_perf_counter_cfg {
 };
 
 struct cam_sfe_top_priv {
+	int32_t                             hw_version;
 	struct cam_sfe_top_common_data      common_data;
 	struct cam_isp_resource_node        in_rsrc[CAM_SFE_TOP_IN_PORT_MAX];
 	unsigned long                       applied_clk_rate;
@@ -1603,6 +1604,8 @@ static int cam_sfe_top_process_cmd(void *priv, uint32_t cmd_type,
 			sfe_cap->max_fcg_predictions =
 				fcg_module_info->max_fcg_predictions;
 		}
+		if (top_priv->hw_version == CAM_SFE_TOP_LITE_VER_1_0)
+			sfe_cap->is_sfe_lite = true;
 	}
 		break;
 	default:
@@ -2510,6 +2513,7 @@ int cam_sfe_top_init(
 	}
 
 	top_priv->num_in_ports = sfe_top_hw_info->num_inputs;
+	top_priv->hw_version = hw_version;
 
 	CAM_DBG(CAM_SFE,
 		"Initializing SFE [%u] top with hw_version: 0x%x",

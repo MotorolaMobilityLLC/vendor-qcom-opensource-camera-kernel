@@ -26,6 +26,8 @@
 #define CAM_ISP_HW_CSID_LITE                    6
 #define CAM_ISP_HW_SFE                          7
 #define CAM_ISP_HW_MC_TFE                       8
+#define CAM_ISP_HW_SFE_LITE                     9
+/* Deprecated: keep in sync with CAM_ISP_HW_SFE_LITE */
 #define CAM_ISP_HW_MAX                          9
 
 /* Color Pattern */
@@ -216,6 +218,7 @@
 #define CAM_ISP_NFI_BASED_MODE_SWITCH_EN       BIT(9)
 #define CAM_ISP_IFE_FLAG_QCFA_BIN              BIT(10)
 #define CAM_ISP_IFE_FLAG_HORIZONTAL_BIN        BIT(11)
+#define CAM_ISP_SFE_LITE_MODE_EN               BIT(12)
 
 /* ISP core cfg flag params */
 #define CAM_ISP_PARAM_CORE_CFG_HDR_MUX_SEL BIT(0)

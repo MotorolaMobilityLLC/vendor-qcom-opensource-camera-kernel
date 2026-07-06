@@ -602,7 +602,7 @@ struct cam_sfe_hw_info cam_sfe_lite_common_hw_info = {
 	 */
 	.bus_rd_top_irq_shift = 0,
 
-	.top_version    = CAM_SFE_TOP_VER_1_0,
+	.top_version    = CAM_SFE_TOP_LITE_VER_1_0,
 	.top_hw_info    = &sfe_lite_top_hw_info,
 };
 

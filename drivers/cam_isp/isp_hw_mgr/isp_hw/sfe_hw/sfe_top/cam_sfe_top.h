@@ -9,9 +9,10 @@
 
 #include "cam_cpas_api.h"
 
-#define CAM_SFE_PIX_VER_1_0    0x10
-#define CAM_SFE_RDI_VER_1_0    0x1000
-#define CAM_SFE_TOP_VER_1_0    0x10000
+#define CAM_SFE_PIX_VER_1_0         0x10
+#define CAM_SFE_RDI_VER_1_0         0x1000
+#define CAM_SFE_TOP_VER_1_0         0x10000
+#define CAM_SFE_TOP_LITE_VER_1_0    0x100000
 
 #define CAM_SFE_TOP_IN_PORT_MAX                6
 #define CAM_SFE_RDI_MAX                        5
