@@ -174,6 +174,11 @@
 #define CAM_ISP_PXL1_PATH         0x100
 #define CAM_ISP_PXL2_PATH         0x200
 #define CAM_ISP_PPP1_PATH         0x400
+#define CAM_ISP_VIRTUAL_RDI0_PATH 0x100000
+#define CAM_ISP_VIRTUAL_RDI1_PATH 0x200000
+#define CAM_ISP_VIRTUAL_RDI2_PATH 0x400000
+#define CAM_ISP_VIRTUAL_RDI3_PATH 0x800000
+#define CAM_ISP_VIRTUAL_RDI4_PATH 0x1000000
 
 /*
  * Multi Context Mask
@@ -269,6 +274,53 @@
 #define CAM_ISP_EXP_ORDER_LAST                1
 #define CAM_ISP_EXP_ORDER_LAST_1              2
 #define CAM_ISP_EXP_ORDER_LAST_2              3
+
+/**
+ * Identifies the usage of reserved fields of struct
+ * cam_isp_in_port_csid_info.
+ * params[0] - sensor_id.
+ * other params reserved for future extensions.
+ */
+#define CAM_ISP_IN_PORT_CSID_PARAM_IDX_SENSOR_ID  0
+
+/**
+ * Stream SubGroup Identifier
+ *
+ * Used to group multiple streams (Master/PIX and Slaves/RDI) belonging
+ * to a single physical sensor instance.
+ *
+ * In Lite Mode: Groups 1 Master + multiple slave streams.
+ * In Full Mode: Master assigns to IPP, others with same SubGroupID assign to RDI.
+ * 0xFF means no sub group id.
+ */
+#define CAM_ISP_SENSOR_RT_STREAM_SUB_GROUP_NONE       0xFF
+
+/* Feature mask of the stream */
+#define CAM_ISP_SENSOR_RT_STREAM_MASK_DEFAULT    (1 << 0)
+#define CAM_ISP_SENSOR_RT_STREAM_MASK_CDS        (1 << 1)
+#define CAM_ISP_SENSOR_RT_STREAM_MASK_MULTICAST  (1 << 2)
+
+/* Sync group ID of the stream, 0xFF means no sync group */
+#define CAM_ISP_SENSOR_RT_SYNC_GROUP_NONE   0xFF
+
+/* Offline CDM context priority, lowest is the default */
+#define CAM_ISP_SENSOR_NRT_CDM_PRIORITY_LOW        0
+#define CAM_ISP_SENSOR_NRT_CDM_PRIORITY_MEDIUM     1
+#define CAM_ISP_SENSOR_NRT_CDM_PRIORITY_HIGH       2
+#define CAM_ISP_SENSOR_NRT_CDM_PRIORITY_VERYHIGH   3
+
+/* Predefined values of grp_type of struct cam_isp_sensor_grp_config */
+#define CAM_SENSOR_GRP_TYPE_INVALID       0
+#define CAM_SENSOR_GRP_TYPE_RT_IFELITE    1
+#define CAM_SENSOR_GRP_TYPE_RT_IFE        2
+#define CAM_SENSOR_GRP_TYPE_NRT_IFE       3
+#define CAM_SENSOR_GRP_TYPE_NRT_IPE       4
+
+/* Max number of stream configs for sensor groups */
+#define CAM_ISP_STREAM_CFG_MAX    16
+
+/* Max number of sensor group configs */
+#define CAM_ISP_GROUP_CFG_MAX     32
 
 /**
  * struct cam_isp_irq_comp_cfg - CSID composite config for MC-based TFE
@@ -674,10 +726,11 @@ struct cam_isp_out_port_info_v3 {
 /**
  * struct cam_isp_in_port_info_v3 - A resource bundle
  *
- * @csid_info:                resource id for the resource bundle
- * @phy_info:                 length of the while resource blob
- * @num_contexts              Num of contexts in case of multi context
+ * @csid_info:                Resource id for the resource bundle
+ * @phy_info:                 Length of the while resource blob
+ * @num_contexts:             Num of contexts in case of multi context
  * @feature_mask:             Feature mask to store bit fields for any specific use case
+ * @num_out_res:              Number of output resources
  * @data:                     Pointer to out resource data
  */
 struct cam_isp_in_port_info_v3 {
@@ -1647,6 +1700,185 @@ struct cam_isp_init_config {
 struct cam_isp_lcr_rdi_config {
 	__u32                                   res_id;
 	__u32                                   reserved[5];
+};
+
+/**
+ * struct cam_isp_sensor_stream_config  -  camera sensor stream configurations
+ *
+ * @vc                          : Input virtual channel number
+ * @dt                          : Input data type number
+ * @width                       : The frame resolution for the sensor to facilitate
+ *                                calculation of Line buffer size per context.
+ * @height                      : Input height
+ * @cfa_pattern                 : Color filter arrangement of the sensor
+ * @decode_format               : Input data format
+ * @num_valid_params            : Number of valid params being used
+ * @valid_param_mask            : Indicate the exact params being used
+ * @params                      : Params for future change
+ */
+struct cam_isp_sensor_stream_config {
+	__u32     vc;
+	__u32     dt;
+	__u32     width;
+	__u32     height;
+	__u32     cfa_pattern;
+	__u32     decode_format;
+	__u32     num_valid_params;
+	__u32     valid_param_mask;
+	__u32     params[4];
+};
+
+/**
+ * struct cam_isp_sensor_rt_stream_config  -  camera sensor stream configurations
+ *
+ * @version                     : Version details
+ * @stream_sub_grpid            : All streams (Master + RDIs) for one single sensor must use the
+ *                                same SubGroup ID to identify the logical group of streams.
+ *                                Explicit member vs Derived using Sensor Id and looping through
+ *                                streamconfig. Use CAM_ISP_SENSOR_RT_STREAM_SUB_GROUP_NONE for
+ *                                inapplicable case.
+ * @sensor_id                   : Sensor id
+ * @context_id                  : Sensor context id to which this vc/dt belongs to
+ * @stream_mask                 : Feature mask of the stream, for some features like CDS/Multicast
+ *                                we need to know in advance. Use CAM_ISP_SENSOR_RT_STREAM_MASK_*.
+ * @path_id                     : Indicates pxl or rdi path
+ * @error_threshold             : Error Threshold
+ * @sync_grpid                  : Id to group different sensor streams with under same
+ *                                request sync group
+ * @frame_freeze_count          : If calculated CRC value is same for consecutive
+ *                                frames then it is frame freeze. frame freeze count
+ *                                indicates tolerable rate for consecutive frame freezes
+ * @num_valid_params            : Number of valid params being used
+ * @valid_param_mask            : Indicate the exact params being used
+ * @params                      : Params for future change
+ * @stream_config               : Sensor stream config
+ */
+struct cam_isp_sensor_rt_stream_config {
+	__u32                                  version;
+	__u32                                  stream_sub_grpid;
+	__u32                                  sensor_id;
+	__u32                                  context_id;
+	__u32                                  stream_mask;
+	__u32                                  path_id;
+	__u32                                  error_threshold;
+	__u32                                  sync_grpid;
+	__u32                                  frame_freeze_count;
+	__u32                                  num_valid_params;
+	__u32                                  valid_param_mask;
+	__u32                                  params[5];
+	struct cam_isp_sensor_stream_config    stream_config;
+};
+
+/**
+ * struct cam_isp_sensor_nrt_stream_config - Non real time stream config
+ *
+ * @version                     : Version details
+ * @priority                    : Offline CDM context priority. Range [0,3].
+ *                                0 shall be Lowest and default. 3 shall be Highest.
+ *                                Use CAM_ISP_SENSOR_NRT_CDM_PRIORITY_*.
+ * @num_valid_params            : Number of valid params being used
+ * @valid_param_mask            : Indicate the exact params being used
+ * @params                      : Params for future change
+ */
+struct cam_isp_sensor_nrt_stream_config {
+	__u32                                 version;
+	__u32                                 priority;
+	__u32                                 num_valid_params;
+	__u32                                 valid_param_mask;
+	__u32                                 params[4];
+};
+
+/**
+ * struct cam_isp_stream_config - ISP stream configuration
+ *
+ * @rt_stream_config    : Real time stream config
+ * @nrt_stream_config   : Non real time stream config
+ */
+struct cam_isp_stream_config {
+	struct cam_isp_sensor_rt_stream_config    rt_stream_config;
+	struct cam_isp_sensor_nrt_stream_config   nrt_stream_config;
+};
+
+/**
+ * struct cam_isp_stream_csiphy_input_config  -  camera csiphy input configurations
+ *
+ * @version                     : Version details
+ * @res_type                    : Input resource type
+ * @lane_type                   : Lane type: c-phy or d-phy.
+ * @lane_num                    : Active lane number
+ * @lane_cfg                    : Lane configurations: 4 bits per lane
+ * @csiphy_grpid                : Csiphy group id, filled with CSIPHY slot id which
+ *                                connected to sensor
+ * @num_valid_params            : Number of valid params being used
+ * @valid_param_mask            : Indicate the exact params being used
+ * @params                      : Params for future change
+ */
+struct cam_isp_stream_csiphy_input_config {
+	__u32                                 version;
+	__u32                                 res_type;
+	__u32                                 lane_type;
+	__u32                                 lane_num;
+	__u32                                 lane_cfg;
+	__u32                                 csiphy_grpid;
+	__u32                                 num_valid_params;
+	__u32                                 valid_param_mask;
+	__u32                                 params[4];
+};
+
+/**
+ * struct cam_isp_sensor_grp_config  -  camera sensor stream group configurations
+ *
+ * @version                     : Version details
+ * @feature_mask                : Feature flag
+ * @stream_cfg_cnt              : Count of number of sensor configurations,
+ *                                limited by CAM_ISP_STREAM_CFG_MAX.
+ * @grp_id                      : Group id for this stream group
+ * @grp_type                    : Group type for this stream group
+ * @enable_error_recovery       : Indicates error recovery is enabled/disabled
+ * @recovery_threshold          : Indicates recovery threshold of bottom half firings.
+ * @num_valid_params            : Number of valid params being used
+ * @valid_param_mask            : Indicate the exact params being used
+ * @params                      : Params for future change
+ * @phy_input_cfg               : Csiphy input config
+ * @stream_cfg                  : Stream config data
+ */
+struct cam_isp_sensor_grp_config {
+	__u32                                        version;
+	__u32                                        feature_mask;
+	__u32                                        stream_cfg_cnt;
+	__u32                                        grp_id;
+	__u32                                        grp_type;
+	__u32                                        enable_error_recovery;
+	__u32                                        recovery_threshold;
+	__u32                                        num_valid_params;
+	__u32                                        valid_param_mask;
+	__u32                                        params[5];
+	struct cam_isp_stream_csiphy_input_config    phy_input_cfg;
+	struct cam_isp_stream_config                 stream_cfg[];
+};
+
+/**
+ * struct cam_isp_sensor_group_config  -  sensor group configurations
+ *
+ * @version                     : Version details
+ * @num_grp_cfg                 : Count of total group configs, limited by
+ *                                CAM_ISP_GROUP_CFG_MAX.
+ * @grouping_enabled            : Indicate whether to enable the ISP grouping
+ *                                (0: disabled, 1: enabled)
+ * @num_valid_params            : Number of valid params being used
+ * @valid_param_mask            : Indicate the exact params being used
+ * @params                      : Params for future change
+ * @grp_cfg_offsets             : Offset array of Grouping configure datas, starts with
+ *                                the beginning addr of the group config structure
+ */
+struct cam_isp_sensor_group_config {
+	__u32                             version;
+	__u32                             num_grp_cfg;
+	__u32                             grouping_enabled;
+	__u32                             num_valid_params;
+	__u32                             valid_param_mask;
+	__u32                             params[5];
+	__u32                             grp_cfg_offsets[];
 };
 
 /**

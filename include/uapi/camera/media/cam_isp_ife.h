@@ -56,6 +56,12 @@
 #define CAM_ISP_IFE_OUT_RES_FD2                  (CAM_ISP_IFE_OUT_RES_BASE + 43)
 #define CAM_ISP_IFE_OUT_PDAF_PREPROCESSED2       (CAM_ISP_IFE_OUT_RES_BASE + 44)
 #define CAM_ISP_IFE_OUT_RES_IDEAL_RAW            (CAM_ISP_IFE_OUT_RES_BASE + 45)
+/* Reserve space here for future actual output ports */
+#define CAM_ISP_IFE_OUT_RES_VIRTUAL_RDI0         (CAM_ISP_IFE_OUT_RES_BASE + 60)
+#define CAM_ISP_IFE_OUT_RES_VIRTUAL_RDI1         (CAM_ISP_IFE_OUT_RES_BASE + 61)
+#define CAM_ISP_IFE_OUT_RES_VIRTUAL_RDI2         (CAM_ISP_IFE_OUT_RES_BASE + 62)
+#define CAM_ISP_IFE_OUT_RES_VIRTUAL_RDI3         (CAM_ISP_IFE_OUT_RES_BASE + 63)
+#define CAM_ISP_IFE_OUT_RES_VIRTUAL_RDI4         (CAM_ISP_IFE_OUT_RES_BASE + 64)
 
 /* IFE input port resource type (global unique) */
 #define CAM_ISP_IFE_IN_RES_BASE                 0x4000
