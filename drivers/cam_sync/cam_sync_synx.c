@@ -10,6 +10,12 @@
 #include "cam_mem_mgr_api.h"
 #include <synx_extension_api.h>
 
+/*
+ * Locally disable deferred-init in the sync driver until its functional
+ * changes are validated. req_mgr still consumes the flag from defconfig.
+ */
+#undef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+
 /* Max IPCC signals are 64 per client, starting from 0 */
 #define HW_FENCE_MAX_IPCC_SIGNALS_PER_CLIENT 63
 
