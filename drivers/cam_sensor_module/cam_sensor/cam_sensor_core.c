@@ -2820,8 +2820,9 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 static int cam_sensor_apply_deferred_meta(struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_req_mgr_apply_request *apply)
 {
-	int rc = 0, idx, tbl_idx;
+	int rc = 0, idx, tbl_idx, offset;
 	uint64_t prev_req_id;
+	struct i2c_settings_array *i2c_set = NULL;
 
 	if (apply->request_id > 1) {
 		tbl_idx = cam_sensor_find_table_idx(s_ctrl, apply->request_id);
@@ -2843,16 +2844,22 @@ static int cam_sensor_apply_deferred_meta(struct cam_sensor_ctrl_t *s_ctrl,
 
 		if (s_ctrl->sensor_res[idx].feature_mask &
 			CAM_SENSOR_FEATURE_ALWAYS_APPLY_DEFERRED_META) {
-			mutex_lock(&(s_ctrl->cam_sensor_mutex));
-			rc = cam_sensor_apply_settings(s_ctrl, prev_req_id,
-				CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META);
-			if (!rc)
-				s_ctrl->sensor_res[idx].is_mode_switch = true;
-			mutex_unlock(&(s_ctrl->cam_sensor_mutex));
-			CAM_DBG(CAM_SENSOR,
-				"Sensor[%d] applying deferred settings from req id: %lld is_mode_switch:%d",
-				s_ctrl->soc_info.index, prev_req_id,
-				s_ctrl->sensor_res[idx].is_mode_switch);
+			offset = prev_req_id % MAX_PER_FRAME_ARRAY;
+			i2c_set = s_ctrl->i2c_data.deferred_frame_update;
+
+			if (i2c_set && (i2c_set[offset].is_settings_valid == 1) &&
+				(i2c_set[offset].request_id == prev_req_id)) {
+				mutex_lock(&(s_ctrl->cam_sensor_mutex));
+				rc = cam_sensor_apply_settings(s_ctrl, prev_req_id,
+					CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META);
+				if (!rc)
+					s_ctrl->sensor_res[idx].is_mode_switch = true;
+				mutex_unlock(&(s_ctrl->cam_sensor_mutex));
+				CAM_DBG(CAM_SENSOR,
+					"Sensor[%d] applying deferred settings from req id: %lld is_mode_switch:%d",
+					s_ctrl->soc_info.index, prev_req_id,
+					s_ctrl->sensor_res[idx].is_mode_switch);
+			}
 		}
 	}
 
