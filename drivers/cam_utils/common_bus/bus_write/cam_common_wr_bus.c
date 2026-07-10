@@ -68,28 +68,6 @@ struct cam_common_wr_bus_res {
 	struct list_head               pass_list;
 };
 
-enum cam_common_bus_packer_format {
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_128,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_32,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_64,
-	CAM_COMMON_BUS_PACKER_FMT_TP_10,
-	CAM_COMMON_BUS_PACKER_FMT_MIPI10,
-	CAM_COMMON_BUS_PACKER_FMT_MIPI12,
-	CAM_COMMON_BUS_PACKER_FMT_MIPI14,
-	CAM_COMMON_BUS_PACKER_FMT_MIPI20,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN_32_20BPP,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN24,
-	CAM_COMMON_BUS_PACKER_FMT_PLAIN48
-};
-
 static inline void cam_common_wr_bus_try_dump_pairs(
 	uint32_t **dump_addr, size_t *remaining_dump_size,
 	const uint32_t *pairs, size_t num_dwords,
@@ -108,6 +86,47 @@ static inline void cam_common_wr_bus_try_dump_pairs(
 		dump_addr, remaining_dump_size);
 	if (rc)
 		CAM_ERR(log_type, "ctx: %d dump failed rc: %d", ctx_id, rc);
+}
+
+static int cam_common_wr_bus_get_wm_for_res(
+	struct cam_common_wr_bus_hw_info *hw_info,
+	uint32_t csl_res,
+	struct cam_common_wr_bus_res_hw_info *out_info)
+{
+	uint64_t mask;
+	uint32_t plane;
+	int i;
+
+	if (!hw_info || !out_info)
+		return -EINVAL;
+
+	memset(out_info, 0, sizeof(*out_info));
+	out_info->csl_res = csl_res;
+	mask = hw_info->core_caps.valid_wm_client_mask;
+
+	while (mask) {
+		i = __ffs64(mask);
+		mask &= ~BIT_ULL(i);
+
+		if (hw_info->client_caps[i].csl_res != csl_res)
+			continue;
+
+		plane = hw_info->client_caps[i].plane_idx;
+		if (plane >= CAM_PACKET_MAX_PLANES)
+			continue;
+
+		if (plane != out_info->max_num_planes) {
+			CAM_ERR(hw_info->log_type,
+				"csl_res 0x%x: non-contiguous plane_idx %u (expected %u)",
+				csl_res, plane, out_info->max_num_planes);
+			return -EINVAL;
+		}
+
+		out_info->wm_idx[plane] = i;
+		out_info->max_num_planes = plane + 1;
+	}
+
+	return out_info->max_num_planes ? 0 : -ENODEV;
 }
 
 int cam_common_bus_wr_init_hw(uint32_t *bus_hdl)
@@ -330,6 +349,7 @@ uint32_t *cam_common_wr_bus_init(struct cam_common_wr_bus_hw_info *bus_info,
 	void __iomem *hw_base, uint32_t hw_idx)
 {
 	struct cam_common_wr_bus *wr_bus = NULL;
+	uint64_t wm_mask;
 	int i;
 
 	if (!bus_info || !hw_base) {
@@ -362,9 +382,21 @@ uint32_t *cam_common_wr_bus_init(struct cam_common_wr_bus_hw_info *bus_info,
 			&wr_bus->payload_list);
 	}
 
-	for (i = 0; i < CAM_COMMON_BUS_OUT_MAX; i++)
-		wr_bus->client_base[i] = bus_info->wr_bus_base + bus_info->client_reg_base +
+	wm_mask = bus_info->core_caps.valid_wm_client_mask;
+	while (wm_mask) {
+		i = __ffs64(wm_mask);
+		wm_mask &= ~BIT_ULL(i);
+		if (i >= CAM_COMMON_BUS_OUT_MAX) {
+			CAM_ERR(bus_info->log_type,
+				"%s[%d]: valid_wm_client_mask bit %d exceeds CAM_COMMON_BUS_OUT_MAX (%d)",
+				bus_info->hw_type, hw_idx, i, CAM_COMMON_BUS_OUT_MAX);
+			break;
+		}
+
+		wr_bus->client_base[i] = bus_info->wr_bus_base +
+			bus_info->client_reg_base +
 			(i * bus_info->client_reg_size);
+	}
 
 	/* Initialise the payload protection lock */
 	spin_lock_init(&wr_bus->payload_lock);
@@ -481,9 +513,6 @@ struct cam_common_wr_bus_hw_info *cam_common_wr_bus_get_caps(uint32_t *bus_hdl)
 		hw_info->client_caps[client_idx].num_ctxt =
 			query->client[client_idx].info.bits.client_cfg_num_context;
 
-		hw_info->client_caps[client_idx].supported_formats =
-			query->client[client_idx].linear_format.dword;
-
 		valid_client_mask &= ~BIT_ULL(client_idx);
 	}
 
@@ -531,13 +560,13 @@ uint32_t *cam_common_wr_bus_top_acquire(uint32_t *bus_hdl, uint32_t ctx_id)
 uint32_t cam_common_wr_bus_acquire(uint32_t *bus_ctx_hdl,
 	struct cam_common_wr_bus_acquire *acquire_info)
 {
-	int rc = 0, i;
+	int rc = 0;
 	uint32_t csl_res;
 	struct cam_common_wr_bus_res *res = NULL;
+	struct cam_common_wr_bus_res_hw_info res_hw_info = {0};
 	struct cam_common_wr_bus_context *ctx = NULL;
 	struct cam_common_wr_bus *wr_bus = NULL;
 	struct cam_common_wr_bus_hw_info *hw_info = NULL;
-	struct cam_common_wr_bus_res_hw_info *wr_hw_info = NULL;
 
 	if (!bus_ctx_hdl || !acquire_info) {
 		CAM_ERR(CAM_UTIL, "NULL input pointer(s): bus_ctx_hdl=%pK, acquire_info=%pK",
@@ -600,36 +629,12 @@ uint32_t cam_common_wr_bus_acquire(uint32_t *bus_ctx_hdl,
 		goto end;
 	}
 
-	for (i = 0; i < hw_info->num_out_res; i++) {
-		if (hw_info->out_hw_info[i].csl_res == csl_res) {
-			wr_hw_info = &hw_info->out_hw_info[i];
-			break;
-		}
-	}
-
-	if (!wr_hw_info) {
+	rc = cam_common_wr_bus_get_wm_for_res(hw_info, csl_res, &res_hw_info);
+	if (rc) {
 		CAM_ERR(hw_info->log_type,
 			"%s[%d]: Requested port %d not found in HW description",
 			hw_info->hw_type, wr_bus->hw_idx, csl_res);
-		rc = -EINVAL;
 		goto end;
-	}
-
-	for (i = 0; i < wr_hw_info->max_num_planes; i++) {
-		CAM_DBG(hw_info->log_type,
-			"Acquire validate WM plane=%d wm_idx=%u valid_wm_client_mask=0x%x",
-			i, wr_hw_info->wm_idx[i],
-			hw_info->core_caps.valid_wm_client_mask);
-
-		if (!(BIT(wr_hw_info->wm_idx[i]) & hw_info->core_caps.valid_wm_client_mask)) {
-			CAM_ERR(hw_info->log_type,
-				"%s[%d]: WM %d not valid for port %d (valid mask 0x%X)",
-				hw_info->hw_type, wr_bus->hw_idx,
-				wr_hw_info->wm_idx[i], csl_res,
-				hw_info->core_caps.valid_wm_client_mask);
-			rc = -EINVAL;
-			goto end;
-		}
 	}
 
 	res = CAM_MEM_ZALLOC(sizeof(struct cam_common_wr_bus_res), GFP_KERNEL);
@@ -1158,7 +1163,6 @@ static int cam_common_wr_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 			ctx->bus_hdl->hw_info->hw_type, ctx->bus_hdl->hw_idx,
 			ctx->ctx_id, wr_hw_info->csl_res, i, stream_plane_cfg->image_stride);
 
-
 		val = cam_common_wr_get_unpacker_fmt(stream_plane_cfg->format, i,
 			ctx->bus_hdl->hw_info->log_type);
 		if (cam_common_wr_get_unpacker_alignment(stream_plane_cfg->format,
@@ -1367,7 +1371,6 @@ static int cam_common_wr_bus_ubwc_update(uint32_t *bus_ctx_hdl,
 		wm_idx = wr_hw_info->wm_idx[i];
 		client_base = ctx->bus_hdl->client_base[wm_idx];
 
-		/* Program h_init for image_cfg_1 */
 		if (ubwc_planar_cfg->h_init) {
 			CAM_WR_BUS_ADD_REG_VAL_PAIR(reg_val_info->reg_val_pair,
 				MAX_REG_VAL_PAIR_SIZE, j,
@@ -1687,6 +1690,15 @@ static int cam_common_wr_bus_disable_all_wm(uint32_t *bus_ctx_hdl,
 	valid_mask = wr_bus->hw_info->core_caps.valid_wm_client_mask;
 	while (valid_mask) {
 		client_idx = __ffs64(valid_mask);
+		valid_mask &= ~BIT_ULL(client_idx);
+		if (client_idx >= CAM_COMMON_BUS_OUT_MAX) {
+			CAM_ERR(wr_bus->hw_info->log_type,
+				"%s[%d]: ctx %d valid_wm_client_mask bit %d exceeds CAM_COMMON_BUS_OUT_MAX (%d)",
+				wr_bus->hw_info->hw_type, wr_bus->hw_idx,
+				ctx->ctx_id, client_idx, CAM_COMMON_BUS_OUT_MAX);
+			break;
+		}
+
 		client_base = ctx->bus_hdl->client_base[client_idx];
 		if (j + 2 > ARRAY_SIZE(regval_pair)) {
 			CAM_ERR(wr_bus->hw_info->log_type,
@@ -1698,7 +1710,6 @@ static int cam_common_wr_bus_disable_all_wm(uint32_t *bus_ctx_hdl,
 
 		regval_pair[j++] = client_base + wr_bus->hw_info->bus_client_reg->core_cfg;
 		regval_pair[j++] = 0;
-		valid_mask &= ~BIT_ULL(client_idx);
 		CAM_DBG(wr_bus->hw_info->log_type, "%s[%d]: Disabling client %d ctx %d",
 			wr_bus->hw_info->hw_type, wr_bus->hw_idx,
 			client_idx, ctx->ctx_id);
@@ -1740,7 +1751,7 @@ static int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
 	unsigned long ctxt_mask;
 	struct cam_common_wr_bus_context *ctx = NULL;
 	struct cam_common_wr_bus *wr_bus = NULL;
-	struct cam_common_wr_bus_res_hw_info *wr_hw_info = NULL;
+	struct cam_common_wr_bus_res_hw_info wr_hw_info = {0};
 	struct cam_common_wr_bus_res *res = NULL;
 	struct cam_common_bus_pass_cfg *pass_cfg = NULL;
 	struct cam_common_bus_pass_cfg *it = NULL;
@@ -1769,19 +1780,18 @@ static int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
 		return -ENODEV;
 	}
 
-	for (i = 0; i < wr_bus->hw_info->num_out_res; i++) {
-		if (wr_bus->hw_info->out_hw_info[i].csl_res == port_cfg->res_id) {
-			wr_hw_info = &wr_bus->hw_info->out_hw_info[i];
-			break;
-		}
-	}
-
 	/*
 	 * Every (pass_idx, single hw_ctxt) is a distinct pass_cfg. A wide-mask
 	 * blob (mask covers multiple ctxts) creates one pass_cfg per set bit.
 	 * hw_ctxt_mask == 0 is acceptable here to make it compatible with non-mc clients
 	 */
 	ctxt_mask = port_cfg->hw_ctxt_mask;
+
+	/* Pack wr_hw_info from client_caps in the header */
+	rc = cam_common_wr_bus_get_wm_for_res(wr_bus->hw_info, port_cfg->res_id,
+		&wr_hw_info);
+	if (rc)
+		return rc;
 
 	do {
 		if (ctxt_mask) {
@@ -1827,19 +1837,19 @@ static int cam_common_wr_bus_wm_update(uint32_t *bus_ctx_hdl,
 		for (i = 0; i < port_cfg->num_valid_cfg; i++) {
 			if (port_cfg->cfg[i].cfg_type == CAM_COMMON_SYS_CACHE_CFG_TYPE)
 				rc = cam_common_wr_bus_syscache_update(bus_ctx_hdl,
-					&port_cfg->cfg[i], pass_cfg, wr_hw_info);
+					&port_cfg->cfg[i], pass_cfg, &wr_hw_info);
 			else if (port_cfg->cfg[i].cfg_type == CAM_COMMON_STREAM_CFG_TYPE)
 				rc = cam_common_wr_bus_streamcfg_update(bus_ctx_hdl,
-					&port_cfg->cfg[i], pass_cfg, wr_hw_info);
+					&port_cfg->cfg[i], pass_cfg, &wr_hw_info);
 			else if (port_cfg->cfg[i].cfg_type == CAM_COMMON_STRIPE_CFG_TYPE)
 				rc = cam_common_wr_bus_stripe_update(bus_ctx_hdl,
-					&port_cfg->cfg[i], pass_cfg, wr_hw_info);
+					&port_cfg->cfg[i], pass_cfg, &wr_hw_info);
 			else if (port_cfg->cfg[i].cfg_type == CAM_COMMON_UBWC_CFG_TYPE)
 				rc = cam_common_wr_bus_ubwc_update(bus_ctx_hdl,
-					&port_cfg->cfg[i], pass_cfg, wr_hw_info);
+					&port_cfg->cfg[i], pass_cfg, &wr_hw_info);
 			else if (port_cfg->cfg[i].cfg_type == CAM_COMMON_HFR_CFG_TYPE)
 				rc = cam_common_wr_bus_hfr_update(bus_ctx_hdl,
-					&port_cfg->cfg[i], pass_cfg, wr_hw_info);
+					&port_cfg->cfg[i], pass_cfg, &wr_hw_info);
 			else
 				CAM_ERR(ctx->bus_hdl->hw_info->log_type,
 					"%s[%d]: ctx: %d cfg %d not supported",
@@ -1998,7 +2008,7 @@ static int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 	uint32_t frame_incr = 0;
 	struct cam_common_wr_bus_context *ctx          = NULL;
 	struct cam_common_wr_bus *wr_bus       = NULL;
-	struct cam_common_wr_bus_res_hw_info *wr_hw_info   = NULL;
+	struct cam_common_wr_bus_res_hw_info wr_hw_info = {0};
 	struct cam_cdm_utils_ops *cdm_util_ops = NULL;
 	struct cam_common_wr_bus_res *res          = NULL;
 	struct cam_common_bus_pass_cfg *pass_cfg     = NULL;
@@ -2023,14 +2033,9 @@ static int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 		return -EINVAL;
 	}
 
-	for (i = 0; i < wr_bus->hw_info->num_out_res; i++) {
-		if (wr_bus->hw_info->out_hw_info[i].csl_res == io_update->csl_res) {
-			wr_hw_info = &wr_bus->hw_info->out_hw_info[i];
-			break;
-		}
-	}
-
-	if (!wr_hw_info) {
+	rc = cam_common_wr_bus_get_wm_for_res(wr_bus->hw_info, io_update->csl_res,
+		&wr_hw_info);
+	if (rc) {
 		CAM_ERR(wr_bus->hw_info->log_type,
 			"%s[%d]: ctx: %d HW info for CSL resource 0x%x not found",
 			wr_bus->hw_info->hw_type, wr_bus->hw_idx,
@@ -2038,11 +2043,11 @@ static int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 		return -EINVAL;
 	}
 
-	if (io_update->num_planes > wr_hw_info->max_num_planes) {
+	if (io_update->num_planes > wr_hw_info.max_num_planes) {
 		CAM_ERR(wr_bus->hw_info->log_type,
 			"%s[%d]: ctx: %d num_planes %d exceeds max %d for CSL resource 0x%x",
 			wr_bus->hw_info->hw_type, wr_bus->hw_idx,
-			ctx->ctx_id, io_update->num_planes, wr_hw_info->max_num_planes,
+			ctx->ctx_id, io_update->num_planes, wr_hw_info.max_num_planes,
 			io_update->csl_res);
 		return -EINVAL;
 	}
@@ -2256,7 +2261,7 @@ static int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 	}
 
 	for (i = 0; i < io_update->num_planes; i++) {
-		client_base = ctx->bus_hdl->client_base[wr_hw_info->wm_idx[i]];
+		client_base = ctx->bus_hdl->client_base[wr_hw_info.wm_idx[i]];
 
 		if (io_update->plane_io[i].valid_addr_mask & BIT(CAM_COMMON_WR_BUS_IMAGE_ADDR)) {
 			img_offset = CAM_36BIT_INTF_GET_IOVA_OFFSET(
@@ -2329,7 +2334,7 @@ static int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
 				io_update->plane_io[i].slice_height);
 		}
 
-		if (wr_bus->hw_info->client_caps[wr_hw_info->wm_idx[i]].cntxt_cfg_except) {
+		if (wr_bus->hw_info->client_caps[wr_hw_info.wm_idx[i]].cntxt_cfg_except) {
 			regval_pair[j++] = client_base +
 				wr_bus->hw_info->bus_client_reg->ctxt_cfg;
 			regval_pair[j++] = io_update->hw_ctxt_id_mask;
@@ -2375,7 +2380,7 @@ static int cam_common_wr_bus_init_cfg(uint32_t *bus_ctx_hdl,
 	struct cam_common_wr_bus_context     *ctx = NULL;
 	struct cam_common_wr_bus             *wr_bus = NULL;
 	struct cam_common_wr_bus_hw_info     *hw_info = NULL;
-	struct cam_common_wr_bus_res_hw_info *wr_hw_info = NULL;
+	struct cam_common_wr_bus_res_hw_info  wr_hw_info = {0};
 	struct cam_common_wr_bus_res         *res = NULL;
 	struct cam_cdm_utils_ops             *cdm_util_ops = NULL;
 	uint32_t regval_pair[CAM_COMMON_BUS_OUT_MAX * 4] = {0};
@@ -2409,6 +2414,14 @@ static int cam_common_wr_bus_init_cfg(uint32_t *bus_ctx_hdl,
 	while (valid_mask) {
 		client_idx = __ffs64(valid_mask);
 		valid_mask &= ~BIT_ULL(client_idx);
+		if (client_idx >= CAM_COMMON_BUS_OUT_MAX) {
+			CAM_ERR(hw_info->log_type,
+				"%s[%d]: ctx %d valid_wm_client_mask bit %d exceeds CAM_COMMON_BUS_OUT_MAX (%d)",
+				hw_info->hw_type, wr_bus->hw_idx, ctx->ctx_id,
+				client_idx, CAM_COMMON_BUS_OUT_MAX);
+			break;
+		}
+
 		if (!hw_info->client_caps[client_idx].ctxt_preinit)
 			continue;
 
@@ -2434,16 +2447,14 @@ static int cam_common_wr_bus_init_cfg(uint32_t *bus_ctx_hdl,
 			continue;
 
 		mask = res->acquired_hw_ctx_mask;
-		wr_hw_info = NULL;
-		for (i = 0; i < hw_info->num_out_res; i++) {
-			if (hw_info->out_hw_info[i].csl_res == res->csl_res) {
-				wr_hw_info = &hw_info->out_hw_info[i];
-				break;
-			}
+		if (cam_common_wr_bus_get_wm_for_res(hw_info, res->csl_res,
+			&wr_hw_info)) {
+			CAM_ERR(hw_info->log_type,
+				"%s[%d]: ctx: %d HW info for resource 0x%x not found",
+				hw_info->hw_type, wr_bus->hw_idx,
+				ctx->ctx_id, res->csl_res);
+			return -ENODEV;
 		}
-
-		if (!wr_hw_info)
-			continue;
 
 		for_each_set_bit(ctx_bit, &mask, BITS_PER_TYPE(uint32_t)) {
 			if (j + 2 > ARRAY_SIZE(regval_pair)) {
@@ -2457,8 +2468,8 @@ static int cam_common_wr_bus_init_cfg(uint32_t *bus_ctx_hdl,
 			regval_pair[j++] = hw_info->wr_bus_base + ctxt_sel_off;
 			regval_pair[j++] = ctx_bit << ctxt_sel_shift;
 
-			for (i = 0; i < wr_hw_info->max_num_planes; i++) {
-				client_idx = wr_hw_info->wm_idx[i];
+			for (i = 0; i < wr_hw_info.max_num_planes; i++) {
+				client_idx = wr_hw_info.wm_idx[i];
 				if (!hw_info->client_caps[client_idx].mc_based &&
 					!hw_info->client_caps[client_idx].cntxt_cfg_except)
 					continue;
@@ -2717,20 +2728,29 @@ int cam_common_wr_bus_get_res_for_mid(
 	struct cam_common_wr_bus_hw_info *hw_info,
 	uint32_t mid, uint32_t *out_res_id)
 {
-	int i, plane, j;
-	uint32_t client_idx;
+	int i, j;
+	uint64_t mask;
+	uint32_t meta_mid, img_mid;
 
 	if (!hw_info || !out_res_id)
 		return -EINVAL;
 
-	for (i = 0; i < hw_info->num_out_res; i++) {
-		for (plane = 0; plane < hw_info->out_hw_info[i].max_num_planes; plane++) {
-			client_idx = hw_info->out_hw_info[i].wm_idx[plane];
-			for (j = 0; j < hw_info->client_caps[client_idx].num_mid; j++) {
-				if (hw_info->client_caps[client_idx].mid[j] == mid) {
-					*out_res_id = hw_info->out_hw_info[i].csl_res;
-					return 0;
-				}
+	mask = hw_info->core_caps.valid_wm_client_mask;
+
+	while (mask) {
+		i = __ffs64(mask);
+		mask &= ~BIT_ULL(i);
+
+		if (!hw_info->client_caps[i].mid)
+			continue;
+
+		for (j = 0; j < hw_info->client_caps[i].num_mid; j++) {
+			meta_mid = hw_info->client_caps[i].mid[j] >> 16;
+			img_mid  = hw_info->client_caps[i].mid[j] & 0xFFFF;
+
+			if (img_mid == mid || meta_mid == mid) {
+				*out_res_id = hw_info->client_caps[i].csl_res;
+				return 0;
 			}
 		}
 	}

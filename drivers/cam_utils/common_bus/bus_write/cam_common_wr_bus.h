@@ -61,6 +61,35 @@ enum common_wr_bus_debug_types {
 	CAM_COMMON_WR_BUS_DUMP_DEBUG
 };
 
+/*
+ * enum cam_common_bus_packer_format - Packer format register values.
+ * Values are written directly to the WM packer config register, so the
+ * ordering must match the hardware encoding. HW description tables use
+ * these to populate supported_pack_formats per WM client.
+ */
+enum cam_common_bus_packer_format {
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_128,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_32,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_64,
+	CAM_COMMON_BUS_PACKER_FMT_TP_10,
+	CAM_COMMON_BUS_PACKER_FMT_MIPI10,
+	CAM_COMMON_BUS_PACKER_FMT_MIPI12,
+	CAM_COMMON_BUS_PACKER_FMT_MIPI14,
+	CAM_COMMON_BUS_PACKER_FMT_MIPI20,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_32_20BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN24,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN48,
+	CAM_COMMON_BUS_PACKER_FMT_MAX,
+};
+
 enum cam_common_wr_bus_comp_grp_type {
 	CAM_COMMON_WR_BUS_COMP_GRP_0 = 0,
 	CAM_COMMON_WR_BUS_COMP_GRP_1,
@@ -325,26 +354,30 @@ struct cam_common_wr_bus_reg_offset_bus_client {
 /*
  * struct cam_common_wr_bus_client_hw_caps:
  *
- * @Brief:                 Structure holding the client caps
- * @supported_formats:     Bitmap of supported formats
- * @pid_mask:              Producer/pipeline routing mask
- * @mid:                   MID array
- * @max_width:             Maximum width supported by client
- * @max_height:            Maximum height supported by client
- * @source_group:          Source group of the client
- * @num_mid:               Count of MIDs
- * @num_ctxt:              Number of hw contexts
- * @comp_group:            Composite group of client
- * @early_done_mask:       Early-done irq mask for the client
- * @is_ubwc_supported:     Flag to indicate if UBWC is supported
- * @mc_based:              Client is multi-context based
- * @cntxt_cfg_except:      Client requires context config exception handling
- * @ctxt_preinit:          Client needs static ctxt_cfg
+ * @Brief:                  Structure holding the client caps
+ * @supported_pack_formats: Bitmap of supported packer formats
+ * @pid_mask:               Producer/pipeline routing mask
+ * @mid:                    MID array
+ * @csl_res:                CSL resource ID this client belongs to
+ * @plane_idx:              Plane index within the resource (0 for Y, 1 for UV, etc.)
+ * @max_width:              Maximum width supported by client
+ * @max_height:             Maximum height supported by client
+ * @source_group:           Source group of the client
+ * @num_mid:                Count of MIDs
+ * @num_ctxt:               Number of hw contexts
+ * @comp_group:             Composite group of client
+ * @early_done_mask:        Early-done irq mask for the client
+ * @is_ubwc_supported:      Flag to indicate if UBWC is supported
+ * @mc_based:               Client is multi-context based
+ * @cntxt_cfg_except:       Client requires context config exception handling
+ * @ctxt_preinit:           Client needs static ctxt_cfg
  */
 struct cam_common_wr_bus_client_hw_caps {
-	uint64_t                                 supported_formats;
+	uint64_t                                 supported_pack_formats;
 	uint64_t                                 pid_mask;
 	uint32_t                                *mid;
+	uint32_t                                 csl_res;
+	uint32_t                                 plane_idx;
 	uint32_t                                 max_width;
 	uint32_t                                 max_height;
 	uint32_t                                 source_group;
@@ -665,7 +698,6 @@ struct cam_common_wr_bus_shift_mask_info {
  * @Brief:                 HW register info for entire Bus
  * @common_reg:            Register offsets for common registers
  * @bus_client_reg:        Register offsets for client specific registers
- * @out_hw_info:           Information of output resources
  * @shift_mask_info:       Shift and mask information
  * @bus_err_desc:          Bus error irq descriptor table
  * @core_caps:             Bus top level capabilities
@@ -682,13 +714,11 @@ struct cam_common_wr_bus_shift_mask_info {
  * @lossy_mode_val:        Per-platform HW register values for UBWC lossy mode
  * @ubwc_cfa_format_val:   Per-platform HW register values for UBWC CFA format
  * @version:               Version of structure
- * @hw_idx:                Index of core HW
  * @wr_bus_base:           Offset of bus in core
  * @client_reg_base:       Client register base
  * @client_reg_size:       Size of client specific register space
  * @num_cons_err:          Number of possible constraint errors
  * @out_res_base:          Base out resource
- * @num_out_res:           Number of output resources supported
  * @num_bus_errors:        Number of bus error irq descriptors
  * @num_comp_grp:          Number of composite groups supported
  * @query_sel_val:         Value to write into DMI selector register to trigger HW query
@@ -700,11 +730,10 @@ struct cam_common_wr_bus_shift_mask_info {
 struct cam_common_wr_bus_hw_info {
 	struct cam_common_wr_bus_reg_offset_common     *common_reg;
 	struct cam_common_wr_bus_reg_offset_bus_client *bus_client_reg;
-	struct cam_common_wr_bus_res_hw_info           *out_hw_info;
 	struct cam_common_wr_bus_shift_mask_info       *shift_mask_info;
 	struct cam_common_wr_bus_err_irq_desc          *bus_err_desc;
 	struct cam_common_wr_bus_core_hw_caps           core_caps;
-	struct cam_common_wr_bus_client_hw_caps         client_caps[CAM_COMMON_BUS_OUT_MAX];
+	struct cam_common_wr_bus_client_hw_caps        *client_caps;
 	struct cam_common_wr_constraint_error_info      cons_err[CAM_COMMMON_WR_BUS_CONS_ERR_MAX];
 	uint64_t                                        log_type;
 	uint32_t                                        comp_done_mask[
@@ -722,13 +751,11 @@ struct cam_common_wr_bus_hw_info {
 	uint32_t                                        ubwc_cfa_format_val[
 							CAM_COMMON_WR_BUS_UBWC_CFA_FORMAT_NUM];
 	uint32_t                                        version;
-	uint32_t                                        hw_idx;
 	uint32_t                                        wr_bus_base;
 	uint32_t                                        client_reg_base;
 	uint32_t                                        client_reg_size;
 	uint32_t                                        num_cons_err;
 	uint32_t                                        out_res_base;
-	uint32_t                                        num_out_res;
 	uint32_t                                        num_bus_errors;
 	uint32_t                                        num_comp_grp;
 	uint32_t                                        query_sel_val;

@@ -664,26 +664,30 @@ static struct cam_common_wr_bus_shift_mask_info wr_bus_shift_masks = {
 	.hw_ctxt_shift = 16,
 };
 
-static struct cam_common_wr_bus_res_hw_info cpp_out_hw_info[] = {
+static struct cam_common_wr_bus_client_hw_caps cpp_wr_client_caps[] = {
 	{
+		/* Client 0 - Full Y */
 		.csl_res = CAM_CPP_OUT_RES_FULL,
-		.max_num_planes = 2,
-		.wm_idx = {0, 1},
+		.plane_idx = 0,
+		.is_ubwc_supported = true,
 	},
 	{
+		/* Client 1 - Full C */
+		.csl_res = CAM_CPP_OUT_RES_FULL,
+		.plane_idx = 1,
+		.is_ubwc_supported = true,
+	},
+	{
+		/* Client 2 - STATS_GRID */
 		.csl_res = CAM_CPP_OUT_RES_GRID_STATS,
-		.max_num_planes = 1,
-		.wm_idx = {2},
 	},
 	{
+		/* Client 3 - STATS_FRAME */
 		.csl_res = CAM_CPP_OUT_RES_FRAME_STATS,
-		.max_num_planes = 1,
-		.wm_idx = {3},
 	},
 	{
+		/* Client 4 - STATS_GRID_2 */
 		.csl_res = CAM_CPP_OUT_RES_GRID_2_STATS,
-		.max_num_planes = 1,
-		.wm_idx = {4},
 	},
 };
 
@@ -722,70 +726,7 @@ static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
 		.p012_uv    = 1, .g016_y     = 1,
 		.g016_uv    = 1, .bayer16    = 1,
 	},
-	.out_hw_info = cpp_out_hw_info,
-	.num_out_res = ARRAY_SIZE(cpp_out_hw_info),
-	.client_caps = {
-		{
-			/* Client 0 - Full Y */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  true,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-		{
-			/* Client 1 - Full C */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  true,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-		{
-			/* Client 2 - STATS_GRID */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  false,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-		{
-			/* Client 3 - STATS_FRAME */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  false,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-		{
-			/* Client 4 - STATS_GRID_2 */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  false,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-	},
+	.client_caps = cpp_wr_client_caps,
 	.num_cons_err = 32,
 	.cons_err = {
 		{
