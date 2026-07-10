@@ -2251,6 +2251,54 @@ static int cam_ife_csid_ver2_config_sensor_analyzer(
 	return 0;
 }
 
+/*
+ * Dump the configured VC/DT (all multi-vc-dt groups) of every streaming path,
+ * along with its master/slave role. Called on any CSID error to aid debug.
+ */
+static void cam_ife_csid_hw_ver2_dump_path_vc_dt(
+	struct cam_ife_csid_ver2_hw *csid_hw)
+{
+	struct cam_ife_csid_ver2_path_data     *path_data;
+	struct cam_ife_csid_ver2_reg_info      *csid_reg;
+	struct cam_ife_csid_ver2_path_reg_info *path_reg;
+	struct cam_ife_csid_cid_data           *cid_data;
+	struct cam_isp_resource_node           *path;
+	int                                     i, j;
+
+	csid_reg = (struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
+
+	for (i = 0; i < CAM_IFE_PIX_PATH_RES_MAX; i++) {
+		path = &csid_hw->path_res[i];
+
+		/* Only dump paths that are actively streaming */
+		if (!path->res_priv ||
+			path->res_state != CAM_ISP_RESOURCE_STATE_STREAMING)
+			continue;
+
+		path_data = (struct cam_ife_csid_ver2_path_data *)path->res_priv;
+		if (path_data->path_cfg.cid >= CAM_IFE_CSID_CID_MAX)
+			continue;
+
+		path_reg = csid_reg->path_reg[path->res_id];
+		cid_data = &csid_hw->cid_data[path_data->path_cfg.cid];
+
+		for (j = 0; j < CAM_IFE_CSID_MULTI_VC_DT_GRP_MAX; j++) {
+			if (!cid_data->vc_dt[j].valid)
+				continue;
+
+			CAM_INFO(CAM_ISP,
+				"CSID[%u] res [id: %d name: %s] %s cid: %u grp: %d VC: %u DT: 0x%x",
+				csid_hw->hw_intf->hw_idx, path->res_id, path->res_name,
+				(path_reg && (path_reg->capabilities &
+					CAM_IFE_CSID_CAP_CONFIGURABLE_MASTER)) ? "MASTER" :
+				(path_reg && (path_reg->capabilities &
+					CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE)) ? "SLAVE" : "-",
+				path_data->path_cfg.cid, j,
+				cid_data->vc_dt[j].vc, cid_data->vc_dt[j].dt);
+		}
+	}
+}
+
 static int cam_ife_csid_ver2_handle_event_err(
 	struct cam_ife_csid_ver2_hw  *csid_hw,
 	uint32_t                      irq_status,
@@ -2318,6 +2366,9 @@ static int cam_ife_csid_ver2_handle_event_err(
 				"csid[%u] Rx Err: 0x%x status 0x%x",
 				csid_hw->hw_intf->hw_idx, err_type, irq_status);
 		}
+
+		/* Dump VC/DT of all streaming paths for any CSID error */
+		cam_ife_csid_hw_ver2_dump_path_vc_dt(csid_hw);
 	}
 
 	evt.in_core_idx = cam_ife_csid_ver2_input_core_to_hw_idx(csid_hw->top_cfg.input_core_type);
@@ -5210,6 +5261,81 @@ end:
 	return rc;
 }
 
+/*
+ * Return the cid_data for an acquired path, or NULL. A path is considered
+ * acquired once it is reserved (cid is assigned at reserve time) and carries
+ * valid private data.
+ */
+static struct cam_ife_csid_cid_data *cam_ife_csid_hw_ver2_get_path_cid_data(
+	struct cam_ife_csid_ver2_hw *csid_hw, uint32_t res_id)
+{
+	struct cam_isp_resource_node       *res = &csid_hw->path_res[res_id];
+	struct cam_ife_csid_ver2_path_data *path_data;
+
+	if (!res->res_priv || res->res_state < CAM_ISP_RESOURCE_STATE_RESERVED)
+		return NULL;
+
+	path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
+	if (path_data->path_cfg.cid >= CAM_IFE_CSID_CID_MAX)
+		return NULL;
+
+	return &csid_hw->cid_data[path_data->path_cfg.cid];
+}
+
+/* True if 'res_id' is a configurable HDR slave on this HW. */
+static bool cam_ife_csid_hw_ver2_is_cfg_slave(
+	struct cam_ife_csid_ver2_hw *csid_hw, uint32_t res_id)
+{
+	struct cam_ife_csid_ver2_reg_info      *csid_reg =
+		(struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
+	struct cam_ife_csid_ver2_path_reg_info *path_reg = csid_reg->path_reg[res_id];
+
+	return path_reg &&
+		(path_reg->capabilities & CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE);
+}
+
+/*
+ * Return true if master and slave differ on the VC of any multi-vc-dt group
+ * index where both have a valid entry. Multi-vc-dt may populate groups 0..3.
+ */
+static bool cam_ife_csid_hw_ver2_vc_mismatch(
+	struct cam_ife_csid_cid_data *master_cid,
+	struct cam_ife_csid_cid_data *slave_cid)
+{
+	int i;
+
+	for (i = 0; i < CAM_IFE_CSID_MULTI_VC_DT_GRP_MAX; i++) {
+		if (!master_cid->vc_dt[i].valid || !slave_cid->vc_dt[i].valid)
+			continue;
+
+		if (master_cid->vc_dt[i].vc != slave_cid->vc_dt[i].vc)
+			return true;
+	}
+
+	return false;
+}
+
+/*
+ * A configurable RDI slave needs master/slave config only when RDI0 and that
+ * slave are acquired with a per-index VC mismatch.
+ */
+static bool cam_ife_csid_hw_ver2_rdi_slave_vc_mismatch(
+	struct cam_ife_csid_ver2_hw *csid_hw, uint32_t slave_res_id)
+{
+	struct cam_ife_csid_cid_data *master_cid, *slave_cid;
+
+	if (!cam_ife_csid_hw_ver2_is_cfg_slave(csid_hw, slave_res_id))
+		return false;
+
+	master_cid = cam_ife_csid_hw_ver2_get_path_cid_data(csid_hw,
+			CAM_IFE_PIX_PATH_RES_RDI_0);
+	slave_cid  = cam_ife_csid_hw_ver2_get_path_cid_data(csid_hw, slave_res_id);
+	if (!master_cid || !slave_cid)
+		return false;
+
+	return cam_ife_csid_hw_ver2_vc_mismatch(master_cid, slave_cid);
+}
+
 static bool cam_ife_csid_hw_ver2_use_master_slave_cfg(
 		struct cam_ife_csid_ver2_hw *csid_hw,
 		uint32_t res_id)
@@ -5227,9 +5353,9 @@ static bool cam_ife_csid_hw_ver2_use_master_slave_cfg(
 
 	switch (res_id) {
 	case CAM_IFE_PIX_PATH_RES_RDI_0:
-		if (path_reg->use_master_slave_default || path_data->path_cfg.is_aeb_en ||
-			path_data->path_cfg.sfe_shdr || csid_hw->flags.rdi_lcr_en)
+		if (path_reg->use_master_slave_default)
 			ret = true;
+
 		break;
 	case CAM_IFE_PIX_PATH_RES_RDI_1:
 	case CAM_IFE_PIX_PATH_RES_RDI_2:
@@ -5238,11 +5364,15 @@ static bool cam_ife_csid_hw_ver2_use_master_slave_cfg(
 		if (path_data->path_cfg.is_aeb_en || path_data->path_cfg.sfe_shdr ||
 			path_reg->use_master_slave_default)
 			ret = true;
+		else if (cam_ife_csid_hw_ver2_rdi_slave_vc_mismatch(csid_hw, res_id))
+			ret = true;
+
 		break;
 	case CAM_IFE_PIX_PATH_RES_PPP:
 	case CAM_IFE_PIX_PATH_RES_PPP_1:
 		if (csid_hw->flags.rdi_lcr_en || path_reg->use_master_slave_default)
 			ret = true;
+
 		break;
 	default:
 		break;

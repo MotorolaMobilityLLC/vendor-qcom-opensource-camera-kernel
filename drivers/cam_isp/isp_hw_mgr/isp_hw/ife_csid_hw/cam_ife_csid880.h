@@ -659,7 +659,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.path_frame_id                    = 0x0C00,
 
 		/* configurations */
-		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.resume_frame_boundary            = 1,
 		.start_mode_shift                 = 2,
 		.start_mode_internal              = 0x0,
@@ -770,7 +771,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_MASTER,
 		.start_mode_internal              = 0x0,
 		.start_mode_global                = 0x1,
 		.start_mode_shift                 = 2,
@@ -804,6 +806,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.pix_store_en_shift_val           = 10,
 		.sof_retiming_dis_shift           = 5,
 		.default_out_format               = CAM_FORMAT_PLAIN16_16,
+		.use_master_slave_default         = true,
 };
 
 static struct cam_ife_csid_ver2_path_reg_info
@@ -881,7 +884,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.start_mode_internal              = 0x0,
 		.start_mode_global                = 0x1,
 		.start_mode_shift                 = 2,
@@ -991,7 +995,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.start_mode_internal              = 0x0,
 		.start_mode_global                = 0x1,
 		.start_mode_shift                 = 2,

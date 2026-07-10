@@ -737,6 +737,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.top_irq_mask                     = {0x100,},
 		.epoch0_shift_val                 = 16,
 		.epoch1_shift_val                 = 0,
+		.capabilities                     = CAM_IFE_CSID_CAP_CONFIGURABLE_MASTER,
+		.use_master_slave_default         = true,
 };
 
 static struct cam_ife_csid_ver2_path_reg_info
@@ -835,6 +837,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.top_irq_mask                     = {0x200,},
 		.epoch0_shift_val                 = 16,
 		.epoch1_shift_val                 = 0,
+		.capabilities                     = CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 };
 
 static struct cam_ife_csid_ver2_path_reg_info
@@ -933,6 +936,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.top_irq_mask                     = {0x400,},
 		.epoch0_shift_val                 = 16,
 		.epoch1_shift_val                 = 0,
+		.capabilities                     = CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 };
 
 static struct cam_ife_csid_ver2_path_reg_info

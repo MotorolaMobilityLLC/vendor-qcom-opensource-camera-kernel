@@ -833,7 +833,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.debug_sim_monitor                = 0x0D14,
 
 		/* configurations */
-		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.resume_frame_boundary            = 1,
 		.start_mode_shift                 = 2,
 		.start_mode_internal              = 0x0,
@@ -974,7 +975,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_MASTER,
 		.rup_mask                         = 0x100,
 		.aup_mask                         = 0x100,
 		.rup_aup_set_mask                 = 0x1,
@@ -998,7 +1000,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.rup_mask                         = 0x200,
 		.aup_mask                         = 0x200,
 		.rup_aup_set_mask                 = 0x1,
@@ -1020,7 +1023,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.rup_mask                         = 0x400,
 		.aup_mask                         = 0x400,
 		.rup_aup_set_mask                 = 0x1,
