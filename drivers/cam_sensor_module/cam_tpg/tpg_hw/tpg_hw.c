@@ -649,6 +649,7 @@ int tpg_hw_dump_status(struct tpg_hw *hw)
 	case TPG_HW_VERSION_1_3:
 	case TPG_HW_VERSION_1_3_1:
 	case TPG_HW_VERSION_1_4:
+	case TPG_HW_VERSION_VIRTUAL:
 		if (hw->hw_info->ops->dump_status)
 			hw->hw_info->ops->dump_status(hw, NULL);
 		break;
@@ -875,6 +876,7 @@ int tpg_hw_start(struct tpg_hw *hw)
 	switch (hw->hw_info->version) {
 	case TPG_HW_VERSION_1_0:
 	case TPG_HW_VERSION_1_1:
+	case TPG_HW_VERSION_VIRTUAL:
 		if (hw->hw_info->ops->start)
 			hw->hw_info->ops->start(hw, NULL);
 		break;
@@ -936,6 +938,8 @@ int tpg_hw_stop(struct tpg_hw *hw)
 		tpg_hw_free_active_requests_locked(hw);
 		hw->last_flush_req = REQUEST_ID_UNSET;
 		hw->settings_update = 0;
+		break;
+	case TPG_HW_VERSION_VIRTUAL:
 		break;
 	default:
 		CAM_ERR(CAM_TPG, "TPG[%d] Unsupported HW Version",
@@ -1029,6 +1033,7 @@ int tpg_hw_acquire(struct tpg_hw *hw,
 	case TPG_HW_VERSION_1_3:
 	case TPG_HW_VERSION_1_3_1:
 	case TPG_HW_VERSION_1_4:
+	case TPG_HW_VERSION_VIRTUAL:
 		// Start Cpas and enable required clocks
 		break;
 	default:
@@ -1056,6 +1061,7 @@ int tpg_hw_release(struct tpg_hw *hw)
 	case TPG_HW_VERSION_1_3:
 	case TPG_HW_VERSION_1_3_1:
 	case TPG_HW_VERSION_1_4:
+	case TPG_HW_VERSION_VIRTUAL:
 		break;
 	default:
 		CAM_ERR(CAM_TPG, "TPG[%d] Unsupported HW Version",
@@ -1139,6 +1145,8 @@ static int tpg_hw_configure_init_settings(
 				hw->hw_idx, rc);
 		}
 		break;
+	case TPG_HW_VERSION_VIRTUAL:
+		break;
 	default:
 		CAM_ERR(CAM_TPG, "TPG[%d] Unsupported HW Version",
 			hw->hw_idx);
@@ -1182,6 +1190,8 @@ static int tpg_hw_configure_init_settings_v3(
 			CAM_ERR(CAM_TPG, "TPG[%d] hw init failed %d",
 				hw->hw_idx, rc);
 		}
+		break;
+	case TPG_HW_VERSION_VIRTUAL:
 		break;
 	default:
 		CAM_ERR(CAM_TPG, "TPG[%d] Unsupported HW Version",

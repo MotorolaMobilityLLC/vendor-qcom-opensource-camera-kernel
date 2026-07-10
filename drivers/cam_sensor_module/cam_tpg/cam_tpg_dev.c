@@ -11,6 +11,7 @@
 #include "tpg_hw/tpg_hw_v_1_2/tpg_hw_v_1_2_data.h"
 #include "tpg_hw/tpg_hw_v_1_3/tpg_hw_v_1_3_data.h"
 #include "tpg_hw/tpg_hw_v_1_4/tpg_hw_v_1_4_data.h"
+#include "tpg_hw/tpg_hw_virtual/tpg_hw_virtual_data.h"
 #include "cam_req_mgr_dev.h"
 #include <linux/of_device.h>
 
@@ -225,6 +226,9 @@ static int tpg_soc_info_init(struct cam_tpg_device *tpg_dev,
 	struct platform_device *pdev = to_platform_device(dev);
 	struct device_node *of_node = NULL;
 	void *irq_data[CAM_SOC_MAX_IRQ_LINES_PER_DEV] = {0};
+	const struct of_device_id *match_dev = NULL;
+	struct tpg_hw_info *hw_info = NULL;
+	bool no_hw = false;
 
 	if (!dev || !tpg_dev)
 		return -EINVAL;
@@ -248,15 +252,30 @@ static int tpg_soc_info_init(struct cam_tpg_device *tpg_dev,
 		return rc;
 	}
 
+	/*
+	 * Determine whether this is a virtual (no-hardware) TPG by checking
+	 * the no_hw flag in the hw_info selected via the compatible string.
+	 * This replaces the deprecated "hw-no-ops" device-tree property.
+	 */
+	match_dev = of_match_device(pdev->dev.driver->of_match_table,
+		&pdev->dev);
+	if (match_dev && match_dev->data) {
+		hw_info = (struct tpg_hw_info *)match_dev->data;
+		no_hw = hw_info->no_hw;
+	}
+
 	for (i = 0; i < tpg_dev->soc_info.irq_count; i++)
 		irq_data[i] = tpg_dev;
 
-	rc = cam_soc_util_request_platform_resource(
-		&tpg_dev->soc_info, cam_tpg_irq_handler, &(irq_data[0]));
+	if (!no_hw)
+		rc = cam_soc_util_request_platform_resource(
+			&tpg_dev->soc_info, cam_tpg_irq_handler,
+			&(irq_data[0]));
 	if (rc)
-		CAM_ERR(CAM_TPG, "unable to request platfrom resources");
+		CAM_ERR(CAM_TPG, "unable to request platform resources");
 	else
-		CAM_DBG(CAM_TPG, "TPG dt parse done");
+		CAM_DBG(CAM_TPG, "TPG dt parse done (virtual=%s)",
+			no_hw ? "yes" : "no");
 
 	return rc;
 }
@@ -397,7 +416,13 @@ static void cam_tpg_component_unbind(struct device *dev,
 
 	CAM_INFO(CAM_TPG, "Unbind TPG component");
 	cam_cpas_unregister_client(tpg_dev->cpas_handle);
-	cam_soc_util_release_platform_resource(&tpg_dev->soc_info);
+	/*
+	 * Only release platform resources (clocks, regulators, IRQ) that were
+	 * actually requested during bind.  Virtual TPGs skip resource
+	 * acquisition, so skip the release as well.
+	 */
+	if (!tpg_dev->tpg_hw.hw_info->no_hw)
+		cam_soc_util_release_platform_resource(&tpg_dev->soc_info);
 	mutex_destroy(&tpg_dev->mutex);
 	mutex_destroy(&tpg_dev->tpg_hw.mutex);
 	platform_set_drvdata(pdev, NULL);
@@ -461,6 +486,17 @@ static const struct of_device_id cam_tpg_dt_match[] = {
 	{
 		.compatible = "qcom,cam-tpg104",
 		.data = &tpg_v_1_4_hw_info,
+	},
+	{
+		/*
+		 * Virtual TPG: use this compatible string for targets that
+		 * expose a third TPG node to user-space but only have two
+		 * physical TPG blocks. The driver will skip all hardware
+		 * programming and platform-resource requests for nodes
+		 * matching this string.
+		 */
+		.compatible = "qcom,cam-tpg-virtual",
+		.data = &tpg_virtual_hw_info,
 	},
 	{}
 };
