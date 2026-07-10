@@ -363,7 +363,7 @@ static int cam_sfe_cmn_bus_rd_process_cmd(
 	 * common bus so it can store width/height/stride/format
 	 * internally for use in the next get_bl_update() call.
 	 */
-	case CAM_ISP_HW_CMD_FE_UPDATE_BUS_RD: {
+	case CAM_ISP_HW_CMD_BUF_UPDATE_RM: {
 		struct cam_common_rd_bus_config config = {0};
 
 		update   = cmd_args;
@@ -373,6 +373,28 @@ static int cam_sfe_cmn_bus_rd_process_cmd(
 			(struct cam_common_bus_rd_blob_config *)update->data;
 		rc = cam_common_rd_bus_config_update(
 			res_priv->ctx->ctx_hdl, &config);
+		break;
+	}
+
+	/*
+	 * RM_ENABLE_DISABLE: build a CDM command buffer that disables all
+	 * read masters.  Called by cam_ife_hw_mgr before re-programming the
+	 * bus so that stale client enables are cleared prior to the new
+	 * stream configuration being applied.
+	 */
+	case CAM_ISP_HW_CMD_RM_ENABLE_DISABLE: {
+		struct cam_isp_hw_get_cmd_update    *cmd_update = cmd_args;
+		struct cam_sfe_cmn_bus_rd_res_priv  *res_priv   = cmd_update->res->res_priv;
+		struct cam_common_rd_bus_go_cmd      disable_cmd = {0};
+
+		disable_cmd.cpu_addr       = cmd_update->cmd.cmd_buf_addr;
+		disable_cmd.remaining_size = cmd_update->cmd.size;
+		disable_cmd.cdm_ops        = cmd_update->res->cdm_ops;
+
+		rc = cam_common_rd_bus_disable_all_rm(
+			res_priv->ctx->ctx_hdl, &disable_cmd);
+		if (!rc)
+			cmd_update->cmd.used_bytes = disable_cmd.size * 4;
 		break;
 	}
 

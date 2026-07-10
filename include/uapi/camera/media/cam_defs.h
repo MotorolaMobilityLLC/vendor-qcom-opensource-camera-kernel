@@ -197,6 +197,12 @@
 #define CAM_COMMON_RD_FS_SYNC_EN               BIT(1)
 #define CAM_COMMON_RD_FS_MODE_EN               BIT(2)
 
+/*
+ * Param masks for cam_common_rd_planar_stream_cfg.spare_params.param_mask
+ * BIT(0): params[0] carries the CCIF_META_DATA context_id (BIT[21:18])
+ */
+#define CAM_COMMON_RD_PARAM_CONTEXT_ID         BIT(0)
+
 /* Mask definitions for Multi Context cases.
  * To be programmed in the structure cam_common_bus_wr_port_config.hw_ctxt_mask
  *

@@ -329,8 +329,9 @@ static struct cam_common_rd_bus_reg_offset_bus_client sfe_lite_bus_rd_client_reg
  *   BIT[0] = CLIENT_EN
  *
  * CLIENT_x_CCIF_META_DATA:
- *   BIT[7:2] = PIXEL_PATTERN
- *   BIT[1:0] = STRIPE_LOCATION
+ *   BIT[21:18] = CONTEXT_ID
+ *   BIT[7:2]   = PIXEL_PATTERN
+ *   BIT[1:0]   = STRIPE_LOCATION
  *
  * CLIENT_x_UNPACK_CFG_0:
  *   BIT[8]   = ALIGNMENT (1=MSB_ALIGNED, 0=LSB_ALIGNED)
@@ -409,6 +410,8 @@ static struct cam_common_rd_bus_shift_mask_info sfe_lite_bus_rd_shift_masks = {
 	.debug_status_0_sel_mask        = 0xFF,
 	.debug_status_1_sel_shift       = 0x8,  /* STATUS_1_SEL BIT[15:8] */
 	.debug_status_1_sel_mask        = 0xFF,
+	.context_id_shift               = 0x12, /* CONTEXT_ID BIT[21:18] */
+	.context_id_mask                = 0xF,
 };
 
 static struct cam_common_rd_bus_res_hw_info sfe_lite_bus_rd_res_hw_info[] = {

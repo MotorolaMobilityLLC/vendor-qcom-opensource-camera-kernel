@@ -15022,6 +15022,60 @@ static int cam_csid_packet_generic_blob_handler(void *user_data,
 	return rc;
 }
 
+static int cam_ife_mgr_blob_sfe_read_config_update(
+	struct cam_ife_hw_mgr_ctx *ife_mgr_ctx,
+	struct cam_isp_generic_blob_info *blob_info,
+	struct cam_common_bus_rd_blob_config *rd_blob_config)
+{
+	int rc = -EINVAL;
+	struct cam_hw_intf                *hw_intf = NULL;
+	struct cam_isp_hw_mgr_res         *hw_mgr_res;
+	struct cam_isp_hw_get_cmd_update   update;
+
+	if (ife_mgr_ctx->ctx_type != CAM_IFE_CTX_TYPE_SFE ||
+		!ife_mgr_ctx->flags.is_offline) {
+		CAM_ERR(CAM_ISP,
+			"Common read blob supported only on offline SFE lite, ctx: %u",
+			ife_mgr_ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	if (!ife_mgr_ctx->hw_mgr->isp_caps.sfe_lite_supported) {
+		CAM_ERR(CAM_ISP,
+			"Common read blob supported only on offline SFE lite, ctx: %u",
+			ife_mgr_ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	list_for_each_entry(hw_mgr_res,  &ife_mgr_ctx->res_list_ife_in_rd, list) {
+		hw_intf = cam_ife_hw_mgr_get_hw_intf(blob_info->base_info);
+
+		if (!hw_intf || blob_info->base_info->split_id >= CAM_ISP_HW_SPLIT_MAX) {
+			CAM_ERR(CAM_ISP, "Invalid base %u type %u", blob_info->base_info->idx,
+				blob_info->base_info->hw_type);
+			return -EINVAL;
+		}
+
+		if (!hw_mgr_res->hw_res[blob_info->base_info->split_id])
+			continue;
+
+		update.cmd_type = CAM_ISP_HW_CMD_BUF_UPDATE_RM;
+		update.res = hw_mgr_res->hw_res[blob_info->base_info->split_id];
+		update.data = rd_blob_config;
+		rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+			update.cmd_type, &update,
+			sizeof(struct cam_isp_hw_get_cmd_update));
+		if (rc)
+			CAM_ERR(CAM_ISP,
+				"Failed to process common read blob for SFE lite on ctx: %u",
+				ife_mgr_ctx->ctx_index);
+
+		break;
+	}
+
+	return rc;
+}
+
 static int cam_sfe_packet_generic_blob_handler(void *user_data,
 	uint32_t blob_type, uint32_t blob_size, uint8_t *blob_data)
 {
@@ -15425,6 +15479,49 @@ static int cam_sfe_packet_generic_blob_handler(void *user_data,
 			CAM_ERR(CAM_ISP,
 				"FCG configuration preparation failed, rc: %d, ctx_idx: %d",
 				rc, ife_mgr_ctx->ctx_index);
+	}
+		break;
+	case CAM_COMMON_BUS_RD_CFG_BLOB: {
+		struct cam_common_bus_rd_blob_config *rd_blob_config, *rd_blob_config_u;
+		size_t blob_upd_size;
+
+		if (blob_size < sizeof(struct cam_common_bus_rd_blob_config)) {
+			CAM_ERR(CAM_ISP, "ctx: %u invalid blob size: %u",
+				ife_mgr_ctx->ctx_index, blob_size);
+			return -EINVAL;
+		}
+
+		rd_blob_config_u = (struct cam_common_bus_rd_blob_config *)blob_data;
+
+		if ((!rd_blob_config_u->num_ports) ||
+			(rd_blob_config_u->num_ports == 0xffffffff)) {
+			CAM_ERR(CAM_ISP, "ctx: %u invalid num_ports %u in rd config blob",
+				ife_mgr_ctx->ctx_index, rd_blob_config_u->num_ports);
+			return -EINVAL;
+		}
+
+		blob_upd_size = (sizeof(struct cam_common_bus_rd_blob_config) +
+			(rd_blob_config_u->num_ports) *
+			sizeof(struct cam_common_bus_rd_port_config));
+		if (blob_size < blob_upd_size) {
+			CAM_ERR(CAM_ISP, "ctx: %u invalid blob size [expected %lu actual %lu]",
+				ife_mgr_ctx->ctx_index, blob_upd_size, blob_size);
+			return -EINVAL;
+		}
+
+		rc = cam_common_mem_kdup((void **)&rd_blob_config,
+			rd_blob_config_u, blob_upd_size);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to allocate & copy rd blob info rc: %d", rc);
+			return rc;
+		}
+
+		rc = cam_ife_mgr_blob_sfe_read_config_update(ife_mgr_ctx, blob_info,
+			rd_blob_config);
+		if (rc)
+			CAM_ERR(CAM_ISP, "Read blob config update failed on ctx: %u rc: %d",
+				ife_mgr_ctx->ctx_index, rc);
+		cam_common_mem_free(rd_blob_config);
 	}
 		break;
 	case CAM_ISP_GENERIC_BLOB_TYPE_FRAMEHEADER_CFG:
@@ -16374,6 +16471,77 @@ static void cam_ife_mgr_check_for_per_request_reg_dump(
 	}
 }
 
+static int cam_ife_mgr_control_sfe_fetch_clients(
+	struct cam_ife_hw_mgr_ctx *ife_mgr_ctx,
+	 struct cam_hw_prepare_update_args *prepare)
+{
+	int rc = -EINVAL;
+	bool rm_enable = false;
+	uint32_t total_used_bytes = 0, remain_size, avail_size;
+	uint32_t *cpu_addr = NULL;
+	struct cam_hw_intf *hw_intf = NULL;
+	struct cam_isp_hw_mgr_res *hw_mgr_res;
+	struct cam_kmd_buf_info *kmd_buf_info;
+	struct cam_isp_hw_get_cmd_update cmd_update;
+	struct cam_isp_prepare_hw_update_data *prepare_hw_data =
+		(struct cam_isp_prepare_hw_update_data  *)prepare->priv;
+
+	kmd_buf_info = &prepare_hw_data->kmd_cmd_buff_info;
+	avail_size = kmd_buf_info->size - kmd_buf_info->used_bytes;
+	if (total_used_bytes > avail_size) {
+		CAM_ERR(CAM_ISP,
+			"No free kmd memory to update sfe read clients, ctx_idx: %u",
+			ife_mgr_ctx->ctx_index);
+			rc = -ENOMEM;
+		return rc;
+	}
+
+	remain_size = avail_size - total_used_bytes;
+	/*
+	 * Disable all RMs for SFE Lite.
+	 * If a buffer is available, the corresponding RM will be configured with enable set.
+	 */
+	hw_mgr_res = list_first_entry_or_null(&ife_mgr_ctx->res_list_ife_in_rd,
+		struct cam_isp_hw_mgr_res, list);
+	if (!hw_mgr_res)
+		CAM_ERR(CAM_ISP, "Invalid hw_mgr_res: %p", hw_mgr_res);
+
+	hw_intf = hw_mgr_res->hw_res[0]->hw_intf;
+	if (!hw_intf) {
+		CAM_ERR(CAM_ISP, "Invalid hw_intf: %p", hw_intf);
+		return -EINVAL;
+	}
+
+	cpu_addr = kmd_buf_info->cpu_addr +
+		kmd_buf_info->used_bytes / 4 +
+		total_used_bytes / 4;
+
+	cmd_update.cmd_type = CAM_ISP_HW_CMD_RM_ENABLE_DISABLE;
+	cmd_update.res = hw_mgr_res->hw_res[0];
+	cmd_update.data = &rm_enable;
+	cmd_update.cmd.cmd_buf_addr = (void *)cpu_addr;
+	cmd_update.cmd.size = remain_size;
+	cmd_update.cmd.used_bytes = 0;
+
+	rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+		cmd_update.cmd_type, &cmd_update,
+		sizeof(struct cam_isp_hw_get_cmd_update));
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"Failed to disable read clients for SFE lite on ctx: %u",
+			ife_mgr_ctx->ctx_index);
+		return rc;
+	}
+
+	total_used_bytes += cmd_update.cmd.used_bytes;
+	if (total_used_bytes)
+		cam_ife_mgr_update_hw_entries_util(
+			CAM_ISP_IQ_BL, total_used_bytes,
+			kmd_buf_info, prepare, false);
+
+	return rc;
+}
+
 static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 	void *prepare_hw_update_args)
 {
@@ -16521,6 +16689,13 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 			io_buf_info.res_list_in_rd = res_list_ife_rd_tmp;
 			rc = cam_isp_add_io_buffers(&io_buf_info);
 		} else if (ctx->base[i].hw_type == CAM_ISP_HW_TYPE_SFE) {
+			if (unlikely((ctx->flags.is_offline) &&
+				(ctx->hw_mgr->isp_caps.sfe_lite_supported))) {
+				rc = cam_ife_mgr_control_sfe_fetch_clients(ctx, prepare);
+				if (rc)
+					goto end;
+			}
+
 			io_buf_info.fill_fence = fill_sfe_fence;
 			io_buf_info.out_base = CAM_ISP_SFE_OUT_RES_BASE;
 			io_buf_info.out_max = (CAM_ISP_SFE_OUT_RES_BASE + max_sfe_out_res);
