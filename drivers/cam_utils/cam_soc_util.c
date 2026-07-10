@@ -5642,6 +5642,7 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 	uint32_t                          reg_base_idx = 0;
 	uint32_t                          local_num_dump = 0;
 	uint32_t                          local_num_read_range = 0;
+	size_t                            reg_input_info_size = 0;
 
 	if (!ctx || !cmd_desc || !reg_data_cb) {
 		CAM_ERR(CAM_UTIL, "Invalid args to reg dump [%pK] [%pK]",
@@ -5697,10 +5698,27 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 		return -EINVAL;
 	}
 
+	if ((local_num_dump > 1) && (sizeof(uint32_t) >
+		((SIZE_MAX - sizeof(struct cam_reg_dump_input_info)) /
+		(local_num_dump - 1)))) {
+		CAM_ERR(CAM_UTIL,
+			"Integer Overflow req_id: [%llu] num_dump_sets: [%u]",
+			req_id, local_num_dump);
+		return -EOVERFLOW;
+	}
+
+	reg_input_info_size = sizeof(struct cam_reg_dump_input_info) +
+		((local_num_dump - 1) * sizeof(uint32_t));
+	if ((cmd_in_data_end - cmd_buf_start) <= (uintptr_t)reg_input_info_size) {
+		CAM_ERR(CAM_UTIL,
+			"Invalid number of dump sets, req_id: [%llu] num_dump_sets: [%u]",
+			req_id, local_num_dump);
+		return -EINVAL;
+	}
+
 	rc = cam_common_mem_kdup((void **)&reg_input_info,
 		reg_input_info_u,
-		sizeof(struct cam_reg_dump_input_info) +
-		((local_num_dump - 1) * sizeof(uint32_t)));
+		reg_input_info_size);
 
 	if (rc) {
 		CAM_ERR(CAM_UTIL, "Alloc and copy req: %llu input info fail", req_id);
@@ -5709,27 +5727,6 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 
 	if (local_num_dump != reg_input_info->num_dump_sets) {
 		CAM_ERR(CAM_UTIL, "TOCTOU race with userland, error out");
-		goto end;
-	}
-
-	if ((reg_input_info->num_dump_sets > 1) && (sizeof(uint32_t) >
-		((U32_MAX - sizeof(struct cam_reg_dump_input_info)) /
-		(reg_input_info->num_dump_sets - 1)))) {
-		CAM_ERR(CAM_UTIL,
-			"Integer Overflow req_id: [%llu] num_dump_sets: [%u]",
-			req_id, reg_input_info->num_dump_sets);
-		rc = -EOVERFLOW;
-		goto end;
-	}
-
-	if ((!reg_input_info->num_dump_sets) ||
-		((cmd_in_data_end - cmd_buf_start) <= (uintptr_t)
-		(sizeof(struct cam_reg_dump_input_info) +
-		((reg_input_info->num_dump_sets - 1) * sizeof(uint32_t))))) {
-		CAM_ERR(CAM_UTIL,
-			"Invalid number of dump sets, req_id: [%llu] num_dump_sets: [%u]",
-			req_id, reg_input_info->num_dump_sets);
-		rc = -EINVAL;
 		goto end;
 	}
 
