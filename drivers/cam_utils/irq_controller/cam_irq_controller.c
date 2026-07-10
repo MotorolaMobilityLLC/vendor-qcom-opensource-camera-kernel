@@ -1165,6 +1165,7 @@ int cam_irq_controller_set_irq(void *irq_controller, uint32_t reg_index, uint32_
 {
 	struct cam_irq_controller *controller  = irq_controller;
 	struct cam_irq_register_obj *irq_reg;
+	unsigned long flags = 0;
 	int rc = 0;
 
 	if (unlikely(!controller))
@@ -1178,14 +1179,14 @@ int cam_irq_controller_set_irq(void *irq_controller, uint32_t reg_index, uint32_
 
 	CAM_DBG(CAM_IRQ_CTRL, "Locking: %s IRQ Controller: [%pK], lock handle: %pK",
 		controller->name, controller, &controller->lock);
-	cam_irq_controller_lock(controller);
+	flags = cam_irq_controller_lock_irqsave(controller);
 
 	irq_reg = &controller->irq_register_arr[reg_index];
 
 	if ((reg_index >= controller->num_registers) || !irq_reg) {
 		CAM_ERR(CAM_IRQ_CTRL, "Invalid reg_idex: %u to set irq for controller: %s",
 			reg_index, controller->name);
-		cam_irq_controller_unlock(controller);
+		cam_irq_controller_unlock_irqrestore(controller, flags);
 		return -EINVAL;
 	}
 
@@ -1202,7 +1203,7 @@ int cam_irq_controller_set_irq(void *irq_controller, uint32_t reg_index, uint32_
 		controller->global_set_bitmask);
 
 
-	cam_irq_controller_unlock(controller);
+	cam_irq_controller_unlock_irqrestore(controller, flags);
 	CAM_DBG(CAM_IRQ_CTRL, "Unlocked: %s IRQ Controller: %pK, lock handle: %pK",
 		controller->name, controller, &controller->lock);
 
