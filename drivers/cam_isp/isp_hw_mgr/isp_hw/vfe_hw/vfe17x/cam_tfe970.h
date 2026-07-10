@@ -7,6 +7,40 @@
 #define _CAM_TFE970_H_
 #include "cam_vfe_core.h"
 
+/*
+ * enum cam_tfe_common_970_bus_client - Bus write client indices for TFE common_970.
+ * These indices correspond to the bus_client_reg[] array order defined in
+ * tfe_common_reg_970_bus_hw_info and are specific to the common_v1 layout.
+ */
+enum cam_tfe_common_970_bus_client {
+	TFE_BUS_970_CLIENT_FULL            = 0,
+	TFE_BUS_970_CLIENT_DS4_Y           = 1,
+	TFE_BUS_970_CLIENT_DS4_C           = 2,
+	TFE_BUS_970_CLIENT_DS16_Y          = 3,
+	TFE_BUS_970_CLIENT_DS16_C          = 4,
+	TFE_BUS_970_CLIENT_DS2_Y           = 5,
+	TFE_BUS_970_CLIENT_DS2_C           = 6,
+	TFE_BUS_970_CLIENT_FD_Y            = 7,
+	TFE_BUS_970_CLIENT_FD_C            = 8,
+	TFE_BUS_970_CLIENT_STATS_AEC_BE    = 9,
+	TFE_BUS_970_CLIENT_STATS_AEC_BHIST = 10,
+	TFE_BUS_970_CLIENT_STATS_TL_BG     = 11,
+	TFE_BUS_970_CLIENT_STATS_AWB_BG    = 12,
+	TFE_BUS_970_CLIENT_STATS_AWB_BFW   = 13,
+	TFE_BUS_970_CLIENT_STATS_BAYER_RS  = 14,
+	TFE_BUS_970_CLIENT_STATS_TMC_BHIST = 15,
+	TFE_BUS_970_CLIENT_PDAF_0          = 16,
+	TFE_BUS_970_CLIENT_PDAF_1          = 17,
+	TFE_BUS_970_CLIENT_PDAF_2          = 18,
+	TFE_BUS_970_CLIENT_PDAF_3          = 19,
+	TFE_BUS_970_CLIENT_RDI_0           = 20,
+	TFE_BUS_970_CLIENT_RDI_1           = 21,
+	TFE_BUS_970_CLIENT_RDI_2           = 22,
+	TFE_BUS_970_CLIENT_RDI_3           = 23,
+	TFE_BUS_970_CLIENT_PIXEL_RAW       = 24,
+	TFE_BUS_970_CLIENT_MAX             = 25,
+};
+
 static struct cam_vfe_top_ver4_module_desc tfe970_ipp_mod_desc[] = {
 	{
 		.id = 0,
@@ -1565,6 +1599,28 @@ static struct cam_vfe_bus_ver3_hw_info tfe970_bus_hw_info = {
 			.mid                      = {31},
 			.num_mid                  = 1,
 			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RDI3,
+			.pid_mask                 = BIT_ULL(9) | BIT_ULL(10) | BIT_ULL(8),
+		},
+		/* BUS Client 24 PIXEL_RAW */
+		{
+			.comp_group               = CAM_VFE_BUS_VER3_COMP_GRP_0,
+			.supported_pack_formats   = BIT_ULL(PACKER_FMT_VER3_PLAIN_8) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_ODD_EVEN) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_10BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_12BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_14BPP) |
+				BIT_ULL(PACKER_FMT_VER3_PLAIN_16_16BPP) |
+				BIT_ULL(PACKER_FMT_VER3_MIPI10) |
+				BIT_ULL(PACKER_FMT_VER3_MIPI12) |
+				BIT_ULL(PACKER_FMT_VER3_MIPI14),
+			.name                     = "PIXEL_RAW",
+			.line_based               = 1,
+			.mid                      = {(50 <<  16) | 48, (51 << 16) | 49},
+			.num_mid                  = 2,
+			.out_type                 = CAM_VFE_BUS_VER3_VFE_OUT_RAW_DUMP,
+			.mc_based                 = true,
 			.pid_mask                 = BIT_ULL(9) | BIT_ULL(10) | BIT_ULL(8),
 		},
 	},

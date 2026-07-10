@@ -47,6 +47,10 @@
 #endif
 #include "cam_tfe_common_reg_v1.h"
 #include "cam_tfe1290.h"
+#if IS_ENABLED(CONFIG_ARCH_COAST)
+#include "cam_tfe972.h"
+#endif
+
 #if IS_ENABLED(CONFIG_ARCH_NAPALI) || IS_ENABLED(CONFIG_ARCH_NILE)
 #include "cam_vfe_lite17x.h"
 #endif
@@ -64,11 +68,14 @@
 #endif
 #if IS_ENABLED(CONFIG_ARCH_SUN)
 #include "cam_vfe_lite98x.h"
-#include "cam_vfe_lite97x.h"
 #endif
 #if IS_ENABLED(CONFIG_ARCH_CANOE)
 #include "cam_vfe_lite108x.h"
 #endif
+#if IS_ENABLED(CONFIG_ARCH_SUN) || IS_ENABLED(CONFIG_ARCH_COAST)
+#include "cam_vfe_lite97x.h"
+#endif
+
 #include "cam_vfe_lite_common_reg_v1.h"
 #include "cam_vfe_lite1290.h"
 #include "cam_vfe_hw_intf.h"
@@ -160,6 +167,12 @@ static const struct of_device_id cam_vfe_dt_match[] = {
 		.data  = &cam_tfe975_hw_info,
 	},
 #endif
+#if IS_ENABLED(CONFIG_ARCH_COAST)
+	{
+		.compatible = "qcom,mc_tfe972",
+		.data  = &cam_tfe972_hw_info,
+	},
+#endif
 #if IS_ENABLED(CONFIG_ARCH_CANOE)
 	{
 		.compatible = "qcom,mc_tfe1080",
@@ -226,11 +239,13 @@ static const struct of_device_id cam_vfe_dt_match[] = {
 		.data = &cam_vfe_lite98x_hw_info,
 	},
 	{
-		.compatible = "qcom,vfe-lite970",
+		.compatible = "qcom,vfe-lite975",
 		.data = &cam_vfe_lite97x_hw_info,
 	},
+#endif
+#if IS_ENABLED(CONFIG_ARCH_SUN) || IS_ENABLED(CONFIG_ARCH_COAST)
 	{
-		.compatible = "qcom,vfe-lite975",
+		.compatible = "qcom,vfe-lite970",
 		.data = &cam_vfe_lite97x_hw_info,
 	},
 #endif

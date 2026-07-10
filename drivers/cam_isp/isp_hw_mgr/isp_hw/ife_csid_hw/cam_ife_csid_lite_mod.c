@@ -30,6 +30,8 @@
 #if IS_ENABLED(CONFIG_ARCH_SUN)
 #include "cam_ife_csid_lite980.h"
 #include "cam_ife_csid_lite975.h"
+#endif
+#if IS_ENABLED(CONFIG_ARCH_SUN) || IS_ENABLED(CONFIG_ARCH_COAST)
 #include "cam_ife_csid_lite970.h"
 #endif
 
@@ -71,11 +73,6 @@ static struct cam_ife_csid_core_info cam_ife_csid_lite_880_hw_info = {
 #endif
 
 #if IS_ENABLED(CONFIG_ARCH_SUN)
-static struct cam_ife_csid_core_info cam_ife_csid_lite_970_hw_info = {
-	.csid_reg = &cam_ife_csid_lite_970_reg_info,
-	.sw_version  = CAM_IFE_CSID_VER_2_0,
-};
-
 static struct cam_ife_csid_core_info cam_ife_csid_lite_975_hw_info = {
 	.csid_reg = &cam_ife_csid_lite_975_reg_info,
 	.sw_version  = CAM_IFE_CSID_VER_2_0,
@@ -83,6 +80,12 @@ static struct cam_ife_csid_core_info cam_ife_csid_lite_975_hw_info = {
 
 static struct cam_ife_csid_core_info cam_ife_csid_lite_980_hw_info = {
 	.csid_reg = &cam_ife_csid_lite_980_reg_info,
+	.sw_version  = CAM_IFE_CSID_VER_2_0,
+};
+#endif
+#if IS_ENABLED(CONFIG_ARCH_SUN) || IS_ENABLED(CONFIG_ARCH_COAST)
+static struct cam_ife_csid_core_info cam_ife_csid_lite_970_hw_info = {
+	.csid_reg = &cam_ife_csid_lite_970_reg_info,
 	.sw_version  = CAM_IFE_CSID_VER_2_0,
 };
 #endif
@@ -154,12 +157,14 @@ static const struct of_device_id cam_ife_csid_lite_dt_match[] = {
 		.data = &cam_ife_csid_lite_980_hw_info,
 	},
 	{
-		.compatible = "qcom,csid-lite970",
-		.data = &cam_ife_csid_lite_970_hw_info,
-	},
-	{
 		.compatible = "qcom,csid-lite975",
 		.data = &cam_ife_csid_lite_975_hw_info,
+	},
+#endif
+#if IS_ENABLED(CONFIG_ARCH_SUN) || IS_ENABLED(CONFIG_ARCH_COAST)
+	{
+		.compatible = "qcom,csid-lite970",
+		.data = &cam_ife_csid_lite_970_hw_info,
 	},
 #endif
 	{
