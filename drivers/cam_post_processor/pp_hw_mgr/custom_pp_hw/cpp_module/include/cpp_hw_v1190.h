@@ -661,6 +661,7 @@ static struct cam_common_wr_bus_shift_mask_info wr_bus_shift_masks = {
 	.debug_status_0_sel_mask = 0xFF,
 	.debug_status_1_sel_shift = 0x8,
 	.debug_status_1_sel_mask = 0xFF,
+	.hw_ctxt_shift = 16,
 };
 
 static struct cam_common_wr_bus_res_hw_info cpp_out_hw_info[] = {
@@ -702,6 +703,25 @@ static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
 	.max_supported_passes = 2,
 	.out_res_base = CAM_CPP_OUT_RES_FULL,
 	.ubwc_static_ctrl = 0x1036,
+	.ubwc_cfa_format_val = { 0x0, 0x1, 0x2, 0x3 },
+	.bpp_indicator_val   = { 0x0, 0x1, 0x2, 0x3 },
+	.lossy_mode_val      = { 0x0, 0x1 },
+	.ubwc_ver_supported.bits = {
+		.ver_3_0 = 1, .ver_4_0 = 1,
+		.ver_4_4 = 1, .ver_5_0 = 1,
+		.ver_6_0 = 1, .ver_7_0 = 1,
+		.ver_7_1 = 0,
+	},
+	.ubwc_format_supported.bits = {
+		.nv12_y     = 1, .nv12_uv    = 1,
+		.tp10_y     = 1, .tp10_uv    = 1,
+		.nv12_4r_Y  = 1, .nv12_4r_UV = 1,
+		.p010_y     = 1, .p010_uv    = 1,
+		.p016_y     = 1, .p016_uv    = 1,
+		.bayer_tP10 = 1, .p012_y     = 1,
+		.p012_uv    = 1, .g016_y     = 1,
+		.g016_uv    = 1, .bayer16    = 1,
+	},
 	.out_hw_info = cpp_out_hw_info,
 	.num_out_res = ARRAY_SIZE(cpp_out_hw_info),
 	.client_caps = {
