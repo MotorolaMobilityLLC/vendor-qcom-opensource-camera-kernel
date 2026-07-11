@@ -8263,7 +8263,7 @@ static int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 		}
 	}
 
-	if (soc_info->is_clk_drv_en && csid_hw->is_drv_config_en) {
+	if (soc_info->is_clk_drv_en) {
 		/*
 		 * This will do 2 things :
 		 * 1. At the time of enable_core, we do not have drv info yet populated into
