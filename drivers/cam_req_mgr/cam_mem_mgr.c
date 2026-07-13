@@ -3647,7 +3647,7 @@ static void *cam_mem_mgr_user_dump_buf(
 	*addr++ = buf->len;
 	*addr++ = buf->align;
 	*addr++ = buf->flags;
-	*addr++ = buf->kmdvaddr;
+	*addr++ = buf->kmdvaddr ? 1 : 0;
 	*addr++ = buf->is_imported;
 	*addr++ = buf->is_internal;
 	*addr++ = buf->num_hdls;
