@@ -19,6 +19,7 @@ def _define_module(target, variant):
             "//soc-repo:{}/drivers/soc/qcom/crm-v2".format(tv),
             "//soc-repo:{}/drivers/clk/qcom/clk-qcom".format(tv),
             "//soc-repo:{}/drivers/soc/qcom/qcom_rpmh".format(tv),
+            "//soc-repo:{}/drivers/soc/qcom/qcom_aoss".format(tv),
             "//soc-repo:{}/drivers/soc/qcom/socinfo".format(tv),
             "//soc-repo:{}/drivers/soc/qcom/llcc-qcom".format(tv),
             "//soc-repo:{}/drivers/soc/qcom/mdt_loader".format(tv),
