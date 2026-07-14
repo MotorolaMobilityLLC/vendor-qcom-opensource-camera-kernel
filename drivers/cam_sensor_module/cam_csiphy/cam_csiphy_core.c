@@ -60,6 +60,45 @@ static char csiphy_qmargin[CSIPHY_QMARGIN_STR_LEN];
 static unsigned int csiphy_onthego_read_count[MAX_CSIPHY];
 static unsigned int csiphy_onthego_readregs[MAX_CSIPHY][CSIPHY_ONTHEGO_BUFSIZE_READ];
 
+/*
+ * AOSS QMP message to hint the CSIPHY power-collapse/retention state.
+ * res name is a placeholder pending confirmation from the AOSS/RPMh owning
+ * team - must match a resource name registered on the AOSS mailbox side
+ * before this is relied upon.
+ */
+#define CAM_CSIPHY_QMP_PC_ENABLE_MSG    "{class: camera, state: on}"
+#define CAM_CSIPHY_QMP_PC_DISABLE_MSG   "{class: camera, state: off}"
+
+static DEFINE_MUTEX(csiphy_qmp_acquire_cnt_mutex);
+static int csiphy_qmp_acquire_cnt;
+
+/*
+ * Notifies AOSS (via QMP) of the CSIPHY acquire state so it can gate
+ * power-collapse/register-retention decisions for the PHY rail.
+ * enable = true  -> at least one CSIPHY instance is acquired
+ * enable = false -> no CSIPHY instance remains acquired
+ * The message is sent on the global first-acquire/last-release transition
+ * only, regardless of how many CSIPHY instances individually acquire or
+ * release, since a single QMP channel (on the acquiring csiphy_dev) is used.
+ */
+static void cam_csiphy_qmp_send_pc_state(struct csiphy_device *csiphy_dev, bool enable)
+{
+	int rc;
+
+	if (!csiphy_dev->qmp)
+		return;
+
+	rc = qmp_send(csiphy_dev->qmp, enable ?
+		CAM_CSIPHY_QMP_PC_ENABLE_MSG : CAM_CSIPHY_QMP_PC_DISABLE_MSG);
+	if (rc)
+		CAM_ERR(CAM_CSIPHY, "PHY:%d Failed to send qmp PC %s rc:%d",
+			csiphy_dev->soc_info.index,
+			enable ? "enable" : "disable", rc);
+	else
+		CAM_DBG(CAM_CSIPHY, "PHY:%d qmp PC %s sent",
+			csiphy_dev->soc_info.index, enable ? "enable" : "disable");
+}
+
 static void csiphy_set_onthego_write_regs(int *inp, int num_input, int phy_idx)
 {
 	int i;
@@ -3097,6 +3136,15 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 		if (csiphy_dev->csiphy_state == CAM_CSIPHY_INIT)
 			csiphy_dev->csiphy_state = CAM_CSIPHY_ACQUIRE;
 
+		mutex_lock(&csiphy_qmp_acquire_cnt_mutex);
+		csiphy_qmp_acquire_cnt++;
+		if (csiphy_qmp_acquire_cnt == 1) {
+			CAM_INFO(CAM_CSIPHY, "PHY:%d First PHY instance acquired, notifying AOSS",
+				soc_info->index);
+			cam_csiphy_qmp_send_pc_state(csiphy_dev, true);
+		}
+		mutex_unlock(&csiphy_qmp_acquire_cnt_mutex);
+
 		CAM_INFO(CAM_CSIPHY,
 			"CAM_ACQUIRE_DEV: %u Type: %s acquire_count: %d combo: %u cphy+dphy combo: %u",
 			soc_info->index,
@@ -3287,6 +3335,16 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			CAM_DBG(CAM_CSIPHY, "Acquire_cnt: %d",
 				csiphy_dev->acquire_count);
 		}
+
+		mutex_lock(&csiphy_qmp_acquire_cnt_mutex);
+		if (csiphy_qmp_acquire_cnt > 0)
+			csiphy_qmp_acquire_cnt--;
+		if (csiphy_qmp_acquire_cnt == 0) {
+			CAM_INFO(CAM_CSIPHY, "PHY:%d Last CSIPHY instance released, notifying AOSS",
+				soc_info->index);
+			cam_csiphy_qmp_send_pc_state(csiphy_dev, false);
+		}
+		mutex_unlock(&csiphy_qmp_acquire_cnt_mutex);
 
 		if (csiphy_dev->acquire_count == 0) {
 			CAM_DBG(CAM_CSIPHY, "All PHY devices released");
