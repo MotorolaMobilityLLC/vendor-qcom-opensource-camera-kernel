@@ -307,7 +307,6 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 {
 	struct   cam_ife_csid_ver2_path_data   *path_data;
 	struct   cam_isp_resource_node         *res;
-	bool                                    found = false;
 	int                                     i;
 	struct cam_hw_soc_info                 *soc_info = &csid_hw->hw_info->soc_info;
 	struct cam_ife_csid_ver2_path_reg_info *path_reg;
@@ -322,39 +321,15 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 	for (i = CAM_IFE_PIX_PATH_RES_RDI_0; i < CAM_IFE_PIX_PATH_RES_MAX; i++) {
 		res = &csid_hw->path_res[i];
 		path_data = (struct cam_ife_csid_ver2_path_data *)res->res_priv;
-		if (!path_data || !path_data->path_cfg.low_pri_irq_handle)
+		if (!path_data ||
+			res->res_state != CAM_ISP_RESOURCE_STATE_STREAMING)
 			continue;
 
-		switch (res->res_id) {
-		case CAM_IFE_PIX_PATH_RES_RDI_0:
-		case CAM_IFE_PIX_PATH_RES_RDI_1:
-		case CAM_IFE_PIX_PATH_RES_RDI_2:
-		case CAM_IFE_PIX_PATH_RES_RDI_3:
-		case CAM_IFE_PIX_PATH_RES_RDI_4:
-			if (path_data->path_cfg.handle_camif_irq &&
-				res->is_rdi_primary_res)
-				found = true;
-			break;
-		case CAM_IFE_PIX_PATH_RES_IPP:
-		case CAM_IFE_PIX_PATH_RES_IPP_1:
-		case CAM_IFE_PIX_PATH_RES_IPP_2:
-			if (path_data->path_cfg.handle_camif_irq)
-				found = true;
-			break;
-		default:
-			break;
-		}
-		if (found)
-			break;
-	}
-
-
-	if (found && path_data) {
 		path_reg = csid_reg->path_reg[res->res_id];
 		if (!path_reg) {
 			CAM_ERR(CAM_ISP, "CSID:%d no path registers for res :%d",
 				csid_hw->hw_intf->hw_idx, res->res_id);
-			return;
+			continue;
 		}
 
 		reg_offsets = path_data->reg_offsets;
@@ -377,8 +352,8 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 
 		if (is_ratelimited_log)
 			CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 5, 1,
-				"CSID[%u] %s boot time current SOF[%lld:%09lld] EPOCH[%lld:%09lld] EOF[%lld:%09lld]",
-				csid_hw->hw_intf->hw_idx, res->res_name,
+				"CSID[%u] %s res_id:%d boot time current SOF[%lld:%09lld] EPOCH[%lld:%09lld] EOF[%lld:%09lld]",
+				csid_hw->hw_intf->hw_idx, res->res_name, res->res_id,
 				curr_sof_boot_ts/NSEC_PER_SEC,
 				curr_sof_boot_ts%NSEC_PER_SEC,
 				path_data->path_cfg.epoch_ts.tv_sec,
@@ -387,8 +362,8 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 				curr_eof_boot_ts%NSEC_PER_SEC);
 		else
 			CAM_INFO(CAM_ISP,
-				"CSID[%u] %s boot time current SOF[%lld:%09lld] EPOCH[%lld:%09lld] EOF[%lld:%09lld]",
-				csid_hw->hw_intf->hw_idx, res->res_name,
+				"CSID[%u] %s res_id:%d boot time current SOF[%lld:%09lld] EPOCH[%lld:%09lld] EOF[%lld:%09lld]",
+				csid_hw->hw_intf->hw_idx, res->res_name, res->res_id,
 				curr_sof_boot_ts/NSEC_PER_SEC,
 				curr_sof_boot_ts%NSEC_PER_SEC,
 				path_data->path_cfg.epoch_ts.tv_sec,
@@ -414,14 +389,14 @@ static void cam_ife_csid_ver2_print_camif_timestamps(
 
 		if (is_ratelimited_log)
 			CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 5, 1,
-				"CSID[%u] %s boot time previous SOF[%lld:%09lld] EOF[%lld:%09lld]",
-				csid_hw->hw_intf->hw_idx, res->res_name,
+				"CSID[%u] %s res_id:%d boot time previous SOF[%lld:%09lld] EOF[%lld:%09lld]",
+				csid_hw->hw_intf->hw_idx, res->res_name, res->res_id,
 				prev_sof_boot_ts/NSEC_PER_SEC, prev_sof_boot_ts%NSEC_PER_SEC,
 				prev_eof_boot_ts/NSEC_PER_SEC, prev_eof_boot_ts%NSEC_PER_SEC);
 		else
 			CAM_INFO(CAM_ISP,
-				"CSID[%u] %s boot time previous SOF[%lld:%09lld] EOF[%lld:%09lld]",
-				csid_hw->hw_intf->hw_idx, res->res_name,
+				"CSID[%u] %s res_id:%d boot time previous SOF[%lld:%09lld] EOF[%lld:%09lld]",
+				csid_hw->hw_intf->hw_idx, res->res_name, res->res_id,
 				prev_sof_boot_ts/NSEC_PER_SEC, prev_sof_boot_ts%NSEC_PER_SEC,
 				prev_eof_boot_ts/NSEC_PER_SEC, prev_eof_boot_ts%NSEC_PER_SEC);
 	}
