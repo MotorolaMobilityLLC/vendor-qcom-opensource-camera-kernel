@@ -387,12 +387,22 @@ struct platform_driver cam_pp_subdev_driver = {
 
 int cam_pp_subdev_init_module(void)
 {
+	if (!cam_cpas_is_feature_supported(CAM_CPAS_PP_FUSE,
+		CAM_CPAS_HW_IDX_ANY, NULL)) {
+		CAM_DBG(CAM_PP, "PP fuse blown, skipping PP subdev driver registration");
+		return 0;
+	}
+
 	return platform_driver_register(&cam_pp_subdev_driver);
 }
 
 void cam_pp_subdev_exit_module(void)
 {
-	platform_driver_unregister(&cam_pp_subdev_driver);
+	if (cam_cpas_is_feature_supported(CAM_CPAS_PP_FUSE,
+		CAM_CPAS_HW_IDX_ANY, NULL))
+		platform_driver_unregister(&cam_pp_subdev_driver);
+	else
+		CAM_DBG(CAM_PP, "PP fuse blown, skipping PP subdev driver unregistration");
 }
 
 MODULE_DESCRIPTION("MSM POST PROCESSING driver");
