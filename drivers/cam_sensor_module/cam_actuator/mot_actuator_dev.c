@@ -913,6 +913,8 @@ void mot_actuator_handle_exile(void)
 	mutex_lock(&mot_actuator_fctrl.actuator_lock);
 	consumers = mot_actuator_get_consumers();
 
+	CAM_INFO(CAM_ACTUATOR, "consumers = %d, mot_actuator_state = %d", consumers, mot_actuator_state);
+
 	/*Only reset lens when vibrator in consumer list*/
 	if ((consumers & CLIENT_VIBRATOR_MASK) != 0) {
 		actuatorUsers = mot_actuator_put(ACTUATOR_CLIENT_VIBRATOR);
@@ -955,6 +957,10 @@ void mot_actuator_handle_exile(void)
 		CAM_INFO(CAM_ACTUATOR, "reset lens delay: %lldus", duration);
 	}
 
+	if ((consumers & CLIENT_CAMERA_MASK) != 0) {
+		mot_actuator_put(ACTUATOR_CLIENT_CAMERA);
+	}
+
 	mutex_unlock(&mot_actuator_fctrl.actuator_lock);
 }
 
@@ -969,6 +975,9 @@ static void mot_actuator_delayed_process(struct work_struct *work)
 	mutex_lock(&actuator_fctrl->actuator_lock);
 
 	consumers = mot_actuator_get_consumers();
+
+	CAM_INFO(CAM_ACTUATOR, "consumers = %d, mot_actuator_state = %d", consumers, mot_actuator_state);
+
 	if ((consumers & CLIENT_VIBRATOR_MASK) != 0) {
 		actuatorUsers = mot_actuator_put(ACTUATOR_CLIENT_VIBRATOR);
 	}
