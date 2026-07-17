@@ -706,23 +706,6 @@ inline int cam_soc_util_cesta_channel_switch(uint32_t cesta_client_idx, const ch
 #endif
 
 #if (IS_ENABLED(CONFIG_QCOM_CRM) || IS_ENABLED(CONFIG_QCOM_CRM_V2))
-static void *cam_soc_util_get_wrapper_mmrm_handle(uint32_t clk_id)
-{
-	struct cam_clk_wrapper_clk *wrapper_clk;
-	void *mmrm_handle = NULL;
-
-	mutex_lock(&wrapper_lock);
-	list_for_each_entry(wrapper_clk, &wrapper_clk_list, list) {
-		if (wrapper_clk->clk_id == clk_id) {
-			mmrm_handle = wrapper_clk->mmrm_handle;
-			break;
-		}
-	}
-	mutex_unlock(&wrapper_lock);
-
-	return mmrm_handle;
-}
-
 static int cam_soc_util_set_cesta_clk_rate(struct cam_hw_soc_info *soc_info,
 	uint32_t cesta_client_idx, unsigned long high_val, unsigned long low_val,
 	unsigned long *applied_high_val, unsigned long *applied_low_val)
@@ -748,27 +731,14 @@ static int cam_soc_util_set_cesta_clk_rate(struct cam_hw_soc_info *soc_info,
 	src_clk_idx = soc_info->src_clk_idx;
 	clk = soc_info->clk[src_clk_idx];
 
-	if (!skip_mmrm_set_rate && !cam_is_crmb_supported(soc_info)) {
-		void *mmrm_handle = soc_info->mmrm_handle;
-
-		/*
-		 * For shared src clocks (e.g. csid_clk_src, cphy_rx_clk_src)
-		 * the MMRM handle is stored on the wrapper_clk entry rather than
-		 * on soc_info->mmrm_handle.  Look it up so that peak-current
-		 * accounting in MMRM is not silently skipped.
-		 */
-		if (!mmrm_handle &&
-			CAM_IS_BIT_SET(soc_info->shared_clk_mask, src_clk_idx))
-			mmrm_handle = cam_soc_util_get_wrapper_mmrm_handle(
-				soc_info->clk_id[src_clk_idx]);
-
-		if (mmrm_handle) {
+	if (!skip_mmrm_set_rate && soc_info->mmrm_handle) {
+		if (!cam_is_crmb_supported(soc_info)) {
 			CAM_DBG(CAM_UTIL,
 				"cesta mmrm hw client: set %s, high-rate %lld low-rate %lld",
 				soc_info->clk_name[src_clk_idx], high_val, low_val);
 
 			rc = cam_soc_util_set_hw_client_rate_through_mmrm(
-				mmrm_handle,
+				soc_info->mmrm_handle,
 				low_val, high_val, 1,
 				cesta_client_idx);
 
