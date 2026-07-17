@@ -1215,14 +1215,3 @@ int cam_compat_i3c_device_do_xfers(struct i3c_device *dev,
 	return i3c_device_do_priv_xfers(dev, xfers, nxfers);
 #endif
 }
-
-void cam_compat_iommu_set_fault_handler(struct iommu_domain *domain,
-	iommu_fault_handler_t handler, void *token)
-{
-#if KERNEL_VERSION(6, 18, 20) <= LINUX_VERSION_CODE && \
-	IS_ENABLED(CONFIG_SPECTRA_QCOM_IOMMU_FAULT_HANDLER)
-	qcom_iommu_set_fault_handler(domain, handler, token);
-#else
-	iommu_set_fault_handler(domain, handler, token);
-#endif
-}
