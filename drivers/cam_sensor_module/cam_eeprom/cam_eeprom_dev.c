@@ -190,7 +190,7 @@ static int cam_eeprom_init_subdev(struct cam_eeprom_ctrl_t *e_ctrl)
 
 	rc = cam_register_subdev(&(e_ctrl->v4l2_dev_str));
 	if (rc)
-		CAM_ERR(CAM_SENSOR, "Fail with cam_register_subdev");
+		CAM_ERR(CAM_EEPROM, "Fail with cam_register_subdev");
 
 	return rc;
 }
@@ -211,7 +211,7 @@ static int cam_eeprom_i2c_component_bind(struct device *dev,
 	CAM_GET_TIMESTAMP(ts_start);
 	client = container_of(dev, struct i2c_client, dev);
 	if (client == NULL) {
-		CAM_ERR(CAM_OIS, "Invalid Args client: %pK",
+		CAM_ERR(CAM_EEPROM, "Invalid Args client: %pK",
 			client);
 		return -EINVAL;
 	}
@@ -231,8 +231,10 @@ static int cam_eeprom_i2c_component_bind(struct device *dev,
 	}
 
 	soc_private = CAM_MEM_ZALLOC(sizeof(*soc_private), GFP_KERNEL);
-	if (!soc_private)
+	if (!soc_private) {
+		rc = -ENOMEM;
 		goto ectrl_qup_free;
+	}
 
 	e_ctrl->soc_info.soc_private = soc_private;
 

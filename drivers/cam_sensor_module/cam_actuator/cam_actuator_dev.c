@@ -255,8 +255,6 @@ static int cam_actuator_i2c_component_bind(struct device *dev,
 		goto unreg_subdev;
 	}
 
-	cam_sensor_module_add_i2c_device((void *) a_ctrl, CAM_SENSOR_ACTUATOR);
-
 	INIT_LIST_HEAD(&(a_ctrl->i2c_data.init_settings.list_head));
 	INIT_LIST_HEAD(&(a_ctrl->i2c_data.config_settings.list_head));
 
@@ -284,6 +282,8 @@ static int cam_actuator_i2c_component_bind(struct device *dev,
 		CAM_ERR(CAM_ACTUATOR, "Unable to create worker");
 		goto free_and_destroy;
 	}
+
+	cam_sensor_module_add_i2c_device((void *) a_ctrl, CAM_SENSOR_ACTUATOR);
 
 	a_ctrl->bridge_intf.device_hdl = -1;
 	a_ctrl->bridge_intf.link_hdl = -1;
@@ -485,8 +485,6 @@ static int cam_actuator_platform_component_bind(struct device *dev,
 		goto free_soc;
 	}
 
-	cam_sensor_module_add_i2c_device((void *) a_ctrl, CAM_SENSOR_ACTUATOR);
-
 	INIT_LIST_HEAD(&(a_ctrl->i2c_data.init_settings.list_head));
 	INIT_LIST_HEAD(&(a_ctrl->i2c_data.config_settings.list_head));
 
@@ -517,7 +515,7 @@ static int cam_actuator_platform_component_bind(struct device *dev,
 
 	rc = cam_actuator_parse_dt(a_ctrl, &(pdev->dev));
 	if (rc < 0) {
-		CAM_ERR(CAM_ACTUATOR, "Paring actuator dt failed rc %d", rc);
+		CAM_ERR(CAM_ACTUATOR, "Parsing actuator dt failed rc %d", rc);
 		goto destroy_worker;
 	}
 
@@ -527,6 +525,8 @@ static int cam_actuator_platform_component_bind(struct device *dev,
 	rc = cam_actuator_init_subdev(a_ctrl);
 	if (rc)
 		goto destroy_worker;
+
+	cam_sensor_module_add_i2c_device((void *) a_ctrl, CAM_SENSOR_ACTUATOR);
 
 	a_ctrl->bridge_intf.device_hdl = -1;
 	a_ctrl->bridge_intf.link_hdl = -1;
