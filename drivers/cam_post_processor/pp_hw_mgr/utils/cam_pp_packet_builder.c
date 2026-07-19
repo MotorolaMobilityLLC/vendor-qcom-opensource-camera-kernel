@@ -345,6 +345,10 @@ static int __cam_pp_hw_prepare_wr_config_util(
 	int rc = 0;
 	struct cam_pp_hw_io_buf_info *io_buf;
 	struct cam_common_wr_bus_bl_update wr_bus_bl_upd = {0};
+	struct cam_common_wr_bus_emit_cmd emit_cmd = {
+		.type = CAM_COMMON_WR_BUS_EMIT_BL_UPDATE,
+		.u.bl_update = &wr_bus_bl_upd,
+	};
 
 	wr_bus_bl_upd.cdm_ops = prep_params->cdm_ops;
 	wr_bus_bl_upd.csl_res = io_cfg->res_type;
@@ -380,20 +384,19 @@ static int __cam_pp_hw_prepare_wr_config_util(
 			wr_bus_bl_upd.plane_io[plane_itr].frame_header_addr);
 	}
 
-		rc = cam_common_wr_bus_get_bl_update(prep_params->bus_wr_ctx_hdl,
-			&wr_bus_bl_upd);
-		if (rc) {
-			CAM_ERR(CAM_PP,
-				"%s failed to update wr config for res: 0x%x num_planes: %u pass: 0x%x striping: %s [stripe_idx: %u]",
-				prep_params->caller_id, io_cfg->res_type, wr_bus_bl_upd.num_planes,
-				pass_idx, CAM_BOOL_TO_YESNO(apply_stripe), stripe_idx);
-			return rc;
-		}
-
-		*kmd_buf_ptr += (wr_bus_bl_upd.size / 4);
-		*kmd_buf_remain_size = wr_bus_bl_upd.remaining_size;
-
+	rc = cam_common_wr_bus_emit_cmd(prep_params->bus_wr_ctx_hdl, &emit_cmd);
+	if (rc) {
+		CAM_ERR(CAM_PP,
+			"%s failed to update wr config for res: 0x%x num_planes: %u pass: 0x%x striping: %s [stripe_idx: %u]",
+			prep_params->caller_id, io_cfg->res_type, wr_bus_bl_upd.num_planes,
+			pass_idx, CAM_BOOL_TO_YESNO(apply_stripe), stripe_idx);
 		return rc;
+	}
+
+	*kmd_buf_ptr += (wr_bus_bl_upd.size / 4);
+	*kmd_buf_remain_size = wr_bus_bl_upd.remaining_size;
+
+	return rc;
 }
 
 static int __cam_pp_hw_prepare_rd_config_util(
@@ -469,6 +472,10 @@ static int __cam_pp_hw_prepare_wr_config(
 	struct cam_pp_hw_io_config *wr_io_cfg;
 	struct cam_pp_hw_io_buf_info *io_buf;
 	struct cam_common_wr_bus_dis_cmd dis_cmd = {0};
+	struct cam_common_wr_bus_emit_cmd emit_cmd = {
+		.type = CAM_COMMON_WR_BUS_EMIT_DISABLE_ALL_WM,
+		.u.disable_cmd = &dis_cmd,
+	};
 
 	/* Disable all clients prior to programming */
 	dis_cmd.cdm_ops = prep_params->cdm_ops;
@@ -476,7 +483,7 @@ static int __cam_pp_hw_prepare_wr_config(
 	dis_cmd.remaining_size = *kmd_buf_remain_size;
 	dis_cmd.dump_addr = dump_buf_ptr;
 	dis_cmd.remaining_dump_size = dump_size;
-	rc = cam_common_wr_bus_disable_all_wm(prep_params->bus_wr_ctx_hdl, &dis_cmd);
+	rc = cam_common_wr_bus_emit_cmd(prep_params->bus_wr_ctx_hdl, &emit_cmd);
 	if (rc) {
 		CAM_ERR(CAM_PP,
 			"Failed to disable all clients on frame: %u for pass: %u",

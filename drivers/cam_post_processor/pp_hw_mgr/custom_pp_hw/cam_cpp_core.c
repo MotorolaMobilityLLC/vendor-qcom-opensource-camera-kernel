@@ -464,7 +464,7 @@ int cam_cpp_process_cmd(void *dev_priv, uint32_t cmd_type,
 			core_info->hw_info->rd_bus_hw_info;
 		struct cam_common_wr_bus_hw_info *wr_hw =
 			core_info->hw_info->wr_bus_hw_info;
-		uint64_t valid_in = 0, valid_out = 0;
+		uint64_t valid_in = 0, valid_out = 0, valid_wm_mask;
 		int i, j;
 
 		if (cmd_arg_size < sizeof(struct cam_pp_hw_capability)) {
@@ -504,24 +504,22 @@ int cam_cpp_process_cmd(void *dev_priv, uint32_t cmd_type,
 				valid_in |= BIT_ULL(res->csl_res - rd_hw->in_res_base);
 		}
 
-		for (i = 0; i < wr_hw->num_out_res; i++) {
-			struct cam_common_wr_bus_res_hw_info *res =
-				&wr_hw->out_hw_info[i];
-			bool ok = true;
+		/* Count unique output resources; only plane 0 to avoid duplicates */
+		valid_wm_mask = wr_hw->core_caps.valid_wm_client_mask;
+		while (valid_wm_mask) {
+			i = __ffs64(valid_wm_mask);
+			valid_wm_mask &= ~BIT_ULL(i);
 
-			for (j = 0; j < res->max_num_planes; j++) {
-				if (!(BIT_ULL(res->wm_idx[j]) &
-					wr_hw->core_caps.valid_wm_client_mask)) {
-					ok = false;
-					break;
-				}
-			}
-			if (ok)
-				valid_out |= BIT_ULL(res->csl_res - wr_hw->out_res_base);
+			if (!wr_hw->client_caps[i].csl_res)
+				continue;
+
+			if (wr_hw->client_caps[i].plane_idx == 0)
+				valid_out |= BIT_ULL(wr_hw->client_caps[i].csl_res -
+					wr_hw->out_res_base);
 		}
 
 		caps->num_in_ports   = rd_hw->num_in_res;
-		caps->num_out_ports  = wr_hw->num_out_res;
+		caps->num_out_ports  = hweight64(valid_out);
 		caps->valid_in_res_mask  = valid_in;
 		caps->valid_out_res_mask = valid_out;
 		CAM_DBG(CAM_PP,

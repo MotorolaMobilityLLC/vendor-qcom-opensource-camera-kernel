@@ -1291,6 +1291,7 @@ static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args,
 	struct cam_isp_dev_cap_info       *ife_lite_hw_info = NULL;
 	struct cam_isp_dev_cap_info       *csid_full_hw_info = NULL;
 	struct cam_isp_dev_cap_info       *csid_lite_hw_info = NULL;
+	struct cam_isp_dev_cap_info       *sfe_hw_info = NULL;
 	struct cam_ife_csid_hw_caps       *ife_csid_caps = {0};
 	struct cam_hw_intf                *hw_intf = NULL;
 	struct cam_hw_fence_device_info   *hw_fence_device_info = NULL;
@@ -1301,6 +1302,7 @@ static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args,
 	bool                               is_ife_lite_hw = false;
 	bool                               is_csid_full_hw = false;
 	bool                               is_csid_lite_hw = false;
+	bool                               is_sfe_hw = false;
 	CAM_DBG(CAM_ISP, "enter");
 
 	if (version == 0) {
@@ -1355,6 +1357,12 @@ static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args,
 
 		if (hw_mgr->ife_dev_caps[i].is_lite) {
 			if (!is_ife_lite_hw) {
+				if (*num_dev >= CAM_ISP_HW_MAX) {
+					CAM_ERR(CAM_ISP, "dev_caps array full at IFE lite");
+					rc = -ENOMEM;
+					goto end;
+				}
+
 				ife_lite_hw_info =
 					&ife_lite_hw_info[*num_dev];
 
@@ -1375,6 +1383,12 @@ static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args,
 
 		} else {
 			if (!is_ife_full_hw) {
+				if (*num_dev >= CAM_ISP_HW_MAX) {
+					CAM_ERR(CAM_ISP, "dev_caps array full at IFE full");
+					rc = -ENOMEM;
+					goto end;
+				}
+
 				ife_full_hw_info =
 					&ife_full_hw_info[*num_dev];
 
@@ -1427,6 +1441,12 @@ static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args,
 
 		if (ife_csid_caps->is_lite) {
 			if (!is_csid_lite_hw) {
+				if (*num_dev >= CAM_ISP_HW_MAX) {
+					CAM_ERR(CAM_ISP, "dev_caps array full at CSID lite");
+					rc = -ENOMEM;
+					goto end;
+				}
+
 				csid_lite_hw_info =
 					&csid_lite_hw_info[*num_dev];
 
@@ -1448,6 +1468,12 @@ static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args,
 
 		} else {
 			if (!is_csid_full_hw) {
+				if (*num_dev >= CAM_ISP_HW_MAX) {
+					CAM_ERR(CAM_ISP, "dev_caps array full at CSID full");
+					rc = -ENOMEM;
+					goto end;
+				}
+
 				csid_full_hw_info =
 					&csid_full_hw_info[*num_dev];
 
@@ -1467,17 +1493,71 @@ static int cam_ife_mgr_get_hw_caps_common(void *hw_mgr_priv, void *hw_caps_args,
 			csid_full_hw_info->num_hw++;
 		}
 	}
+
+	if (!is_sfe_hw && hw_mgr->isp_caps.sfe_lite_supported) {
+		if (*num_dev >= CAM_ISP_HW_MAX) {
+			CAM_ERR(CAM_ISP, "dev_caps array full at SFE");
+			rc = -ENOMEM;
+			goto end;
+		}
+
+		sfe_hw_info = (version == 0) ?
+			&query_isp.dev_caps[*num_dev] :
+			&query_isp_v2->dev_caps[*num_dev];
+		sfe_hw_info->hw_type     = CAM_ISP_HW_SFE_LITE;
+		sfe_hw_info->num_hw      = 1;
+		sfe_hw_info->hw_version.major    = 0;
+		sfe_hw_info->hw_version.minor    = 0;
+		sfe_hw_info->hw_version.incr     = 0;
+		sfe_hw_info->hw_version.reserved = 0;
+		(*num_dev)++;
+		is_sfe_hw = true;
+	} else if (!is_sfe_hw) {
+		for (i = 0; i < CAM_SFE_HW_NUM_MAX; i++) {
+			if (!hw_mgr->sfe_devices[i])
+				continue;
+
+			if (!is_sfe_hw) {
+				if (*num_dev >= CAM_ISP_HW_MAX) {
+					CAM_ERR(CAM_ISP, "dev_caps array full at SFE");
+					rc = -ENOMEM;
+					goto end;
+				}
+
+				sfe_hw_info = (version == 0) ?
+					&query_isp.dev_caps[*num_dev] :
+					&query_isp_v2->dev_caps[*num_dev];
+				sfe_hw_info->hw_type     = CAM_ISP_HW_SFE;
+				sfe_hw_info->num_hw      = 0;
+				sfe_hw_info->hw_version.major    = 0;
+				sfe_hw_info->hw_version.minor    = 0;
+				sfe_hw_info->hw_version.incr     = 0;
+				sfe_hw_info->hw_version.reserved = 0;
+				(*num_dev)++;
+				is_sfe_hw = true;
+			}
+
+			sfe_hw_info->num_hw++;
+		}
+	}
+
 	if (version == 0) {
 		if (copy_to_user(u64_to_user_ptr(query->caps_handle),
 			&query_isp, sizeof(struct cam_isp_query_cap_cmd)))
 			rc = -EFAULT;
 	} else {
-		if (copy_to_user(u64_to_user_ptr(query->caps_handle),
+		if (!rc && copy_to_user(u64_to_user_ptr(query->caps_handle),
 			query_isp_v2, sizeof(struct cam_isp_query_cap_cmd_v2)))
 			rc = -EFAULT;
 		CAM_MEM_FREE(query_isp_v2);
 	}
 	CAM_DBG(CAM_ISP, "exit rc :%d", rc);
+
+	return rc;
+
+end:
+	if (version != 0)
+		CAM_MEM_FREE(query_isp_v2);
 
 	return rc;
 }
@@ -1725,31 +1805,6 @@ static int cam_ife_hw_mgr_check_and_notify_overflow(
 	return 0;
 }
 
-static enum cam_ife_pix_path_res_id
-	cam_ife_hw_mgr_get_csid_rdi_type_for_offline(
-	uint32_t                 rd_res_type)
-{
-	enum cam_ife_pix_path_res_id path_id;
-
-	/* Allow only RD0 for offline */
-	switch (rd_res_type) {
-	case CAM_ISP_SFE_IN_RD_0:
-		path_id = CAM_IFE_PIX_PATH_RES_RDI_0;
-		break;
-	default:
-		path_id = CAM_IFE_PIX_PATH_RES_MAX;
-		CAM_ERR(CAM_ISP,
-			"maximum rdi output type exceeded 0x%x",
-			rd_res_type);
-		break;
-	}
-
-	CAM_DBG(CAM_ISP, "out_port: %x path_id: %d",
-		rd_res_type, path_id);
-
-	return path_id;
-}
-
 static bool cam_ife_hw_mgr_is_sfe_rd_res(
 	uint32_t sfe_in_path_type)
 {
@@ -1762,6 +1817,7 @@ static bool cam_ife_hw_mgr_is_sfe_rd_res(
 		return false;
 	}
 }
+
 
 static int cam_ife_hw_mgr_reset_csid(
 	struct cam_ife_hw_mgr_ctx  *ctx,
@@ -3035,6 +3091,17 @@ static int cam_ife_hw_mgr_acquire_res_ife_out_rdi(
 	uint32_t  i, vfe_in_res_id;
 	uint32_t  res_id = max_ife_out_res;
 
+	if (!ife_ctx->vfe_bus_comp_grp || !ife_ctx->res_list_ife_out ||
+		!ife_ctx->vfe_out_map) {
+		CAM_ERR(CAM_ISP,
+			"IFE out ctx NULL in RDI acquire [bus:%s res:%s map:%s] ctx_idx:%u",
+			ife_ctx->vfe_bus_comp_grp ? "valid" : "NULL",
+			ife_ctx->res_list_ife_out ? "valid" : "NULL",
+			ife_ctx->vfe_out_map ? "valid" : "NULL",
+			ife_ctx->ctx_index);
+		return -EINVAL;
+	}
+
 	/* take left resource */
 	vfe_in_res_id = ife_src_res->hw_res[0]->res_id;
 
@@ -3117,6 +3184,17 @@ static int cam_ife_hw_mgr_acquire_res_ife_out_pixel(
 	struct cam_hw_intf                       *hw_intf;
 	struct cam_isp_context_comp_record       *comp_grp = NULL;
 	bool                                      is_ife_out_in_list, is_single_ctxt_except;
+
+	if (!ife_ctx->vfe_bus_comp_grp || !ife_ctx->res_list_ife_out ||
+		!ife_ctx->vfe_out_map) {
+		CAM_ERR(CAM_ISP,
+			"IFE out ctx NULL in pixel acquire [bus:%s res:%s map:%s] ctx_idx:%u",
+			ife_ctx->vfe_bus_comp_grp ? "valid" : "NULL",
+			ife_ctx->res_list_ife_out ? "valid" : "NULL",
+			ife_ctx->vfe_out_map ? "valid" : "NULL",
+			ife_ctx->ctx_index);
+		return -EINVAL;
+	}
 
 	for (i = 0; i < in_port->num_out_res; i++) {
 		is_ife_out_in_list = false;
@@ -4092,34 +4170,42 @@ put_res:
 }
 
 static int cam_ife_hw_mgr_acquire_sfe_bus_rd(
-	struct cam_ife_hw_mgr_ctx *ife_ctx,
+	struct cam_ife_hw_mgr_ctx           *ife_ctx,
 	struct cam_isp_in_port_generic_info *in_port)
 {
 	int rc = -1, i;
-	struct cam_sfe_acquire_args           sfe_acquire;
-	struct cam_ife_hw_mgr                *ife_hw_mgr;
-	struct cam_hw_intf                   *hw_intf = NULL;
-	struct cam_isp_hw_mgr_res            *sfe_rd_res;
+	struct cam_sfe_acquire_args sfe_acquire;
+	struct cam_ife_hw_mgr *ife_hw_mgr;
+	struct cam_hw_intf *hw_intf = NULL;
+	struct cam_isp_hw_mgr_res *sfe_rd_res;
+
+	if (!ife_ctx || !in_port) {
+		CAM_ERR(CAM_ISP, "Invalid args ife_ctx=%pK in_port=%pK",
+			ife_ctx, in_port);
+		return -EINVAL;
+	}
 
 	ife_hw_mgr = ife_ctx->hw_mgr;
 
 	rc = cam_ife_hw_mgr_get_res(&ife_ctx->free_res_list, &sfe_rd_res);
-	if (rc) {
-		CAM_ERR(CAM_ISP, "No more free hw mgr resource, ctx_idx: %u", ife_ctx->ctx_index);
-		return rc;
+	if (rc || !sfe_rd_res) {
+		CAM_ERR(CAM_ISP, "No more free hw mgr resource, ctx_idx:%u",
+			ife_ctx->ctx_index);
+		return rc ? rc : -ENODEV;
 	}
 
 	if (!cam_ife_hw_mgr_is_sfe_rd_res(in_port->sfe_in_path_type)) {
-		CAM_ERR(CAM_ISP, "Invalid sfe rd type: 0x%x ctx_idx: %u",
+		CAM_ERR(CAM_ISP, "Invalid sfe rd type: 0x%x ctx_idx:%u",
 			in_port->sfe_in_path_type, ife_ctx->ctx_index);
 		rc = -EINVAL;
 		goto put_res;
 	}
 
 	if (in_port->usage_type)
-		CAM_WARN(CAM_ISP, "DUAL mode not supported for BUS RD [RDIs], ctx_idx: %u",
+		CAM_WARN(CAM_ISP, "DUAL mode not supported for BUS RD [RDIs], ctx_idx:%u",
 			ife_ctx->ctx_index);
 
+	memset(&sfe_acquire, 0, sizeof(sfe_acquire));
 	sfe_acquire.rsrc_type = CAM_ISP_RESOURCE_SFE_RD;
 	sfe_acquire.worker_ctx = ife_ctx->common.worker_ctx;
 	sfe_acquire.priv = ife_ctx;
@@ -4130,6 +4216,60 @@ static int cam_ife_hw_mgr_acquire_sfe_bus_rd(
 	sfe_acquire.sfe_rd.res_id = in_port->sfe_in_path_type;
 	sfe_acquire.sfe_rd.secure_mode = in_port->secure_mode;
 
+	/*
+	 * CRITICAL GUARANTEE:
+	 * Offline SFE (including SFE Lite) must use CSID-mapped index.
+	 * Do NOT scan for any free SFE, because that breaks:
+	 *   "Acquire CSID first, then use same HW index downstream."
+	 */
+	if (ife_ctx->flags.is_offline &&
+		ife_ctx->ctx_type == CAM_IFE_CTX_TYPE_SFE &&
+		cam_ife_hw_mgr_is_sfe_rd_res(in_port->sfe_in_path_type)) {
+
+		if (ife_ctx->left_hw_idx >= CAM_SFE_HW_NUM_MAX) {
+			CAM_ERR(CAM_ISP,
+				"Offline SFE: left_hw_idx not set (CSID not acquired first?) ctx_idx:%u left_hw_idx:%u",
+				ife_ctx->ctx_index, ife_ctx->left_hw_idx);
+			rc = -EINVAL;
+			goto put_res;
+		}
+
+		if (!ife_hw_mgr->sfe_devices[ife_ctx->left_hw_idx]) {
+			CAM_ERR(CAM_ISP,
+				"Offline SFE: No sfe device at mapped idx:%u ctx_idx:%u",
+				ife_ctx->left_hw_idx, ife_ctx->ctx_index);
+			rc = -ENODEV;
+			goto put_res;
+		}
+
+		hw_intf = ife_hw_mgr->sfe_devices[ife_ctx->left_hw_idx]->hw_intf;
+		if (!hw_intf) {
+			CAM_ERR(CAM_ISP, "Offline SFE: NULL hw_intf at idx:%u ctx_idx:%u",
+				ife_ctx->left_hw_idx, ife_ctx->ctx_index);
+			rc = -ENODEV;
+			goto put_res;
+		}
+
+		rc = hw_intf->hw_ops.reserve(hw_intf->hw_priv, &sfe_acquire,
+			sizeof(struct cam_sfe_acquire_args));
+		if (rc || !sfe_acquire.sfe_rd.rsrc_node) {
+			CAM_ERR(CAM_ISP,
+				"Failed to acquire SFE RD: 0x%x on mapped idx:%u rc:%d ctx_idx:%u",
+				in_port->sfe_in_path_type, ife_ctx->left_hw_idx,
+				rc, ife_ctx->ctx_index);
+			rc = rc ? rc : -EINVAL;
+			goto put_res;
+		}
+
+		/* lock-in mapped idx */
+		ife_ctx->left_hw_idx = hw_intf->hw_idx;
+		goto acquired;
+	}
+
+	/*
+	 * Legacy non-offline handling (unchanged behavior): fall back to scan if needed.
+	 * This path should not be hit for offline SFE Lite flows.
+	 */
 	if (ife_ctx->left_hw_idx >= CAM_SFE_HW_NUM_MAX) {
 		if (in_port->ife_rd_count) {
 			for (i = 0; i < CAM_SFE_HW_NUM_MAX; i++) {
@@ -4137,11 +4277,15 @@ static int cam_ife_hw_mgr_acquire_sfe_bus_rd(
 					continue;
 
 				hw_intf = ife_hw_mgr->sfe_devices[i]->hw_intf;
-				rc = hw_intf->hw_ops.reserve(hw_intf->hw_priv,
-					&sfe_acquire, sizeof(struct cam_sfe_acquire_args));
+				if (!hw_intf)
+					continue;
+
+				rc = hw_intf->hw_ops.reserve(hw_intf->hw_priv, &sfe_acquire,
+					sizeof(struct cam_sfe_acquire_args));
 				if (rc)
 					continue;
-				else
+
+				if (sfe_acquire.sfe_rd.rsrc_node)
 					break;
 			}
 		} else {
@@ -4160,38 +4304,52 @@ static int cam_ife_hw_mgr_acquire_sfe_bus_rd(
 		}
 
 		hw_intf = ife_hw_mgr->sfe_devices[ife_ctx->left_hw_idx]->hw_intf;
-		rc = hw_intf->hw_ops.reserve(hw_intf->hw_priv,
-			&sfe_acquire, sizeof(struct cam_sfe_acquire_args));
+		if (!hw_intf) {
+			rc = -ENODEV;
+			CAM_ERR(CAM_ISP, "NULL hw_intf for idx:%d", ife_ctx->left_hw_idx);
+			goto put_res;
+		}
+
+		rc = hw_intf->hw_ops.reserve(hw_intf->hw_priv, &sfe_acquire,
+			sizeof(struct cam_sfe_acquire_args));
 	}
 
 	if (!sfe_acquire.sfe_rd.rsrc_node || rc || !hw_intf) {
 		rc = -ENODEV;
 		CAM_ERR(CAM_ISP,
-			"Failed to acquire SFE RD: 0x%x, ctx_idx: %u",
+			"Failed to acquire SFE RD: 0x%x, ctx_idx:%u",
 			in_port->sfe_in_path_type, ife_ctx->ctx_index);
 		goto put_res;
 	}
 
-	sfe_rd_res->hw_res[CAM_ISP_HW_SPLIT_LEFT] = sfe_acquire.sfe_rd.rsrc_node;
+	/* For non-offline legacy path, update left_hw_idx from acquired hw_intf */
 	ife_ctx->left_hw_idx = hw_intf->hw_idx;
 
+acquired:
+	sfe_rd_res->hw_res[CAM_ISP_HW_SPLIT_LEFT] = sfe_acquire.sfe_rd.rsrc_node;
+
 	CAM_DBG(CAM_ISP,
-		"SFE RD left [%u] acquired success for path: %u is_dual: %d res: %s res_id: 0x%x ctx_idx: %u",
-		sfe_rd_res->hw_res[0]->hw_intf->hw_idx, in_port->sfe_in_path_type,
-		in_port->usage_type, sfe_rd_res->hw_res[0]->res_name,
-		sfe_rd_res->hw_res[0]->res_id, ife_ctx->ctx_index);
+		"SFE RD left[%u] acquired success for path:%u is_dual:%d res:%s res_id:0x%x ctx_idx:%u",
+		sfe_rd_res->hw_res[0]->hw_intf->hw_idx,
+		in_port->sfe_in_path_type,
+		in_port->usage_type,
+		sfe_rd_res->hw_res[0]->res_name,
+		sfe_rd_res->hw_res[0]->res_id,
+		ife_ctx->ctx_index);
 
 	sfe_rd_res->res_id = in_port->sfe_in_path_type;
 	sfe_rd_res->res_type = sfe_acquire.rsrc_type;
 	sfe_rd_res->is_dual_isp = in_port->usage_type;
 	sfe_rd_res->is_secure = in_port->secure_mode;
-	cam_ife_hw_mgr_put_res(&ife_ctx->res_list_ife_in_rd, &sfe_rd_res);
 
+	cam_ife_hw_mgr_put_res(&ife_ctx->res_list_ife_in_rd, &sfe_rd_res);
 	return 0;
+
 put_res:
 	cam_ife_hw_mgr_put_res(&ife_ctx->free_res_list, &sfe_rd_res);
 	return rc;
 }
+
 
 static int cam_ife_hw_mgr_acquire_ife_src_for_sfe(
 	struct cam_ife_hw_mgr_ctx           *ife_ctx,
@@ -5444,6 +5602,107 @@ static int cam_ife_hw_mgr_preprocess_port(
 	return 0;
 }
 
+static int cam_ife_hw_mgr_acquire_offline_tfe_in_by_res_id(
+	struct cam_ife_hw_mgr_ctx           *ife_ctx,
+	struct cam_isp_in_port_generic_info *in_port,
+	uint32_t                             vfe_in_res_id,
+	uint32_t                            *acquired_hw_id,
+	uint32_t                            *acquired_hw_path)
+{
+	int rc = 0;
+	struct cam_vfe_acquire_args vfe_acquire;
+	struct cam_isp_hw_mgr_res *ife_src_res = NULL;
+	struct cam_isp_hw_mgr_res *iter;
+	struct cam_hw_intf *hw_intf = NULL;
+	struct cam_ife_hw_mgr *ife_hw_mgr;
+
+	if (!ife_ctx || !in_port)
+		return -EINVAL;
+
+	ife_hw_mgr = ife_ctx->hw_mgr;
+
+	/* Dedup: if this VFE_IN already acquired, skip */
+	list_for_each_entry(iter, &ife_ctx->res_list_ife_src, list) {
+		if (iter->res_type != CAM_ISP_RESOURCE_VFE_IN)
+			continue;
+		if (iter->res_id == vfe_in_res_id &&
+			iter->hw_res[CAM_ISP_HW_SPLIT_LEFT])
+			return 0;
+	}
+
+	/*
+	 * Enforce CSID-first mapping: offline SFE uses CSID index to select downstream cores.
+	 * CSID reserve must have set ife_ctx->left_hw_idx already.
+	 */
+	if (ife_ctx->left_hw_idx >= CAM_IFE_HW_NUM_MAX ||
+		!ife_hw_mgr->ife_devices[ife_ctx->left_hw_idx] ||
+		!ife_hw_mgr->ife_devices[ife_ctx->left_hw_idx]->hw_intf) {
+		CAM_ERR(CAM_ISP,
+			"Offline TFE_IN: invalid TFE idx:%u ctx_idx:%u",
+			ife_ctx->left_hw_idx, ife_ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	hw_intf = ife_hw_mgr->ife_devices[ife_ctx->left_hw_idx]->hw_intf;
+	if (!hw_intf)
+		return -EINVAL;
+
+	rc = cam_ife_hw_mgr_get_res(&ife_ctx->free_res_list, &ife_src_res);
+	if (rc || !ife_src_res) {
+		CAM_ERR(CAM_ISP, "No free res for TFE_IN ctx_idx:%u",
+			ife_ctx->ctx_index);
+		return rc ? rc : -ENODEV;
+	}
+
+	memset(&vfe_acquire, 0, sizeof(vfe_acquire));
+	vfe_acquire.rsrc_type = CAM_ISP_RESOURCE_VFE_IN;
+	vfe_acquire.worker_ctx = ife_ctx->common.worker_ctx;
+	vfe_acquire.vfe_in.cdm_ops = ife_ctx->cdm_ops;
+	vfe_acquire.vfe_in.in_port = in_port;
+	vfe_acquire.vfe_in.is_fe_enabled = ife_ctx->flags.is_fe_enabled;
+	vfe_acquire.vfe_in.is_offline = ife_ctx->flags.is_offline;
+	vfe_acquire.vfe_in.handle_camif_irq = false;
+	vfe_acquire.priv = ife_ctx;
+	vfe_acquire.event_cb = cam_ife_hw_mgr_event_handler;
+
+	vfe_acquire.vfe_in.res_id = vfe_in_res_id;
+	vfe_acquire.vfe_in.sync_mode = CAM_ISP_HW_SYNC_NONE;
+	vfe_acquire.vfe_in.is_dual = 0;
+
+	/* Apply hw context selection only for IPP leg (CAMIF) */
+	if (vfe_in_res_id == CAM_ISP_HW_VFE_IN_CAMIF)
+		vfe_acquire.vfe_in.hw_ctxt_mask = in_port->ipp_dst_hw_ctxt_mask;
+	else
+		vfe_acquire.vfe_in.hw_ctxt_mask = 0;
+
+	rc = hw_intf->hw_ops.reserve(hw_intf->hw_priv,
+		&vfe_acquire, sizeof(struct cam_vfe_acquire_args));
+	if (rc || !vfe_acquire.vfe_in.rsrc_node) {
+		CAM_ERR(CAM_ISP,
+			"Failed TFE_IN reserve res_id:0x%x rc:%d ctx_idx:%u",
+			vfe_in_res_id, rc, ife_ctx->ctx_index);
+		cam_ife_hw_mgr_put_res(&ife_ctx->free_res_list, &ife_src_res);
+		return rc ? rc : -EINVAL;
+	}
+
+	ife_src_res->res_type = CAM_ISP_RESOURCE_VFE_IN;
+	ife_src_res->res_id = vfe_in_res_id;
+	ife_src_res->is_dual_isp = 0;
+	ife_src_res->hw_res[CAM_ISP_HW_SPLIT_LEFT] = vfe_acquire.vfe_in.rsrc_node;
+	ife_src_res->hw_res[CAM_ISP_HW_SPLIT_RIGHT] = NULL;
+
+	cam_ife_hw_mgr_put_res(&ife_ctx->res_list_ife_src, &ife_src_res);
+
+	if (acquired_hw_id)
+		*acquired_hw_id = cam_convert_hw_idx_to_ife_hw_num(hw_intf->hw_idx);
+	if (acquired_hw_path)
+		acquired_hw_path[CAM_ISP_HW_SPLIT_LEFT] =
+			cam_convert_res_id_to_hw_path(vfe_in_res_id, -1);
+
+	return 0;
+}
+
+
 static int cam_ife_hw_mgr_acquire_offline_res_ife_camif(
 	struct cam_ife_hw_mgr_ctx                  *ife_ctx,
 	struct cam_isp_in_port_generic_info        *in_port,
@@ -5679,36 +5938,52 @@ end:
 
 /* Acquire CSID for offline SFE */
 static int cam_ife_hw_mgr_acquire_offline_res_csid(
-	struct cam_ife_hw_mgr_ctx                  *ife_ctx,
-	struct cam_isp_in_port_generic_info        *in_port)
+	struct cam_ife_hw_mgr_ctx           *ife_ctx,
+	struct cam_isp_in_port_generic_info *in_port)
 {
-	int                                         rc = -1;
-	uint32_t                                    path_res_id = 0;
-	struct cam_csid_hw_reserve_resource_args    csid_acquire;
-	struct cam_isp_hw_mgr_res                  *sfe_bus_rd_res;
-	struct cam_isp_hw_mgr_res                  *csid_res;
+	int rc = -EINVAL;
+	uint32_t path_res_id = CAM_IFE_PIX_PATH_RES_RDI_0;
+	struct cam_csid_hw_reserve_resource_args csid_acquire;
+	struct cam_isp_hw_mgr_res *csid_res = NULL;
+	struct cam_isp_hw_mgr_res *csid_iter = NULL;
+	struct cam_hw_intf *hw_intf = NULL;
 
-	sfe_bus_rd_res = list_first_entry(&ife_ctx->res_list_ife_in_rd,
-		struct cam_isp_hw_mgr_res, list);
-
-	if (!sfe_bus_rd_res) {
-		CAM_ERR(CAM_ISP, "BUS RD resource has not been acquired, ctx_idx: %u",
-			ife_ctx->ctx_index);
-		rc = -EINVAL;
-		goto end;
+	if (!ife_ctx || !in_port) {
+		CAM_ERR(CAM_ISP, "Invalid args ife_ctx=%pK in_port=%pK",
+			ife_ctx, in_port);
+		return -EINVAL;
 	}
 
-	path_res_id = cam_ife_hw_mgr_get_csid_rdi_type_for_offline(
-			sfe_bus_rd_res->res_id);
+	if (ife_ctx->flags.is_offline &&
+		ife_ctx->ctx_type == CAM_IFE_CTX_TYPE_SFE &&
+		cam_ife_hw_mgr_is_sfe_rd_res(in_port->sfe_in_path_type)) {
 
-	if (path_res_id == CAM_IFE_PIX_PATH_RES_MAX)
-		return -EINVAL;
+		list_for_each_entry(csid_iter, &ife_ctx->res_list_ife_csid, list) {
+			if (csid_iter->res_type != CAM_ISP_RESOURCE_PIX_PATH)
+				continue;
 
-	rc = cam_ife_hw_mgr_get_res(&ife_ctx->free_res_list,
-			&csid_res);
-	if (rc) {
-		CAM_ERR(CAM_ISP, "No more free hw mgr resource, ctx_idx: %u", ife_ctx->ctx_index);
-		goto end;
+			if (csid_iter->res_id == CAM_IFE_PIX_PATH_RES_RDI_0 &&
+				csid_iter->hw_res[CAM_ISP_HW_SPLIT_LEFT]) {
+
+				if (ife_ctx->left_hw_idx == CAM_IFE_CSID_HW_NUM_MAX &&
+					csid_iter->hw_res[CAM_ISP_HW_SPLIT_LEFT]->hw_intf)
+					ife_ctx->left_hw_idx =
+						csid_iter->hw_res[
+						CAM_ISP_HW_SPLIT_LEFT]->hw_intf->hw_idx;
+
+				CAM_DBG(CAM_ISP,
+					"Offline SFE: CSID RDI0 already acquired ctx_idx:%u left_hw_idx:%u",
+					ife_ctx->ctx_index, ife_ctx->left_hw_idx);
+				return 0;
+			}
+		}
+	}
+
+	rc = cam_ife_hw_mgr_get_res(&ife_ctx->free_res_list, &csid_res);
+	if (rc || !csid_res) {
+		CAM_ERR(CAM_ISP, "No free hw mgr res for CSID ctx_idx:%u",
+			ife_ctx->ctx_index);
+		return rc ? rc : -ENODEV;
 	}
 
 	memset(&csid_acquire, 0, sizeof(csid_acquire));
@@ -5718,44 +5993,55 @@ static int cam_ife_hw_mgr_acquire_offline_res_csid(
 	csid_acquire.out_port = in_port->data;
 	csid_acquire.node_res = NULL;
 	csid_acquire.event_cb = cam_ife_hw_mgr_event_handler;
-	csid_acquire.worker_ctx = ife_ctx->common.worker_ctx;
 	csid_acquire.cb_priv = ife_ctx;
+	csid_acquire.worker_ctx = ife_ctx->common.worker_ctx;
 	csid_acquire.cdm_ops = ife_ctx->cdm_ops;
 	csid_acquire.sync_mode = CAM_ISP_HW_SYNC_NONE;
-	csid_acquire.is_offline = true;
+	csid_acquire.crop_enable = false;
+	csid_acquire.drop_enable = false;
 	csid_acquire.is_new_csid_acq = false;
+	csid_acquire.is_offline = ife_ctx->flags.is_offline;
+
+	if (ife_ctx->ctx_type == CAM_IFE_CTX_TYPE_SFE)
+		csid_acquire.sfe_en = true;
 
 	rc = cam_ife_hw_mgr_acquire_csid_hw(ife_ctx, &csid_acquire, in_port);
-
-	if (rc || (csid_acquire.node_res == NULL)) {
-		CAM_ERR(CAM_ISP,
-			"CSID Path reserve failed  rc=%d res_id=%d ctx_idx: %u",
-			rc, path_res_id, ife_ctx->ctx_index);
+	if (rc || !csid_acquire.node_res) {
+		CAM_ERR(CAM_ISP, "Offline CSID RDI0 reserve failed rc=%d ctx_idx:%u",
+			rc, ife_ctx->ctx_index);
 		goto put_res;
 	}
 
-	csid_res->hw_res[CAM_ISP_HW_SPLIT_LEFT] = csid_acquire.node_res;
+	hw_intf = csid_acquire.node_res->hw_intf;
+	if (!hw_intf) {
+		rc = -EINVAL;
+		goto put_res;
+	}
+
+	ife_ctx->left_hw_idx = hw_intf->hw_idx;
 
 	if (!ife_ctx->buf_done_controller && csid_acquire.buf_done_controller)
 		ife_ctx->buf_done_controller = csid_acquire.buf_done_controller;
 
 	ife_ctx->flags.need_csid_top_cfg = csid_acquire.need_top_cfg;
 	ife_ctx->flags.dynamic_drv_supported = csid_acquire.dynamic_drv_supported;
+
 	csid_res->res_type = CAM_ISP_RESOURCE_PIX_PATH;
 	csid_res->res_id = csid_acquire.res_id;
 	csid_res->is_dual_isp = 0;
-	csid_res->hw_res[0] = csid_acquire.node_res;
-	csid_res->hw_res[1] = NULL;
-	ife_ctx->left_hw_idx = csid_acquire.node_res->hw_intf->hw_idx;
+	csid_res->hw_res[CAM_ISP_HW_SPLIT_LEFT] = csid_acquire.node_res;
+	csid_res->hw_res[CAM_ISP_HW_SPLIT_RIGHT] = NULL;
+
 	cam_ife_hw_mgr_put_res(&ife_ctx->res_list_ife_csid, &csid_res);
+
+	CAM_DBG(CAM_ISP, "Offline CSID RDI0 acquired on CSID[%u] ctx_idx:%u",
+		ife_ctx->left_hw_idx, ife_ctx->ctx_index);
 
 	return 0;
 
 put_res:
 	cam_ife_hw_mgr_put_res(&ife_ctx->free_res_list, &csid_res);
-
-end:
-	return rc;
+	return rc ? rc : -EINVAL;
 }
 
 /* Acquire CSID & SFE for offline */
@@ -5765,77 +6051,65 @@ static int cam_ife_mgr_acquire_hw_sfe_offline(
 	uint32_t                            *acquired_hw_id,
 	uint32_t                            *acquired_hw_path)
 {
-	int rc;
+	int rc = 0;
+	bool sfe_lite = false;
 
-	rc = cam_ife_hw_mgr_acquire_sfe_bus_rd(
-		ife_ctx, in_port);
-	if (rc) {
-		CAM_ERR(CAM_ISP, "Acquire SFE BUS RD resource Failed, ctx_idx: %u",
-			ife_ctx->ctx_index);
-		goto err;
-	}
-
-	rc = cam_ife_hw_mgr_acquire_offline_res_csid(ife_ctx,
-			in_port);
-	if (rc) {
-		CAM_ERR(CAM_ISP,
-			"Acquire IFE CSID RDI0 resource Failed, ctx_idx: %u", ife_ctx->ctx_index);
-			goto err;
-	}
-
-	rc = cam_ife_hw_mgr_acquire_offline_res_sfe(
-		ife_ctx, in_port);
-	if (rc) {
-		CAM_ERR(CAM_ISP,
-			"Acquire SFE PIX SRC resource Failed, ctx_idx: %u", ife_ctx->ctx_index);
-		goto err;
-	}
-
-	if (in_port->sfe_ife_enable) {
-		if (in_port->ipp_count) {
-			rc = cam_ife_hw_mgr_acquire_offline_res_ife_camif(
-				ife_ctx, in_port, false,
-				acquired_hw_id, acquired_hw_path);
-			if (rc) {
-				CAM_ERR(CAM_ISP,
-					"Acquire IFE IPP SRC resource Failed, ctx_idx: %u",
-					ife_ctx->ctx_index);
-				goto err;
-			}
-		}
-
-		if (in_port->lcr_count) {
-			rc = cam_ife_hw_mgr_acquire_offline_res_ife_camif(
-					ife_ctx, in_port, true,
-					acquired_hw_id, acquired_hw_path);
-			if (rc) {
-				CAM_ERR(CAM_ISP,
-					"Acquire IFE LCR SRC resource Failed, ctx_idx: %u",
-					ife_ctx->ctx_index);
-				goto err;
-			}
-		}
-
-		rc = cam_ife_hw_mgr_acquire_res_ife_out(
+	if (!ife_ctx || !in_port) {
+		CAM_ERR(CAM_ISP, "Invalid args ife_ctx=%pK in_port=%pK",
 			ife_ctx, in_port);
-		if (rc) {
-			CAM_ERR(CAM_ISP,
-				"Acquire IFE OUT resource Failed, ctx_idx: %u",
-				ife_ctx->ctx_index);
-			goto err;
-		}
+		return -EINVAL;
 	}
 
-	rc = cam_ife_hw_mgr_acquire_res_sfe_out(ife_ctx, in_port);
-	if (rc) {
-		CAM_ERR(CAM_ISP,
-			"Acquire SFE OUT resource Failed, ctx_idx: %u", ife_ctx->ctx_index);
-			goto err;
+	sfe_lite = in_port->sfe_lite_mode;
+
+	rc = cam_ife_hw_mgr_acquire_offline_res_csid(ife_ctx, in_port);
+	if (rc)
+		return rc;
+
+	rc = cam_ife_hw_mgr_acquire_sfe_bus_rd(ife_ctx, in_port);
+	if (rc)
+		return rc;
+
+	if (sfe_lite) {
+		if (in_port->ipp_count) {
+			rc = cam_ife_hw_mgr_acquire_offline_tfe_in_by_res_id(
+				ife_ctx, in_port, CAM_ISP_HW_VFE_IN_CAMIF,
+				acquired_hw_id, acquired_hw_path);
+			if (rc)
+				return rc;
+		}
+
+		if (in_port->ppp_count) {
+			rc = cam_ife_hw_mgr_acquire_offline_tfe_in_by_res_id(
+				ife_ctx, in_port, CAM_ISP_HW_VFE_IN_PDLIB,
+				acquired_hw_id, acquired_hw_path);
+			if (rc)
+				return rc;
+		}
+
+		if (in_port->rdi_count) {
+			rc = cam_ife_hw_mgr_acquire_offline_tfe_in_by_res_id(
+				ife_ctx, in_port, CAM_ISP_HW_VFE_IN_RDI0,
+				acquired_hw_id, acquired_hw_path);
+			if (rc)
+				return rc;
+		}
+
+		rc = cam_ife_hw_mgr_acquire_res_ife_out(ife_ctx, in_port);
+		return rc;
+	}
+
+	rc = cam_ife_hw_mgr_acquire_offline_res_sfe(ife_ctx, in_port);
+	if (rc)
+		return rc;
+
+	if (in_port->sfe_port_count) {
+		rc = cam_ife_hw_mgr_acquire_res_sfe_out(ife_ctx, in_port);
+		if (rc)
+			return rc;
 	}
 
 	return 0;
-err:
-	return rc;
 }
 
 /* Acquire HWs for IFE fetch engine archs */
@@ -5894,34 +6168,50 @@ static int cam_ife_mgr_acquire_hw_for_offline_ctx(
 	uint32_t                            *acquired_hw_path)
 {
 	int rc = -EINVAL;
+	bool sfe_lite_leg = false;
 
-	ife_ctx->flags.is_dual = (bool)in_port->usage_type;
-	if ((!in_port->ipp_count && !in_port->lcr_count) ||
-		!in_port->ife_rd_count) {
-		CAM_ERR(CAM_ISP,
-			"Invalid %d BUS RD %d PIX %d LCR ports for FE ctx: %u",
-			in_port->ife_rd_count, in_port->ipp_count, in_port->lcr_count,
-			ife_ctx->ctx_index);
+	if (!ife_ctx || !in_port) {
+		CAM_ERR(CAM_ISP, "Invalid args ife_ctx=%pK in_port=%pK",
+			ife_ctx, in_port);
 		return -EINVAL;
 	}
 
-	if (in_port->rdi_count || in_port->ppp_count) {
-		CAM_ERR(CAM_ISP,
-			"%d RDI %d PPP ports invalid for FE ctx_idx: %u",
-			in_port->rdi_count, in_port->ppp_count, ife_ctx->ctx_index);
+	ife_ctx->flags.is_dual = (bool)in_port->usage_type;
+
+	sfe_lite_leg = in_port->sfe_lite_mode;
+
+	if (!in_port->ife_rd_count) {
+		CAM_ERR(CAM_ISP, "Invalid BUS RD %d for offline ctx_idx: %u",
+			in_port->ife_rd_count, ife_ctx->ctx_index);
 		return -EINVAL;
+	}
+
+	if (!sfe_lite_leg) {
+		if ((!in_port->ipp_count && !in_port->lcr_count) || !in_port->ife_rd_count) {
+			CAM_ERR(CAM_ISP,
+				"Invalid %d BUS RD %d PIX %d LCR ports for FE ctx: %u",
+				in_port->ife_rd_count, in_port->ipp_count, in_port->lcr_count,
+				ife_ctx->ctx_index);
+			return -EINVAL;
+		}
+
+		if (in_port->ppp_count || in_port->rdi_count) {
+			CAM_ERR(CAM_ISP,
+				"PPP/RDI not supported for offline FE ctx: %u ppp: %d rdi: %d",
+				ife_ctx->ctx_index, in_port->ppp_count, in_port->rdi_count);
+			return -EINVAL;
+		}
 	}
 
 	if (ife_ctx->ctx_type == CAM_IFE_CTX_TYPE_SFE)
-		rc = cam_ife_mgr_acquire_hw_sfe_offline(
-			ife_ctx, in_port, acquired_hw_id, acquired_hw_path);
+		rc = cam_ife_mgr_acquire_hw_sfe_offline(ife_ctx, in_port,
+			acquired_hw_id, acquired_hw_path);
 	else
-		rc = cam_ife_mgr_acquire_hw_ife_offline(
-			ife_ctx, in_port, acquired_hw_id, acquired_hw_path);
+		rc = cam_ife_mgr_acquire_hw_ife_offline(ife_ctx, in_port,
+			acquired_hw_id, acquired_hw_path);
 
 	return rc;
 }
-
 
 static int cam_ife_mgr_acquire_hw_for_ctx(
 	struct cam_ife_hw_mgr_ctx           *ife_ctx,
@@ -6301,6 +6591,7 @@ static inline void cam_ife_mgr_acquire_get_feature_flag_params(
 	in_port->epd_supported            = in->feature_flag & CAM_ISP_EPD_SUPPORT;
 	in_port->aeb_mode                 = in->feature_flag & CAM_ISP_AEB_MODE_EN;
 	in_port->dynamic_hdr_switch_en    = in->feature_flag & CAM_ISP_HDR_MODE_DYNAMIC_SWITCH_EN;
+	in_port->sfe_lite_mode            = in->feature_flag & CAM_ISP_SFE_LITE_MODE_EN;
 }
 
 static int cam_ife_mgr_acquire_get_unified_structure_v3(
@@ -14731,6 +15022,60 @@ static int cam_csid_packet_generic_blob_handler(void *user_data,
 	return rc;
 }
 
+static int cam_ife_mgr_blob_sfe_read_config_update(
+	struct cam_ife_hw_mgr_ctx *ife_mgr_ctx,
+	struct cam_isp_generic_blob_info *blob_info,
+	struct cam_common_bus_rd_blob_config *rd_blob_config)
+{
+	int rc = -EINVAL;
+	struct cam_hw_intf                *hw_intf = NULL;
+	struct cam_isp_hw_mgr_res         *hw_mgr_res;
+	struct cam_isp_hw_get_cmd_update   update;
+
+	if (ife_mgr_ctx->ctx_type != CAM_IFE_CTX_TYPE_SFE ||
+		!ife_mgr_ctx->flags.is_offline) {
+		CAM_ERR(CAM_ISP,
+			"Common read blob supported only on offline SFE lite, ctx: %u",
+			ife_mgr_ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	if (!ife_mgr_ctx->hw_mgr->isp_caps.sfe_lite_supported) {
+		CAM_ERR(CAM_ISP,
+			"Common read blob supported only on offline SFE lite, ctx: %u",
+			ife_mgr_ctx->ctx_index);
+		return -EINVAL;
+	}
+
+	list_for_each_entry(hw_mgr_res,  &ife_mgr_ctx->res_list_ife_in_rd, list) {
+		hw_intf = cam_ife_hw_mgr_get_hw_intf(blob_info->base_info);
+
+		if (!hw_intf || blob_info->base_info->split_id >= CAM_ISP_HW_SPLIT_MAX) {
+			CAM_ERR(CAM_ISP, "Invalid base %u type %u", blob_info->base_info->idx,
+				blob_info->base_info->hw_type);
+			return -EINVAL;
+		}
+
+		if (!hw_mgr_res->hw_res[blob_info->base_info->split_id])
+			continue;
+
+		update.cmd_type = CAM_ISP_HW_CMD_BUF_UPDATE_RM;
+		update.res = hw_mgr_res->hw_res[blob_info->base_info->split_id];
+		update.data = rd_blob_config;
+		rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+			update.cmd_type, &update,
+			sizeof(struct cam_isp_hw_get_cmd_update));
+		if (rc)
+			CAM_ERR(CAM_ISP,
+				"Failed to process common read blob for SFE lite on ctx: %u",
+				ife_mgr_ctx->ctx_index);
+
+		break;
+	}
+
+	return rc;
+}
+
 static int cam_sfe_packet_generic_blob_handler(void *user_data,
 	uint32_t blob_type, uint32_t blob_size, uint8_t *blob_data)
 {
@@ -15134,6 +15479,49 @@ static int cam_sfe_packet_generic_blob_handler(void *user_data,
 			CAM_ERR(CAM_ISP,
 				"FCG configuration preparation failed, rc: %d, ctx_idx: %d",
 				rc, ife_mgr_ctx->ctx_index);
+	}
+		break;
+	case CAM_COMMON_BUS_RD_CFG_BLOB: {
+		struct cam_common_bus_rd_blob_config *rd_blob_config, *rd_blob_config_u;
+		size_t blob_upd_size;
+
+		if (blob_size < sizeof(struct cam_common_bus_rd_blob_config)) {
+			CAM_ERR(CAM_ISP, "ctx: %u invalid blob size: %u",
+				ife_mgr_ctx->ctx_index, blob_size);
+			return -EINVAL;
+		}
+
+		rd_blob_config_u = (struct cam_common_bus_rd_blob_config *)blob_data;
+
+		if ((!rd_blob_config_u->num_ports) ||
+			(rd_blob_config_u->num_ports == 0xffffffff)) {
+			CAM_ERR(CAM_ISP, "ctx: %u invalid num_ports %u in rd config blob",
+				ife_mgr_ctx->ctx_index, rd_blob_config_u->num_ports);
+			return -EINVAL;
+		}
+
+		blob_upd_size = (sizeof(struct cam_common_bus_rd_blob_config) +
+			(rd_blob_config_u->num_ports) *
+			sizeof(struct cam_common_bus_rd_port_config));
+		if (blob_size < blob_upd_size) {
+			CAM_ERR(CAM_ISP, "ctx: %u invalid blob size [expected %lu actual %lu]",
+				ife_mgr_ctx->ctx_index, blob_upd_size, blob_size);
+			return -EINVAL;
+		}
+
+		rc = cam_common_mem_kdup((void **)&rd_blob_config,
+			rd_blob_config_u, blob_upd_size);
+		if (rc) {
+			CAM_ERR(CAM_ISP, "Failed to allocate & copy rd blob info rc: %d", rc);
+			return rc;
+		}
+
+		rc = cam_ife_mgr_blob_sfe_read_config_update(ife_mgr_ctx, blob_info,
+			rd_blob_config);
+		if (rc)
+			CAM_ERR(CAM_ISP, "Read blob config update failed on ctx: %u rc: %d",
+				ife_mgr_ctx->ctx_index, rc);
+		cam_common_mem_free(rd_blob_config);
 	}
 		break;
 	case CAM_ISP_GENERIC_BLOB_TYPE_FRAMEHEADER_CFG:
@@ -16083,6 +16471,77 @@ static void cam_ife_mgr_check_for_per_request_reg_dump(
 	}
 }
 
+static int cam_ife_mgr_control_sfe_fetch_clients(
+	struct cam_ife_hw_mgr_ctx *ife_mgr_ctx,
+	 struct cam_hw_prepare_update_args *prepare)
+{
+	int rc = -EINVAL;
+	bool rm_enable = false;
+	uint32_t total_used_bytes = 0, remain_size, avail_size;
+	uint32_t *cpu_addr = NULL;
+	struct cam_hw_intf *hw_intf = NULL;
+	struct cam_isp_hw_mgr_res *hw_mgr_res;
+	struct cam_kmd_buf_info *kmd_buf_info;
+	struct cam_isp_hw_get_cmd_update cmd_update;
+	struct cam_isp_prepare_hw_update_data *prepare_hw_data =
+		(struct cam_isp_prepare_hw_update_data  *)prepare->priv;
+
+	kmd_buf_info = &prepare_hw_data->kmd_cmd_buff_info;
+	avail_size = kmd_buf_info->size - kmd_buf_info->used_bytes;
+	if (total_used_bytes > avail_size) {
+		CAM_ERR(CAM_ISP,
+			"No free kmd memory to update sfe read clients, ctx_idx: %u",
+			ife_mgr_ctx->ctx_index);
+			rc = -ENOMEM;
+		return rc;
+	}
+
+	remain_size = avail_size - total_used_bytes;
+	/*
+	 * Disable all RMs for SFE Lite.
+	 * If a buffer is available, the corresponding RM will be configured with enable set.
+	 */
+	hw_mgr_res = list_first_entry_or_null(&ife_mgr_ctx->res_list_ife_in_rd,
+		struct cam_isp_hw_mgr_res, list);
+	if (!hw_mgr_res)
+		CAM_ERR(CAM_ISP, "Invalid hw_mgr_res: %p", hw_mgr_res);
+
+	hw_intf = hw_mgr_res->hw_res[0]->hw_intf;
+	if (!hw_intf) {
+		CAM_ERR(CAM_ISP, "Invalid hw_intf: %p", hw_intf);
+		return -EINVAL;
+	}
+
+	cpu_addr = kmd_buf_info->cpu_addr +
+		kmd_buf_info->used_bytes / 4 +
+		total_used_bytes / 4;
+
+	cmd_update.cmd_type = CAM_ISP_HW_CMD_RM_ENABLE_DISABLE;
+	cmd_update.res = hw_mgr_res->hw_res[0];
+	cmd_update.data = &rm_enable;
+	cmd_update.cmd.cmd_buf_addr = (void *)cpu_addr;
+	cmd_update.cmd.size = remain_size;
+	cmd_update.cmd.used_bytes = 0;
+
+	rc = hw_intf->hw_ops.process_cmd(hw_intf->hw_priv,
+		cmd_update.cmd_type, &cmd_update,
+		sizeof(struct cam_isp_hw_get_cmd_update));
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"Failed to disable read clients for SFE lite on ctx: %u",
+			ife_mgr_ctx->ctx_index);
+		return rc;
+	}
+
+	total_used_bytes += cmd_update.cmd.used_bytes;
+	if (total_used_bytes)
+		cam_ife_mgr_update_hw_entries_util(
+			CAM_ISP_IQ_BL, total_used_bytes,
+			kmd_buf_info, prepare, false);
+
+	return rc;
+}
+
 static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 	void *prepare_hw_update_args)
 {
@@ -16230,6 +16689,13 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 			io_buf_info.res_list_in_rd = res_list_ife_rd_tmp;
 			rc = cam_isp_add_io_buffers(&io_buf_info);
 		} else if (ctx->base[i].hw_type == CAM_ISP_HW_TYPE_SFE) {
+			if (unlikely((ctx->flags.is_offline) &&
+				(ctx->hw_mgr->isp_caps.sfe_lite_supported))) {
+				rc = cam_ife_mgr_control_sfe_fetch_clients(ctx, prepare);
+				if (rc)
+					goto end;
+			}
+
 			io_buf_info.fill_fence = fill_sfe_fence;
 			io_buf_info.out_base = CAM_ISP_SFE_OUT_RES_BASE;
 			io_buf_info.out_max = (CAM_ISP_SFE_OUT_RES_BASE + max_sfe_out_res);
@@ -21250,6 +21716,8 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl,
 						isp_cap.fcg_supported;
 					g_ife_hw_mgr.isp_caps.num_sfe_bus_wr_perf_counters =
 						isp_cap.num_wr_perf_counters;
+					g_ife_hw_mgr.isp_caps.sfe_lite_supported =
+						isp_cap.is_sfe_lite;
 					max_sfe_out_res =
 						g_ife_hw_mgr.isp_caps.max_sfe_out_res_type & 0xFF;
 				}

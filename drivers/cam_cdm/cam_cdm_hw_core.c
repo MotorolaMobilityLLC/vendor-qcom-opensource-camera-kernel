@@ -1628,16 +1628,25 @@ static irqreturn_t cam_hw_cdm_irq(int irq_num, void *data)
 		if (!irq_status[i])
 			continue;
 
+		/*
+		 * RST_DONE fires on all FIFOs during a global reset regardless
+		 * of active_fifo_mask — count it only for active FIFOs so the
+		 * reset_complete threshold remains accurate.  Only skip further
+		 * processing when RST_DONE is the sole bit set; if other bits
+		 * are also asserted handle them below.
+		 */
+		if (irq_status[i] & CAM_CDM_IRQ_STATUS_RST_DONE_MASK) {
+			if (cdm_core->active_fifo_mask & BIT(i))
+				rst_done_cnt++;
+			if (!(irq_status[i] & ~CAM_CDM_IRQ_STATUS_RST_DONE_MASK))
+				continue;
+		}
+
 		if (!(cdm_core->active_fifo_mask & BIT(i))) {
-			CAM_ERR_RATE_LIMIT(CAM_CDM,
+			CAM_WARN_RATE_LIMIT(CAM_CDM,
 				"%s%u IRQ 0x%x from disabled HW FIFO %d - IRQ mask misconfigured",
 				soc_info->label_name, soc_info->index,
 				irq_status[i], i);
-			continue;
-		}
-
-		if (irq_status[i] & CAM_CDM_IRQ_STATUS_RST_DONE_MASK) {
-			rst_done_cnt++;
 			continue;
 		}
 

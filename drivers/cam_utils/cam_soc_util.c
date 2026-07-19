@@ -706,6 +706,23 @@ inline int cam_soc_util_cesta_channel_switch(uint32_t cesta_client_idx, const ch
 #endif
 
 #if (IS_ENABLED(CONFIG_QCOM_CRM) || IS_ENABLED(CONFIG_QCOM_CRM_V2))
+static void *cam_soc_util_get_wrapper_mmrm_handle(uint32_t clk_id)
+{
+	struct cam_clk_wrapper_clk *wrapper_clk;
+	void *mmrm_handle = NULL;
+
+	mutex_lock(&wrapper_lock);
+	list_for_each_entry(wrapper_clk, &wrapper_clk_list, list) {
+		if (wrapper_clk->clk_id == clk_id) {
+			mmrm_handle = wrapper_clk->mmrm_handle;
+			break;
+		}
+	}
+	mutex_unlock(&wrapper_lock);
+
+	return mmrm_handle;
+}
+
 static int cam_soc_util_set_cesta_clk_rate(struct cam_hw_soc_info *soc_info,
 	uint32_t cesta_client_idx, unsigned long high_val, unsigned long low_val,
 	unsigned long *applied_high_val, unsigned long *applied_low_val)
@@ -731,14 +748,27 @@ static int cam_soc_util_set_cesta_clk_rate(struct cam_hw_soc_info *soc_info,
 	src_clk_idx = soc_info->src_clk_idx;
 	clk = soc_info->clk[src_clk_idx];
 
-	if (!skip_mmrm_set_rate && soc_info->mmrm_handle) {
-		if (!cam_is_crmb_supported(soc_info)) {
+	if (!skip_mmrm_set_rate && !cam_is_crmb_supported(soc_info)) {
+		void *mmrm_handle = soc_info->mmrm_handle;
+
+		/*
+		 * For shared src clocks (e.g. csid_clk_src, cphy_rx_clk_src)
+		 * the MMRM handle is stored on the wrapper_clk entry rather than
+		 * on soc_info->mmrm_handle.  Look it up so that peak-current
+		 * accounting in MMRM is not silently skipped.
+		 */
+		if (!mmrm_handle &&
+			CAM_IS_BIT_SET(soc_info->shared_clk_mask, src_clk_idx))
+			mmrm_handle = cam_soc_util_get_wrapper_mmrm_handle(
+				soc_info->clk_id[src_clk_idx]);
+
+		if (mmrm_handle) {
 			CAM_DBG(CAM_UTIL,
 				"cesta mmrm hw client: set %s, high-rate %lld low-rate %lld",
 				soc_info->clk_name[src_clk_idx], high_val, low_val);
 
 			rc = cam_soc_util_set_hw_client_rate_through_mmrm(
-				soc_info->mmrm_handle,
+				mmrm_handle,
 				low_val, high_val, 1,
 				cesta_client_idx);
 
@@ -5612,6 +5642,7 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 	uint32_t                          reg_base_idx = 0;
 	uint32_t                          local_num_dump = 0;
 	uint32_t                          local_num_read_range = 0;
+	size_t                            reg_input_info_size = 0;
 
 	if (!ctx || !cmd_desc || !reg_data_cb) {
 		CAM_ERR(CAM_UTIL, "Invalid args to reg dump [%pK] [%pK]",
@@ -5667,10 +5698,27 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 		return -EINVAL;
 	}
 
+	if ((local_num_dump > 1) && (sizeof(uint32_t) >
+		((SIZE_MAX - sizeof(struct cam_reg_dump_input_info)) /
+		(local_num_dump - 1)))) {
+		CAM_ERR(CAM_UTIL,
+			"Integer Overflow req_id: [%llu] num_dump_sets: [%u]",
+			req_id, local_num_dump);
+		return -EOVERFLOW;
+	}
+
+	reg_input_info_size = sizeof(struct cam_reg_dump_input_info) +
+		((local_num_dump - 1) * sizeof(uint32_t));
+	if ((cmd_in_data_end - cmd_buf_start) <= (uintptr_t)reg_input_info_size) {
+		CAM_ERR(CAM_UTIL,
+			"Invalid number of dump sets, req_id: [%llu] num_dump_sets: [%u]",
+			req_id, local_num_dump);
+		return -EINVAL;
+	}
+
 	rc = cam_common_mem_kdup((void **)&reg_input_info,
 		reg_input_info_u,
-		sizeof(struct cam_reg_dump_input_info) +
-		((local_num_dump - 1) * sizeof(uint32_t)));
+		reg_input_info_size);
 
 	if (rc) {
 		CAM_ERR(CAM_UTIL, "Alloc and copy req: %llu input info fail", req_id);
@@ -5679,27 +5727,6 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 
 	if (local_num_dump != reg_input_info->num_dump_sets) {
 		CAM_ERR(CAM_UTIL, "TOCTOU race with userland, error out");
-		goto end;
-	}
-
-	if ((reg_input_info->num_dump_sets > 1) && (sizeof(uint32_t) >
-		((U32_MAX - sizeof(struct cam_reg_dump_input_info)) /
-		(reg_input_info->num_dump_sets - 1)))) {
-		CAM_ERR(CAM_UTIL,
-			"Integer Overflow req_id: [%llu] num_dump_sets: [%u]",
-			req_id, reg_input_info->num_dump_sets);
-		rc = -EOVERFLOW;
-		goto end;
-	}
-
-	if ((!reg_input_info->num_dump_sets) ||
-		((cmd_in_data_end - cmd_buf_start) <= (uintptr_t)
-		(sizeof(struct cam_reg_dump_input_info) +
-		((reg_input_info->num_dump_sets - 1) * sizeof(uint32_t))))) {
-		CAM_ERR(CAM_UTIL,
-			"Invalid number of dump sets, req_id: [%llu] num_dump_sets: [%u]",
-			req_id, reg_input_info->num_dump_sets);
-		rc = -EINVAL;
 		goto end;
 	}
 

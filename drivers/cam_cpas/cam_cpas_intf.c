@@ -38,6 +38,10 @@
 #include "cpastop_v1190_100.h"
 #include "cpastop_v1290_100.h"
 
+#if IS_ENABLED(CONFIG_ARCH_COAST)
+#include "cpastop_v972_110.h"
+#endif
+
 #ifdef CONFIG_SPECTRA_SECURE_MINK_API
 #include <linux/IClientEnv.h>
 #include <linux/ITrustedCameraDriver.h>
@@ -2479,6 +2483,12 @@ static const struct of_device_id cam_cpas_dt_match[] = {
 		.compatible = "qcom,cam-cpas1290",
 		.data = &cam1290_cpas100_hw_info,
 	},
+#if IS_ENABLED(CONFIG_ARCH_COAST)
+	{
+		.compatible = "qcom,cam-cpas972",
+		.data = &cam972_cpas110_hw_info,
+	},
+#endif
 	{}
 };
 

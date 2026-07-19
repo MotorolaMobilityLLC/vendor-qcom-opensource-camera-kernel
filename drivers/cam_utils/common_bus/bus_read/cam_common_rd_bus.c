@@ -588,9 +588,11 @@ static int32_t cam_common_rd_get_unpacker_fmt(uint32_t format, uint32_t plane, u
 		break;
 
 	case CAM_FORMAT_PLAIN32:
+	case CAM_FORMAT_ARGB:
 		unpacker_cfg = CAM_COMMON_BUS_RD_UNPACKER_FMT_PLAIN32;
 		break;
 	case CAM_FORMAT_PLAIN64:
+	case CAM_FORMAT_ARGB_16:
 		unpacker_cfg = CAM_COMMON_BUS_RD_UNPACKER_FMT_PLAIN64;
 		break;
 	case CAM_FORMAT_GBR_TP10:
@@ -863,6 +865,18 @@ static inline void cam_common_rd_get_width_in_bytes(uint32_t fmt,
 	case CAM_COMMON_BUS_RD_UNPACKER_FMT_TP10:
 		*bytes = cam_common_bus_rd_buf_width_tp10(log_type, pxls, h_init);
 		break;
+	case CAM_COMMON_BUS_RD_UNPACKER_FMT_MIPI8:
+		*bytes = pxls;
+		break;
+	case CAM_COMMON_BUS_RD_UNPACKER_FMT_MIPI10:
+		*bytes = ALIGN(pxls * 5, 4) / 4;
+		break;
+	case CAM_COMMON_BUS_RD_UNPACKER_FMT_MIPI12:
+		*bytes = ALIGN(pxls * 3, 2) / 2;
+		break;
+	case CAM_COMMON_BUS_RD_UNPACKER_FMT_MIPI14:
+		*bytes = ALIGN(pxls * 7, 4) / 4;
+		break;
 	default:
 		CAM_WARN(log_type, "Format: %u not supported", fmt);
 		*bytes = 0;
@@ -943,6 +957,34 @@ static int cam_common_rd_bus_streamcfg_update(uint32_t *bus_ctx_hdl,
 			MAX_REG_VAL_PAIR_SIZE, j,
 			client_base + client_reg->core_cfg,
 			val);
+
+		/*
+		 * CCIF meta data register: STRIPE_LOCATION[1:0], PIXEL_PATTERN[7:2],
+		 * and CONTEXT_ID[21:18] (only on hardware that advertises
+		 * CAM_COMMON_RD_BUS_CONTEXT_ID_SUPPORT in core_caps.cap_mask).
+		 */
+		val = 0;
+		val |= (stream_cfg->stream_cfg[i].pix_pattern &
+			shift_mask_info->pix_pattern_en_mask)
+			<< shift_mask_info->pix_pattern_en_shift;
+		if ((ctx->bus_hdl->hw_info->core_caps.cap_mask &
+			BIT(CAM_COMMON_RD_BUS_CONTEXT_ID_SUPPORT)) &&
+			stream_cfg->stream_cfg[i].spare_params.num_params >= 1 &&
+			(stream_cfg->stream_cfg[i].spare_params.param_mask &
+			CAM_COMMON_RD_PARAM_CONTEXT_ID))
+			val |= (stream_cfg->stream_cfg[i].spare_params.params[0] &
+				shift_mask_info->context_id_mask)
+				<< shift_mask_info->context_id_shift;
+		CAM_RD_BUS_ADD_REG_VAL_PAIR(reg_val_info->reg_val_pair,
+			MAX_REG_VAL_PAIR_SIZE, j,
+			client_base + client_reg->ccif_meta,
+			val);
+		CAM_DBG(ctx->bus_hdl->hw_info->log_type,
+			"ctx %d RM 0x%x plane %u: ccif_meta 0x%x (pix_pattern=0x%x stripe_loc=%u context_id=%u)",
+			ctx->ctx_id, rm_idx, i, val,
+			stream_cfg->stream_cfg[i].pix_pattern,
+			CAM_COMMON_BUS_STRIPE_LOCATION_FULL,
+			stream_cfg->stream_cfg[i].spare_params.params[0]);
 
 		unpacker_fmt = cam_common_rd_get_unpacker_fmt(stream_cfg->stream_cfg[i].format, i,
 			ctx->bus_hdl->hw_info->log_type);

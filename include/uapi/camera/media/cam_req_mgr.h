@@ -313,6 +313,31 @@ struct cam_req_mgr_sched_request_v2 {
 	__s32 params[5];
 };
 
+/*
+ * sched request feature bits carried in params[1] when
+ * CAM_REQ_MGR_SCHED_REQ_PARAM_FEATURE_MASK is set
+ *
+ * CAM_REQ_MGR_SCHED_FEATURE_MAX_PD_ADVANCE: advance the max-pd device to the
+ * next request so the startup stagger is collapsed by one frame.
+ */
+#define CAM_REQ_MGR_SCHED_FEATURE_MAX_PD_ADVANCE           (1 << 0)
+
+/*
+ * sched request param_mask bits
+ *
+ * Each bit in param_mask indicates that the corresponding params[] slot is
+ * valid and how it should be interpreted.
+ *
+ * CAM_REQ_MGR_SCHED_REQ_PARAM_MISMATCHED_FRAME_MODE : params[0] carries the
+ *     mismatched frame mode (BIT(0)).
+ * CAM_REQ_MGR_SCHED_REQ_PARAM_FEATURE_MASK : params[1] carries a per-request
+ *     feature bitmask (a CAM_REQ_MGR_SCHED_FEATURE_* OR of bits). This lets a
+ *     single params slot toggle up to 32 independent boolean features instead
+ *     of dedicating one params slot per feature.
+ */
+#define CAM_REQ_MGR_SCHED_REQ_PARAM_MISMATCHED_FRAME_MODE  (1 << 0)
+#define CAM_REQ_MGR_SCHED_REQ_PARAM_FEATURE_MASK           (1 << 1)
+
 /** struct cam_req_mgr_sched_request_v3
  * @version: Version number
  * @session_hdl: Input param - Identifier for CSL session

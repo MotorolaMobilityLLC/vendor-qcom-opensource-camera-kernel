@@ -67,9 +67,6 @@
 /* Threshold of sensor setting apply delay is 0.1ms */
 #define CAM_CRM_SENSOR_APPLIY_DELAY_THRESHOLD 100000
 
-/* Mismatched frame mode mask */
-#define CAM_CRM_MISMATCHED_FRAME_MODE_MASK BIT(0)
-
 /* Maximum length of log buffer when printing connected devices on error */
 #define CAM_CRM_DUMP_LINKED_DEVICES_MAX_LEN 200
 
@@ -342,6 +339,11 @@ struct cam_req_mgr_req_tbl {
  * @internal_recovered    : indicate if internal recover is already done for request
  * @skip_set              : Simulate a frame skip on this slot
  * @skip_early_apply      : Skip early apply for this request
+ * @max_pd_advance        : For the max-pd (slowest) device this request does not
+ *                          occupy its own apply cycle - its max-pd setting is applied
+ *                          out of band and equals the next request, so CRM advances
+ *                          the max-pd device straight to the next request. Used to
+ *                          collapse the startup pd stagger by one.
  */
 struct cam_req_mgr_slot {
 	int32_t               idx;
@@ -360,6 +362,7 @@ struct cam_req_mgr_slot {
 	bool                  internal_recovered;
 	bool                  skip_set;
 	bool                  skip_early_apply;
+	bool                  max_pd_advance;
 };
 
 /**

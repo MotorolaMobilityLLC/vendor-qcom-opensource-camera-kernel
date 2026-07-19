@@ -80,12 +80,17 @@ typedef int (*CAM_COMMON_RD_BUS_BOTTOM_HALF)(uint32_t *bus_hdl,
  * @CAM_COMMON_RD_BUS_AI_SUPPORT: Support for AI features
  * @CAM_COMMON_RD_BUS_UNALIGNED_XINIT: Support for unaligned X initialization
  * @CAM_COMMON_RD_BUS_CATMAP_SUPPORT: Support for category map
+ * @CAM_COMMON_RD_BUS_CONTEXT_ID_SUPPORT: Support for CONTEXT_ID field in
+ *     CLIENT_x_CCIF_META_DATA register BIT[21:18]. When set in core_caps.cap_mask,
+ *     cam_common_rd_bus_streamcfg_update() programs the context_id supplied by
+ *     user-space via cam_common_rd_planar_stream_cfg.context_id into the register.
  */
 enum common_rd_bus_capabilities {
 	CAM_COMMON_RD_BUS_GO_CMD = 1,
 	CAM_COMMON_RD_BUS_AI_SUPPORT,
 	CAM_COMMON_RD_BUS_UNALIGNED_XINIT,
-	CAM_COMMON_RD_BUS_CATMAP_SUPPORT
+	CAM_COMMON_RD_BUS_CATMAP_SUPPORT,
+	CAM_COMMON_RD_BUS_CONTEXT_ID_SUPPORT,
 };
 
 /*
@@ -355,6 +360,11 @@ struct cam_common_rd_bus_core_hw_caps {
  * @debug_status_0_sel_mask:            Mask for debug status 0 select field
  * @debug_status_1_sel_shift:           Shift for debug status 1 select field
  * @debug_status_1_sel_mask:            Mask for debug status 1 select field
+ * @context_id_shift:                   Shift for CONTEXT_ID field in CCIF_META_DATA
+ *                                      (BIT[21:18] => shift = 18). Only valid when
+ *                                      CAM_COMMON_RD_BUS_CONTEXT_ID_SUPPORT is set
+ *                                      in core_caps.cap_mask.
+ * @context_id_mask:                    Mask for CONTEXT_ID field (4-bit field => 0xF).
  */
 struct cam_common_rd_bus_shift_mask_info {
 	uint32_t cons_violation_bit;
@@ -412,6 +422,8 @@ struct cam_common_rd_bus_shift_mask_info {
 	uint32_t debug_status_0_sel_mask;
 	uint32_t debug_status_1_sel_shift;
 	uint32_t debug_status_1_sel_mask;
+	uint32_t context_id_shift;
+	uint32_t context_id_mask;
 };
 
 /*

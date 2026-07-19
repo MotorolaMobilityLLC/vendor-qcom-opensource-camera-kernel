@@ -38,38 +38,40 @@ struct cam_sfe_top_perf_counter_cfg {
 };
 
 struct cam_sfe_top_priv {
+	int32_t                             hw_version;
 	struct cam_sfe_top_common_data      common_data;
 	struct cam_isp_resource_node        in_rsrc[CAM_SFE_TOP_IN_PORT_MAX];
-	uint32_t                            num_in_ports;
 	unsigned long                       applied_clk_rate;
 	unsigned long                       req_clk_rate[CAM_SFE_TOP_IN_PORT_MAX];
-	uint32_t                            last_bw_counter;
-	uint32_t                            last_clk_counter;
 	uint64_t                            total_bw_applied;
 	struct cam_axi_vote                 agg_incoming_vote;
 	struct cam_axi_vote                 req_axi_vote[CAM_SFE_TOP_IN_PORT_MAX];
 	struct cam_axi_vote                 last_bw_vote[CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ];
 	uint64_t                            last_total_bw_vote[CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ];
 	unsigned long                       last_clk_vote[CAM_DELAY_CLK_BW_REDUCTION_NUM_REQ];
+	struct cam_axi_vote                 applied_axi_vote;
+	void                               *priv_per_stream;
+	spinlock_t                          spin_lock;
+	cam_hw_mgr_event_cb_func            event_cb;
+	struct cam_sfe_wr_client_desc      *wr_client_desc;
+	struct cam_sfe_top_hw_info         *hw_info;
+	struct cam_sfe_top_debug_info     (*clc_dbg_mod_info)[CAM_SFE_TOP_DBG_REG_MAX][8];
+	uint32_t                            num_in_ports;
+	uint32_t                            last_bw_counter;
+	uint32_t                            last_clk_counter;
 	enum cam_clk_bw_state               clk_state;
 	enum cam_clk_bw_state               bw_state;
 	enum cam_isp_bw_control_action      axi_vote_control[CAM_SFE_TOP_IN_PORT_MAX];
-	struct cam_axi_vote                 applied_axi_vote;
 	struct cam_sfe_core_cfg             core_cfg;
 	uint32_t                            sfe_debug_cfg;
 	uint32_t                            sensor_sel_diag_cfg;
 	struct cam_sfe_top_perf_counter_cfg perf_counters[CAM_SFE_PERF_COUNTER_MAX];
 	uint32_t                            cc_testbus_sel_cfg;
 	int                                 error_irq_handle;
+	int                                 bus_rd_sof_eof_irq_handle;
+	uint32_t                            num_clc_module;
 	uint16_t                            reserve_cnt;
 	uint16_t                            start_stop_cnt;
-	void                               *priv_per_stream;
-	spinlock_t                          spin_lock;
-	cam_hw_mgr_event_cb_func            event_cb;
-	struct cam_sfe_wr_client_desc      *wr_client_desc;
-	struct cam_sfe_top_hw_info         *hw_info;
-	uint32_t                            num_clc_module;
-	struct cam_sfe_top_debug_info     (*clc_dbg_mod_info)[CAM_SFE_TOP_DBG_REG_MAX][8];
 	bool                                skip_clk_data_rst;
 };
 
@@ -417,6 +419,38 @@ static int cam_sfe_top_calc_axi_bw_vote(struct cam_sfe_top_priv *top_priv,
 	bool bw_unchanged = true;
 	struct cam_axi_vote *final_bw_vote = NULL;
 
+	/*
+	 * SFE Lite (num_in_ports == 0): static DCVS — use req_axi_vote[0]
+	 * directly without per-port aggregation or hysteresis delay reduction.
+	 * The caller stores the desired vote via cam_sfe_top_bw_update().
+	 */
+	if (top_priv->num_in_ports == 0) {
+		if (top_priv->axi_vote_control[0] == CAM_ISP_BW_CONTROL_INCLUDE) {
+			memcpy(&top_priv->agg_incoming_vote, &top_priv->req_axi_vote[0],
+				sizeof(struct cam_axi_vote));
+		} else {
+			memset(&top_priv->agg_incoming_vote, 0,
+				sizeof(struct cam_axi_vote));
+		}
+		for (i = 0; i < top_priv->agg_incoming_vote.num_paths; i++)
+			*total_bw_new_vote +=
+				top_priv->agg_incoming_vote.axi_path[i].camnoc_bw;
+
+		if (*total_bw_new_vote == top_priv->total_bw_applied) {
+			top_priv->bw_state = CAM_CLK_BW_STATE_UNCHANGED;
+			*to_be_applied_axi_vote = NULL;
+		} else {
+			top_priv->bw_state = (*total_bw_new_vote > top_priv->total_bw_applied)
+				? CAM_CLK_BW_STATE_INCREASE : CAM_CLK_BW_STATE_DECREASE;
+			*to_be_applied_axi_vote = &top_priv->agg_incoming_vote;
+		}
+		CAM_DBG(CAM_PERF, "SFE:%d static DCVS bw_state:%s total_bw:%llu",
+			top_priv->common_data.hw_intf->hw_idx,
+			cam_sfe_top_clk_bw_state_to_string(top_priv->bw_state),
+			*total_bw_new_vote);
+		return 0;
+	}
+
 	if (top_priv->num_in_ports > CAM_SFE_TOP_IN_PORT_MAX) {
 		CAM_ERR(CAM_SFE, "Invalid number of ports %d, max %d",
 			top_priv->num_in_ports, CAM_SFE_TOP_IN_PORT_MAX);
@@ -564,11 +598,23 @@ static int cam_sfe_top_bw_update(struct cam_sfe_soc_private *soc_private,
 	int                                   i;
 
 	bw_update = (struct cam_sfe_bw_update_args *)cmd_args;
+
+	/*
+	 * SFE Lite has no input ports (num_in_ports == 0). Use static DCVS:
+	 * store the BW vote directly at index 0 and skip the per-port
+	 * resource matching and res_type validation.
+	 */
+	if (top_priv->num_in_ports == 0) {
+		memcpy(&top_priv->req_axi_vote[0], &bw_update->sfe_vote,
+			sizeof(struct cam_axi_vote));
+		top_priv->axi_vote_control[0] = CAM_ISP_BW_CONTROL_INCLUDE;
+		return 0;
+	}
+
 	res = bw_update->node_res;
 
 	if (!res || !res->hw_intf || !res->hw_intf->hw_priv)
 		return -EINVAL;
-
 
 	if (res->res_type != CAM_ISP_RESOURCE_SFE_IN ||
 		res->res_id >= CAM_ISP_HW_SFE_IN_MAX) {
@@ -609,6 +655,26 @@ static int cam_sfe_top_bw_control(struct cam_sfe_soc_private *soc_private,
 	int                                   i;
 
 	bw_ctrl = (struct cam_isp_bw_control_args *)cmd_args;
+
+	/*
+	 * SFE Lite has no input ports (num_in_ports == 0). Use static DCVS:
+	 * apply the BW control action directly at index 0 and obtain hw_info
+	 * from the top-level hw_intf rather than from a per-port resource.
+	 */
+	if (top_priv->num_in_ports == 0) {
+		hw_info = top_priv->common_data.hw_intf->hw_priv;
+		top_priv->axi_vote_control[0] = bw_ctrl->action;
+		if (hw_info->hw_state != CAM_HW_STATE_POWER_UP) {
+			CAM_ERR_RATE_LIMIT(CAM_SFE,
+				"SFE:%d Not ready to set BW yet :%d",
+				top_priv->common_data.hw_intf->hw_idx,
+				hw_info->hw_state);
+		} else {
+			rc = cam_sfe_top_apply_bw_start_stop(top_priv);
+		}
+		return rc;
+	}
+
 	res = bw_ctrl->node_res;
 
 	if (!res || !res->hw_intf->hw_priv)
@@ -690,6 +756,26 @@ static int cam_sfe_top_calc_hw_clk_rate(
 {
 	int                            i, rc = 0;
 	unsigned long                  max_req_clk_rate = 0;
+
+	/*
+	 * SFE Lite (num_in_ports == 0): static DCVS — apply req_clk_rate[0]
+	 * directly without per-port aggregation or hysteresis delay reduction.
+	 * The caller stores the desired rate via cam_sfe_top_clock_update().
+	 */
+	if (top_priv->num_in_ports == 0) {
+		*final_clk_rate = top_priv->req_clk_rate[0];
+		if (*final_clk_rate == top_priv->applied_clk_rate)
+			top_priv->clk_state = CAM_CLK_BW_STATE_UNCHANGED;
+		else if (*final_clk_rate > top_priv->applied_clk_rate)
+			top_priv->clk_state = CAM_CLK_BW_STATE_INCREASE;
+		else
+			top_priv->clk_state = CAM_CLK_BW_STATE_DECREASE;
+		CAM_DBG(CAM_PERF, "SFE:%d static DCVS clk_state:%s rate:%lu",
+			top_priv->common_data.hw_intf->hw_idx,
+			cam_sfe_top_clk_bw_state_to_string(top_priv->clk_state),
+			*final_clk_rate);
+		return 0;
+	}
 
 	for (i = 0; i < top_priv->num_in_ports; i++) {
 		if (top_priv->req_clk_rate[i] > max_req_clk_rate)
@@ -817,11 +903,27 @@ static int cam_sfe_top_clock_update(
 		return -EINVAL;
 	}
 
-	clk_update =
-		(struct cam_sfe_clock_update_args *)cmd_args;
-	if (!clk_update || !clk_update->node_res || !top_priv ||
-		!top_priv->common_data.soc_info) {
+	clk_update = (struct cam_sfe_clock_update_args *)cmd_args;
+	if (!clk_update || !top_priv || !top_priv->common_data.soc_info) {
 		CAM_ERR(CAM_SFE, "Invalid args");
+		return -EINVAL;
+	}
+
+	/*
+	 * SFE Lite has no input ports (num_in_ports == 0). Use static DCVS:
+	 * store the requested clock rate directly at index 0 and skip the
+	 * per-port resource matching and res_type validation.
+	 */
+	if (top_priv->num_in_ports == 0) {
+		top_priv->req_clk_rate[0] = clk_update->clk_rate;
+		CAM_DBG(CAM_PERF, "SFE:%d static DCVS clk_rate:%lu",
+			top_priv->common_data.hw_intf->hw_idx,
+			clk_update->clk_rate);
+		return 0;
+	}
+
+	if (!clk_update->node_res) {
+		CAM_ERR(CAM_SFE, "Invalid args: node_res is NULL");
 		return -EINVAL;
 	}
 
@@ -831,7 +933,6 @@ static int cam_sfe_top_clock_update(
 		CAM_ERR(CAM_PERF, "Invalid inputs");
 		return -EINVAL;
 	}
-
 
 	if (res->res_type != CAM_ISP_RESOURCE_SFE_IN ||
 		res->res_id >= CAM_ISP_HW_SFE_IN_MAX) {
@@ -879,7 +980,7 @@ static int cam_sfe_top_handle_overflow(
 {
 	struct cam_sfe_top_common_data      *common_data;
 	struct cam_hw_soc_info              *soc_info;
-	uint32_t                             bus_overflow_status, violation_status, tmp;
+	uint32_t                             bus_overflow_status = 0, violation_status = 0, tmp;
 	uint32_t                             i = 0;
 	struct cam_isp_hw_overflow_info     *overflow_info = NULL;
 
@@ -887,10 +988,26 @@ static int cam_sfe_top_handle_overflow(
 	common_data = &top_priv->common_data;
 	soc_info = common_data->soc_info;
 
-	bus_overflow_status = cam_io_r(soc_info->reg_map[SFE_CORE_BASE_IDX].mem_base +
-		top_priv->common_data.common_reg->bus_overflow_status);
-	violation_status = cam_io_r(soc_info->reg_map[SFE_CORE_BASE_IDX].mem_base +
-		top_priv->common_data.common_reg->ipp_violation_status);
+	/*
+	 * Bus overflow status is only meaningful when a write engine is
+	 * present (wr_client_desc != NULL). Skip the register read and the
+	 * per-client description loop for SFE variants without a write path
+	 * (e.g. SFE Lite) to avoid a NULL dereference on wr_client_desc.
+	 */
+	if (top_priv->wr_client_desc)
+		bus_overflow_status = cam_io_r(
+			soc_info->reg_map[SFE_CORE_BASE_IDX].mem_base +
+			top_priv->common_data.common_reg->bus_overflow_status);
+
+	/*
+	 * IPP violation status is only meaningful when an IPP pipeline is
+	 * present (ipp_module_desc != NULL). Skip the register read for SFE
+	 * variants without an IPP path (e.g. SFE Lite).
+	 */
+	if (top_priv->hw_info->ipp_module_desc)
+		violation_status = cam_io_r(
+			soc_info->reg_map[SFE_CORE_BASE_IDX].mem_base +
+			top_priv->common_data.common_reg->ipp_violation_status);
 
 	CAM_ERR(CAM_ISP,
 		"SFE%d src_clk_rate sw_client:%lu hw_client:[%lu %lu] bus_overflow_status:%s violation: %s",
@@ -1487,6 +1604,8 @@ static int cam_sfe_top_process_cmd(void *priv, uint32_t cmd_type,
 			sfe_cap->max_fcg_predictions =
 				fcg_module_info->max_fcg_predictions;
 		}
+		if (top_priv->hw_version == CAM_SFE_TOP_LITE_VER_1_0)
+			sfe_cap->is_sfe_lite = true;
 	}
 		break;
 	default:
@@ -1935,6 +2054,12 @@ static int cam_sfe_top_handle_irq_bottom_half(
 	return ret;
 }
 
+static int cam_sfe_top_handle_bus_rd_sof_eof_top_half(uint32_t evt_id,
+	struct cam_irq_th_payload *th_payload);
+
+static int cam_sfe_top_handle_bus_rd_sof_eof_bottom_half(
+	void *handler_priv, void *evt_payload_priv);
+
 static int cam_sfe_top_start(
 	void *priv, void *start_args, uint32_t arg_size)
 {
@@ -2120,6 +2245,29 @@ static int cam_sfe_top_start(
 		}
 	}
 
+	if (top_priv->hw_info->bus_rd_sof_eof_irq_mask &&
+		!top_priv->bus_rd_sof_eof_irq_handle &&
+		(top_priv->sfe_debug_cfg & SFE_DEBUG_ENABLE_SOF_EOF_IRQ)) {
+		sof_eof_mask[0] = top_priv->hw_info->bus_rd_sof_eof_irq_mask;
+		top_priv->bus_rd_sof_eof_irq_handle =
+			cam_irq_controller_subscribe_irq(
+				top_priv->common_data.sfe_irq_controller,
+				CAM_IRQ_PRIORITY_1,
+				sof_eof_mask,
+				top_priv,
+				cam_sfe_top_handle_bus_rd_sof_eof_top_half,
+				cam_sfe_top_handle_bus_rd_sof_eof_bottom_half,
+				NULL,
+				"cam_sfe_top_bus_rd_sof_eof",
+				CAM_IRQ_EVT_GROUP_0);
+		if (top_priv->bus_rd_sof_eof_irq_handle < 1) {
+			CAM_ERR(CAM_SFE,
+				"SFE:%u failed to subscribe BUS_RD SOF/EOF IRQ",
+				top_priv->common_data.hw_intf->hw_idx);
+			top_priv->bus_rd_sof_eof_irq_handle = 0;
+		}
+	}
+
 	sfe_res->res_state = CAM_ISP_RESOURCE_STATE_STREAMING;
 	top_priv->start_stop_cnt++;
 	return 0;
@@ -2211,6 +2359,13 @@ static int cam_sfe_top_stop(
 			top_priv->error_irq_handle = 0;
 		}
 
+		if (top_priv->bus_rd_sof_eof_irq_handle > 0) {
+			cam_irq_controller_unsubscribe_irq(
+				top_priv->common_data.sfe_irq_controller,
+				top_priv->bus_rd_sof_eof_irq_handle);
+			top_priv->bus_rd_sof_eof_irq_handle = 0;
+		}
+
 		/* Reset perf counters at stream off */
 		for (i = 0; i <  top_priv->common_data.common_reg->num_perf_counters; i++) {
 			if (top_priv->perf_counters[i].dump_counter)
@@ -2221,6 +2376,81 @@ static int cam_sfe_top_stop(
 	}
 
 	return 0;
+}
+
+/*
+ * cam_sfe_top_handle_bus_rd_sof_eof_top_half() - top-half handler for the
+ *   per-client SOF/EOF bits in the SFE Lite top-level FUNC_IRQ register
+ *   (hw_info->bus_rd_sof_eof_irq_mask).
+ *
+ * These bits are distinct from the aggregated BUS_RD bit (BIT[0]) that
+ * triggers the common bus RD driver.  They carry frame-timing information
+ * (SOF/EOF per fetch-engine client) and are handled here in cam_sfe_top
+ * rather than in the common bus RD driver, which only processes the
+ * CLC_BUS_RD INPUT_IF_IRQ registers.
+ */
+static int cam_sfe_top_handle_bus_rd_sof_eof_top_half(uint32_t evt_id,
+	struct cam_irq_th_payload *th_payload)
+{
+	int rc = 0, i;
+	struct cam_sfe_top_priv            *top_priv = th_payload->handler_priv;
+	struct cam_sfe_top_irq_evt_payload *evt_payload;
+
+	rc = cam_sfe_top_get_evt_payload(top_priv, &evt_payload);
+	if (rc)
+		return rc;
+
+	for (i = 0; i < th_payload->num_registers; i++)
+		evt_payload->irq_reg_val[i] = th_payload->evt_status_arr[i];
+
+	cam_isp_hw_get_timestamp(&evt_payload->ts);
+	th_payload->evt_payload_priv = evt_payload;
+	return rc;
+}
+
+/*
+ * cam_sfe_top_handle_bus_rd_sof_eof_bottom_half() - bottom-half handler for
+ *   the per-client SOF/EOF bits.
+ *
+ * Logs which clients fired SOF/EOF based on the captured FUNC_IRQ status
+ * and the bus_rd_sof_eof_irq_mask.  The bit layout within the mask is:
+ *   bit 0 of mask → client 0 SOF
+ *   bit 1 of mask → client 0 EOF
+ *   bit 2 of mask → client 1 SOF
+ *   bit 3 of mask → client 1 EOF
+ *   ...
+ */
+static int cam_sfe_top_handle_bus_rd_sof_eof_bottom_half(
+	void *handler_priv, void *evt_payload_priv)
+{
+	struct cam_sfe_top_priv            *top_priv = handler_priv;
+	struct cam_sfe_top_irq_evt_payload *payload  = evt_payload_priv;
+	uint32_t irq_status, sof_eof_bits, mask, event_idx;
+
+	irq_status   = payload->irq_reg_val[0];
+	sof_eof_bits = irq_status & top_priv->hw_info->bus_rd_sof_eof_irq_mask;
+
+	mask       = top_priv->hw_info->bus_rd_sof_eof_irq_mask;
+	event_idx  = 0;
+	while (mask) {
+		int lsb = __builtin_ctz(mask);
+
+		if (sof_eof_bits & BIT(lsb)) {
+			if (event_idx % 2 == 0)
+				CAM_DBG(CAM_SFE, "SFE:%u BUS_RD client%u SOF",
+					top_priv->common_data.hw_intf->hw_idx,
+					event_idx / 2);
+			else
+				CAM_DBG(CAM_SFE, "SFE:%u BUS_RD client%u EOF",
+					top_priv->common_data.hw_intf->hw_idx,
+					event_idx / 2);
+		}
+		mask &= ~BIT(lsb);
+		event_idx++;
+	}
+
+	cam_sfe_top_put_evt_payload(top_priv, &payload);
+	return CAM_SFE_IRQ_STATUS_SUCCESS;
 }
 
 static int cam_sfe_top_init_hw(void *priv, void *init_hw_args, uint32_t arg_size)
@@ -2283,6 +2513,7 @@ int cam_sfe_top_init(
 	}
 
 	top_priv->num_in_ports = sfe_top_hw_info->num_inputs;
+	top_priv->hw_version = hw_version;
 
 	CAM_DBG(CAM_SFE,
 		"Initializing SFE [%u] top with hw_version: 0x%x",
@@ -2469,7 +2700,14 @@ int cam_sfe_top_deinit(
 		top_priv->in_rsrc[i].bottom_half_handler = NULL;
 
 		if (!top_priv->in_rsrc[i].res_priv) {
-			CAM_ERR(CAM_SFE, "Error res_priv is NULL");
+			/*
+			 * Only flag an error for slots that were expected to
+			 * have been initialised (i < num_in_ports). For SFE
+			 * Lite num_in_ports == 0, so no slot has a res_priv
+			 * and the NULL is expected, not an error.
+			 */
+			if (i < top_priv->num_in_ports)
+				CAM_ERR(CAM_SFE, "Error res_priv is NULL");
 			continue;
 		}
 
@@ -2485,5 +2723,3 @@ free_sfe_top:
 
 	return rc;
 }
-
-

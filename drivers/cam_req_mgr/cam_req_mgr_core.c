@@ -1013,6 +1013,7 @@ static void __cam_req_mgr_reset_req_slot(struct cam_req_mgr_core_link *link,
 	slot->bubble_times = 0;
 	slot->internal_recovered = false;
 	slot->skip_early_apply = false;
+	slot->max_pd_advance = false;
 	slot->skip_idx = 0;
 	slot->recover = 0;
 	slot->additional_timeout = 0;
@@ -1714,6 +1715,138 @@ static int __cam_req_mgr_check_link_is_ready(struct cam_req_mgr_core_link *link,
 }
 
 /**
+ * __cam_req_mgr_advance_max_pd()
+ *
+ * @brief    : Advance the max-pd (slowest, e.g. sensor) device past the
+ *             leading request(s) flagged with max_pd_advance, collapsing
+ *             the startup pd stagger by one so lower-pd device settings
+ *             are applied on the first frame. Rolls back if the landing
+ *             request is not yet ready.
+ * @link     : link whose read pointer / pd skip is advanced
+ *
+ * @return   : number of slots the max-pd device was advanced (0 if not advanced)
+ */
+static int32_t __cam_req_mgr_advance_max_pd(
+	struct cam_req_mgr_core_link *link)
+{
+	struct cam_req_mgr_req_queue *in_q = link->req.in_q;
+	struct cam_req_mgr_req_tbl   *tbl;
+	struct cam_req_mgr_req_tbl   *min_pd_tbl;
+	int32_t                       idx = in_q->rd_idx, orig_rd_idx = in_q->rd_idx, advanced = 0;
+	int32_t                       max_advance, num_tbl = 0, i;
+	int                           rc;
+	int32_t                       saved_skip[CAM_PIPELINE_DELAY_MAX] = {0};
+	enum crm_slot_status          saved_status[CAM_PIPELINE_DELAY_MAX] = {0};
+
+	/* Single pd link has no stagger to advance over */
+	if (link->max_delay == link->min_delay)
+		return 0;
+
+	/*
+	 * Tables are sorted from max pd to min pd; the last one carries the
+	 * largest startup skip (max_pd - min_pd). If it is already consumed the
+	 * pd stagger is over and there is nothing to advance - this keeps the
+	 * routine a no-op once streaming, so a stray flagged slot mid-stream can
+	 * never advance rd_idx.
+	 */
+	min_pd_tbl = link->req.l_tbl;
+	while (min_pd_tbl && min_pd_tbl->next)
+		min_pd_tbl = min_pd_tbl->next;
+
+	/*
+	 * The max-pd device can be advanced at most (max_pd - min_pd) requests;
+	 * beyond that the lowest pd table has no skip left and lower pd history
+	 * would underflow.
+	 */
+	max_advance = link->max_delay - link->min_delay;
+
+	/*
+	 * Snapshot the per-table startup skip so the tentative advance below can
+	 * be rolled back wholesale if the request the slowest device would land
+	 * on is not ready.
+	 */
+	tbl = link->req.l_tbl;
+	while (tbl != NULL && num_tbl < CAM_PIPELINE_DELAY_MAX) {
+		saved_skip[num_tbl++] = tbl->skip_traverse;
+		tbl = tbl->next;
+	}
+
+	while (advanced < max_advance) {
+		struct cam_req_mgr_slot *slot = &in_q->slot[idx];
+
+		if (!min_pd_tbl || (min_pd_tbl->skip_traverse <= 0))
+			break;
+
+		if ((slot->status == CRM_SLOT_STATUS_NO_REQ) ||
+			!slot->max_pd_advance)
+			break;
+
+		/*
+		 * Every pd table needs one less startup skip. The max_pd table
+		 * itself is already at skip 0, guard against underflow.
+		 */
+		tbl = link->req.l_tbl;
+		while (tbl != NULL) {
+			if (tbl->skip_traverse > 0)
+				tbl->skip_traverse--;
+			tbl = tbl->next;
+		}
+
+		/* Stash the flagged slot status so it can be restored on rollback */
+		if (advanced < CAM_PIPELINE_DELAY_MAX)
+			saved_status[advanced] = slot->status;
+		slot->status = CRM_SLOT_STATUS_REQ_APPLIED;
+		advanced++;
+		cam_common_inc_idx(&idx, 1, in_q->num_slots);
+	}
+
+	if (!advanced)
+		return 0;
+
+	/*
+	 * Probe whether the request the slowest device would now land on is
+	 * ready (UMD called add_req and every device has its packet). Use a
+	 * validate-only traverse so skip_traverse is left intact regardless of
+	 * the outcome, and early_check to suppress the not-ready device logs
+	 * since a not-ready landing request here is expected, not an error.
+	 */
+	rc = __cam_req_mgr_check_link_is_ready(link, idx, true, true);
+	if (rc) {
+		/*
+		 * Landing request not ready - advancing would strand the slowest
+		 * device on a request it cannot apply and drop the first frame.
+		 * Roll back the tentative advance so the caller applies the
+		 * flagged request itself on the normal path.
+		 */
+		tbl = link->req.l_tbl;
+		for (i = 0; tbl != NULL && i < num_tbl; i++) {
+			tbl->skip_traverse = saved_skip[i];
+			tbl = tbl->next;
+		}
+
+		idx = orig_rd_idx;
+		for (i = 0; i < advanced; i++) {
+			if (i < CAM_PIPELINE_DELAY_MAX)
+				in_q->slot[idx].status = saved_status[i];
+			cam_common_inc_idx(&idx, 1, in_q->num_slots);
+		}
+
+		CAM_DBG(CAM_CRM,
+			"Skip max-pd advance, next req not ready rd_idx %d req_id %lld link_hdl 0x%x",
+			orig_rd_idx, in_q->slot[orig_rd_idx].req_id, link->link_hdl);
+		return 0;
+	}
+
+	in_q->rd_idx = idx;
+	CAM_DBG(CAM_CRM,
+		"Advanced max-pd device by %d, rd_idx now %d req_id %lld link_hdl 0x%x",
+		advanced, in_q->rd_idx, in_q->slot[in_q->rd_idx].req_id,
+		link->link_hdl);
+
+	return advanced;
+}
+
+/**
  * __cam_req_mgr_check_sync_for_mslave()
  *
  * @brief    : Processes requests during sync mode [master-slave]
@@ -2034,7 +2167,8 @@ static int __cam_req_mgr_check_sync_req_is_ready(
 		((slot_idx_diff > 1) ||
 		((slot_idx_diff == 1) &&
 		(sync_rd_slot->status !=
-		CRM_SLOT_STATUS_REQ_APPLIED)))) {
+		CRM_SLOT_STATUS_REQ_APPLIED) &&
+		(!sync_rd_slot->max_pd_advance)))) {
 		CAM_DBG(CAM_CRM,
 			"Req: %lld [other link] not next req to be applied on link: %x",
 			req_id, sync_link->link_hdl);
@@ -2262,7 +2396,7 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 	int                                  rc = 0, idx, pd, i;
 	int                                  reset_step = 0;
 	bool                                 is_applied = true;
-	int32_t                              num_sync_links;
+	int32_t                              num_sync_links, max_pd_advanced = 0;
 	uint32_t                             trigger = trigger_data->trigger;
 	uint64_t                             work_sched_timeout = 0;
 	struct cam_req_mgr_slot             *slot = NULL;
@@ -2296,6 +2430,19 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 	spin_unlock_bh(&link->link_state_spin_lock);
 
 	in_q = link->req.in_q;
+
+	/*
+	 * If the request at the read pointer is flagged max_pd_advance (its
+	 * max-pd setting was applied out of band), advance the max-pd device past
+	 * it before consuming the pd stagger. This advances rd_idx so the next
+	 * processed trigger applies the following request to the slowest device
+	 * and the flagged request(s) to the lower pd devices, avoiding a frame
+	 * drop. Gated on the flag here; a no-op once the stagger is consumed.
+	 */
+	if ((trigger == CAM_TRIGGER_POINT_SOF) &&
+		in_q->slot[in_q->rd_idx].max_pd_advance)
+		max_pd_advanced = __cam_req_mgr_advance_max_pd(link);
+
 	/*
 	 * Check if new read index,
 	 * - if in pending  state, traverse again to complete
@@ -2401,11 +2548,14 @@ static int __cam_req_mgr_process_req(struct cam_req_mgr_core_link *link,
 			}
 
 			/*
-			 * Validate that if the req is ready to apply before
-			 * checking the inject delay.
+			 * Validate that the req is ready to apply before
+			 * checking the inject delay. Skip the validate-only
+			 * check when max-pd was already advanced (readiness
+			 * was confirmed inside __cam_req_mgr_advance_max_pd).
 			 */
-			rc = __cam_req_mgr_check_link_is_ready(link,
-				slot->idx, true, false);
+			if (!max_pd_advanced)
+				rc = __cam_req_mgr_check_link_is_ready(link,
+					slot->idx, true, false);
 
 			if (!rc) {
 				rc = __cam_req_mgr_inject_delay(link->req.l_tbl,
@@ -3436,9 +3586,26 @@ static int cam_req_mgr_process_sched_req(void *priv, void *data)
 	slot->skip_idx = 0;
 	slot->recover = sched_req->bubble_enable;
 
-	if ((sched_req->num_valid_params > 0) &&
-		(sched_req->param_mask & CAM_CRM_MISMATCHED_FRAME_MODE_MASK))
-		slot->mismatched_frame_mode = sched_req->params[0];
+	if (sched_req->num_valid_params > 0) {
+		if (hweight32(sched_req->param_mask) != sched_req->num_valid_params) {
+			CAM_ERR(CAM_CRM,
+				"param_mask bit count %d != num_valid_params %d link 0x%x req %lld",
+				hweight32(sched_req->param_mask),
+				sched_req->num_valid_params,
+				sched_req->link_hdl, sched_req->req_id);
+			rc = -EINVAL;
+			mutex_unlock(&link->req.lock);
+			goto end;
+		}
+
+		if (sched_req->param_mask & CAM_REQ_MGR_SCHED_REQ_PARAM_MISMATCHED_FRAME_MODE)
+			slot->mismatched_frame_mode = sched_req->params[0];
+
+		if (sched_req->param_mask & CAM_REQ_MGR_SCHED_REQ_PARAM_FEATURE_MASK)
+			slot->max_pd_advance =
+				(sched_req->params[1] & CAM_REQ_MGR_SCHED_FEATURE_MAX_PD_ADVANCE) ?
+				true : false;
+	}
 
 	for (i = 0; i < sched_req->num_links; i++) {
 		if (link->link_hdl != sched_req->link_hdls[i]) {
@@ -3452,8 +3619,10 @@ static int cam_req_mgr_process_sched_req(void *priv, void *data)
 	slot->num_sync_links = sync_idx;
 
 	link->open_req_cnt++;
-	CAM_DBG(CAM_REQ|CAM_CRM, "Open_req_cnt:%u after scheduling req:%d mismatched_frame_mode:%d",
-		link->open_req_cnt, sched_req->req_id, slot->mismatched_frame_mode);
+	CAM_DBG(CAM_REQ|CAM_CRM,
+		"Open_req_cnt:%u after scheduling req:%d mismatched_frame_mode:%d max_pd_advance:%d",
+		link->open_req_cnt, sched_req->req_id, slot->mismatched_frame_mode,
+		slot->max_pd_advance);
 	cam_common_inc_idx(&in_q->wr_idx, 1, in_q->num_slots);
 
 	if (slot->sync_mode == CAM_REQ_MGR_SYNC_MODE_SYNC) {

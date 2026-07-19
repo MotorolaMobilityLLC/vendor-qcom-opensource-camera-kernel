@@ -546,7 +546,7 @@ static int __cam_icp_v2_power_resume(struct cam_hw_info *icp_v2_info)
 	 * ICP0 fw starts at 0x0 as before, while ICP1 fw in non-secure loading
 	 * starts at 128MB in order to avoid conflicts with ICP0 fw or AHB space
 	 */
-	if (soc_info->index == 1) {
+	if (soc_info->index == 1 && !cam_presil_mode_enabled()) {
 		struct cam_cpas_addr_trans_data addr_trans_data;
 
 		addr_trans_data.enable = true;

@@ -9,6 +9,7 @@
 #include "cam_vfe_core.h"
 #include "cam_vfe_bus_ver3.h"
 #include "cam_irq_controller.h"
+#include "cam_common_wr_bus.h"
 
 /*
  * enum cam_tfe_common_v1_bus_client - Bus write client indices for TFE common_v1.
@@ -2202,6 +2203,744 @@ static struct cam_vfe_irq_hw_info tfe_common_reg_v1_irq_hw_info = {
 	.reset_mask    = 0,
 	.supported_irq = CAM_VFE_HW_IRQ_CAP_EXT_CSID,
 	.top_irq_reg   = &tfe_common_reg_v1_top_irq_reg_info,
+};
+
+static struct cam_common_wr_bus_err_irq_desc tfe_common_reg_v1_common_bus_wr_irq_err_desc[][32] = {
+	{
+		{
+			.bitmask  = BIT(26),
+			.err_name = "IPCC_FENCE_DATA_ERR",
+			.desc     = "IPCC or FENCE Data was not available in the Input Fifo",
+		},
+		{
+			.bitmask  = BIT(27),
+			.err_name = "IPCC_FENCE_ADDR_ERR",
+			.desc     = "IPCC or FENCE address fifo was empty and read was attempted",
+		},
+		{
+			.bitmask  = BIT(28),
+			.err_name = "CONS_VIOLATION",
+			.desc     = "Programming of software registers violated the constraints",
+		},
+		{
+			.bitmask  = BIT(30),
+			.err_name = "VIOLATION",
+			.desc     = "Client has a violation in ccif protocol at input",
+		},
+		{
+			.bitmask  = BIT(31),
+			.err_name = "IMAGE_SIZE_VIOLATION",
+			.desc     = "Programmed image size is not same as image size from the CCIF",
+		},
+	},
+};
+
+static struct cam_common_wr_bus_reg_offset_common
+	tfe_common_reg_v1_common_bus_wr_common_reg = {
+	.hw_version                  = 0x0,
+	.cgc_ovd                     = 0x4,
+	.ubwc_static_ctrl            = 0xA4,
+	.iso_cfg                     = 0xA8,
+	.violation_status            = 0xB0,
+	.overflow_status             = 0xB8,
+	.image_violation_status      = 0xC0,
+	.debug_status_top_cfg        = 0x12C,
+	.debug_status_top            = 0x130,
+	.wr_ctxt_sel                 = 0x13C,
+	.rd_ctxt_sel                 = 0x140,
+	.test_bus_ctrl               = 0x144,
+	.irq_mask0                   = 0x10,
+	.irq_mask1                   = 0x1C,
+	/* TFE bus WR has only 2 IRQ regs; no IRQ2 */
+	.irq_mask2                   = 0x0,
+	.irq_clr0                    = 0x24,
+	.irq_clr1                    = 0x30,
+	.irq_status0                 = 0x38,
+	.irq_status1                 = 0x44,
+	.irq_set0                    = 0x94,
+	.irq_set1                    = 0xA0,
+	.irq_cmd                     = 0x48,
+	/* Query DMI registers — derived from tfe_common_reg_v1_bus_query_reg */
+	.dmi_cfg                     = 0xD80,
+	.dmi_lut_cfg                 = 0xD84,
+	.dmi_data                    = 0xD88,
+};
+
+static struct cam_common_wr_bus_reg_offset_bus_client
+	tfe_common_reg_v1_common_bus_wr_client_offsets = {
+	.core_cfg                   = 0x0,
+	.image_addr                 = 0x4,
+	.frame_incr                 = 0x8,
+	.image_cfg_0                = 0xC,
+	.image_cfg_1                = 0x10,
+	.image_cfg_2                = 0x14,
+	.packer_cfg                 = 0x18,
+	.bw_limit_cfg               = 0x1C,
+	.frame_header_addr          = 0x20,
+	.frame_header_incr          = 0x24,
+	.frame_header_cfg           = 0x28,
+	.irq_subsample_period       = 0x30,
+	.irq_subsample_pattern      = 0x34,
+	.framedrop_period           = 0x38,
+	.framedrop_pattern          = 0x3C,
+	.ubwc_meta_addr             = 0x40,
+	.ubwc_meta_cfg              = 0x44,
+	.ubwc_mode_cfg              = 0x48,
+	.ubwc_stats_ctrl            = 0x4C,
+	.ubwc_ctrl_2                = 0x50,
+	.ubwc_threshold_lossy_0     = 0x54,
+	.ubwc_threshold_lossy_1     = 0x58,
+	.ubwc_threshold_lossy_2     = 0x5C,
+	.ubwc_offset_variance_lossy = 0x60,
+	.mmu_prefetch_cfg           = 0x64,
+	.mmu_prefetch_max_offset    = 0x68,
+	.system_cache_cfg           = 0x6C,
+	.addr_cfg                   = 0x70,
+	.ctxt_cfg                   = 0x74,
+	.debug_status_cfg           = 0x78,
+	.debug_status_0             = 0x7C,
+	.debug_status_1             = 0x80,
+	.addr_status_0              = 0x8C,
+	.addr_status_1              = 0x90,
+	.addr_status_2              = 0x94,
+	.addr_status_3              = 0x98,
+};
+
+static struct cam_common_wr_bus_shift_mask_info
+	tfe_common_reg_v1_common_bus_wr_shift_mask = {
+	.rcs_en_bit                            = 9,
+	.mc_read_sel_shift                     = 0x0,
+	.mc_write_sel_shift                    = 0x0,
+	.mc_ctxt_mask                          = 0x7,
+	.client_mode_shift                     = 16,
+	.client_en_bit                         = 0,
+	.frame_header_en_bit                   = 2,
+	.virtual_frame_en_bit                  = 1,
+	.alignment_bit                         = 5,
+	.bw_limit_en_bit                       = 0,
+	.bw_counter_limit_mask                 = 0xFF,
+	.bw_counter_limit_shift                = 0x1,
+	.width_shift                           = 0,
+	.height_shift                          = 16,
+	.ubwc_en_bit                           = 0,
+	.ubwc_compress_en_bit                  = 1,
+	.ubwc_format_shift                     = 4,
+	.ubwc_format_mask                      = 0xF,
+	.ubwc_bpp_indicator_shift              = 12,
+	.ubwc_bpp_indicator_mask               = 0xF,
+	.ubwc_format_desc_shift                = 16,
+	.ubwc_format_desc_mask                 = 0xFFFF,
+	.ubwc_ver_shift                        = 0,
+	.ubwc_ver_mask                         = 0xF,
+	.ubwc_lossy_mode_bit                   = 4,
+	.ubwc_min_delta_dark0_shift            = 0,
+	.ubwc_min_delta_dark0_mask             = 0xFF,
+	.ubwc_min_delta_dark1_shift            = 8,
+	.ubwc_min_delta_dark1_mask             = 0xFF,
+	.ubwc_min_delta_dark2_shift            = 16,
+	.ubwc_min_delta_dark2_mask             = 0xFF,
+	.ubwc_min_delta_bright0_shift          = 0,
+	.ubwc_min_delta_bright0_mask           = 0xFF,
+	.ubwc_min_delta_bright1_shift          = 8,
+	.ubwc_min_delta_bright1_mask           = 0xFF,
+	.ubwc_min_delta_bright2_shift          = 16,
+	.ubwc_min_delta_bright2_mask           = 0xFF,
+	.ubwc_count_thresh_min_shift           = 0,
+	.ubwc_count_thresh_min_mask            = 0xFF,
+	.ubwc_lossy_init_val_shift             = 8,
+	.ubwc_lossy_init_val_mask              = 0xFF,
+	.ubwc_pix_sum_depth_shift              = 16,
+	.ubwc_pix_sum_depth_mask               = 0xFF,
+	.ubwc_offset_table_var_option_id_shift = 0,
+	.ubwc_offset_table_var_option_id_mask  = 0xFF,
+	.ubwc_offset_table_var_th_luma_shift   = 8,
+	.ubwc_offset_table_var_th_luma_mask    = 0xFF,
+	.ubwc_offset_table_var_th_chroma_shift = 16,
+	.ubwc_offset_table_var_th_chroma_mask  = 0xFF,
+	.hw_ctxt_shift                         = 16,
+};
+
+
+static struct cam_common_wr_bus_client_hw_caps tfe_common_reg_v1_client_caps[] = {
+	[0] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_TP_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI12) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI14) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_FULL,
+		.plane_idx = 0,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){(33 << 16) | 32, (35 << 16) | 36, (37 << 16) | 38},
+		.pid_mask = BIT_ULL(5) | BIT_ULL(6) | BIT_ULL(7),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+		.is_ubwc_supported = true,
+	},
+	[1] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_TP_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_FULL,
+		.plane_idx = 1,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){(39 << 16) | 38, (41 << 16) | 40, (43 << 16) | 42},
+		.pid_mask = BIT_ULL(5) | BIT_ULL(6) | BIT_ULL(7),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+		.is_ubwc_supported = true,
+	},
+	[2] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_TP_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_DS4,
+		.plane_idx = 0,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){(33 << 16) | 32, (35 << 16) | 36, (37 << 16) | 38},
+		.pid_mask = BIT_ULL(8) | BIT_ULL(9) | BIT_ULL(10),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+		.is_ubwc_supported = true,
+	},
+	[3] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_TP_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_DS4,
+		.plane_idx = 1,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){(39 << 16) | 38, (41 << 16) | 40, (43 << 16) | 42},
+		.pid_mask = BIT_ULL(8) | BIT_ULL(9) | BIT_ULL(10),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+		.is_ubwc_supported = true,
+	},
+	[4] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_TP_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_DS16,
+		.plane_idx = 0,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){(45 << 16) | 44, (47 << 16) | 46, (49 << 16) | 48},
+		.pid_mask = BIT_ULL(8) | BIT_ULL(9) | BIT_ULL(10),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+		.is_ubwc_supported = true,
+	},
+	[5] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_TP_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_DS16,
+		.plane_idx = 1,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){(51 << 16) | 50, (53 << 16) | 52, (55 << 16) | 54},
+		.pid_mask = BIT_ULL(8) | BIT_ULL(9) | BIT_ULL(10),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+		.is_ubwc_supported = true,
+	},
+	[6] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10),
+		.csl_res = CAM_ISP_IFE_OUT_RES_FD,
+		.plane_idx = 0,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){(33 << 16) | 32},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 2,
+		.num_ctxt = 1,
+		.cntxt_cfg_except = true,
+	},
+	[7] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10),
+		.csl_res = CAM_ISP_IFE_OUT_RES_FD,
+		.plane_idx = 1,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){34},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+		.cntxt_cfg_except = true,
+	},
+	[8] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI12) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI14),
+		.csl_res = CAM_ISP_IFE_OUT_RES_RAW_DUMP,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){(44 << 16) | 43, (46 << 16) | 45, (46 << 16) | 47},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[9] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_AEC_BE,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){32, 33, 34},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[10] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_64),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_AEC_BHIST,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){35, 36, 37},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[11] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_TL_BG,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){38, 39, 40},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[12] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_AWB_BG,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){41, 42, 43},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[13] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128),
+		.csl_res = CAM_ISP_IFE_OUT_RES_AWB_BFW,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){44, 45, 46},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[14] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_64),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_AF_BHIST,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){47, 48, 49},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[15] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_ALSC,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){50, 51, 52},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[16] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_32),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_BAYER_RS,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){53, 54, 55},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[17] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_64),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_TMC_BHIST,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){56, 57, 58},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 3,
+		.mc_based = true,
+		.num_ctxt = 3,
+	},
+	[18] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_64),
+		.csl_res = CAM_ISP_IFE_OUT_RES_2PD,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_3,
+		.mid = (uint32_t[]){44},
+		.pid_mask = BIT_ULL(5) | BIT_ULL(6) | BIT_ULL(7),
+		.num_mid = 1,
+		.num_ctxt = 1,
+		.early_done_mask = BIT(18),
+	},
+	[19] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_PREPROCESS_2PD,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_3,
+		.mid = (uint32_t[]){40},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+	},
+	[20] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_PDAF_PARSED_DATA,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_3,
+		.mid = (uint32_t[]){41},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+	},
+	[21] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_64),
+		.csl_res = CAM_ISP_IFE_OUT_RES_STATS_CAF,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_4,
+		.mid = (uint32_t[]){45},
+		.pid_mask = BIT_ULL(5) | BIT_ULL(6) | BIT_ULL(7),
+		.num_mid = 1,
+		.num_ctxt = 1,
+		.early_done_mask = BIT(21),
+	},
+	[22] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP),
+		.csl_res = CAM_ISP_IFE_OUT_PDAF_PREPROCESSED2,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_3,
+		.mid = (uint32_t[]){42},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+		.early_done_mask = BIT(22),
+	},
+	[23] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI12) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI14) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_RDI_0,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_5,
+		.mid = (uint32_t[]){35},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+	},
+	[24] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI12) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI14) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_RDI_1,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_6,
+		.mid = (uint32_t[]){36},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+	},
+	[25] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI10) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI12) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_MIPI14) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP),
+		.csl_res = CAM_ISP_IFE_OUT_RES_RDI_2,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_7,
+		.mid = (uint32_t[]){37},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+	},
+	[26] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128),
+		.csl_res = CAM_ISP_IFE_OUT_RES_RDI_3,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_8,
+		.mid = (uint32_t[]){38},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+	},
+	[27] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_128),
+		.csl_res = CAM_ISP_IFE_OUT_RES_RDI_4,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_9,
+		.mid = (uint32_t[]){39},
+		.pid_mask = BIT_ULL(11) | BIT_ULL(12) | BIT_ULL(13),
+		.num_mid = 1,
+		.num_ctxt = 1,
+	},
+	[28] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10),
+		.csl_res = CAM_ISP_IFE_OUT_RES_FD2,
+		.plane_idx = 0,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){59, 60},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 2,
+		.num_ctxt = 1,
+		.cntxt_cfg_except = true,
+	},
+	[29] = {
+		.supported_pack_formats = BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN) |
+			BIT_ULL(CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10),
+		.csl_res = CAM_ISP_IFE_OUT_RES_FD2,
+		.plane_idx = 1,
+		.comp_group = CAM_COMMON_WR_BUS_COMP_GRP_0,
+		.mid = (uint32_t[]){61},
+		.pid_mask = BIT_ULL(14) | BIT_ULL(15) | BIT_ULL(16),
+		.num_mid = 1,
+		.num_ctxt = 1,
+		.cntxt_cfg_except = true,
+	},
+};
+
+static struct cam_common_wr_bus_hw_info tfe_common_reg_v1_common_bus_hw_info = {
+	.common_reg                = &tfe_common_reg_v1_common_bus_wr_common_reg,
+	.bus_client_reg            = &tfe_common_reg_v1_common_bus_wr_client_offsets,
+	.log_type                  = CAM_ISP,
+	.client_reg_base           = 0x1000,
+	.client_reg_size           = 0x200,
+	.shift_mask_info           = &tfe_common_reg_v1_common_bus_wr_shift_mask,
+	.client_caps               = tfe_common_reg_v1_client_caps,
+	.core_caps = {
+		.valid_wm_client_mask   = 0x3FFFFFFF,
+		.cap_mask               = BIT_ULL(CAM_COMMON_WR_BUS_CONSUMED_ADDR_SUPPORT) |
+			BIT_ULL(CAM_COMMON_WR_BUS_MC_SUPPORT) |
+			BIT_ULL(CAM_COMMON_WR_BUS_EARLY_DONE_SUPPORT) |
+			BIT_ULL(CAM_COMMON_WR_BUS_BW_LIMIT_SUPPORT),
+	},
+	.query_sel_val             = 1,
+	.num_cons_err              = 32,
+	.cons_err = {
+		{
+			.bitmask = BIT(0),
+			.error_description = "PPC 1x1 input Not Supported"
+		},
+		{
+			.bitmask = BIT(1),
+			.error_description = "PPC 1x2 input Not Supported"
+		},
+		{
+			.bitmask = BIT(2),
+			.error_description = "PPC 2x1 input Not Supported"
+		},
+		{
+			.bitmask = BIT(3),
+			.error_description = "PPC 2x2 input Not Supported"
+		},
+		{
+			.bitmask = BIT(4),
+			.error_description = "Pack 8 BPP format Not Supported"
+		},
+		{
+			.bitmask = BIT(5),
+			.error_description = "Pack 16 BPP format Not Supported"
+		},
+		{
+			.bitmask = BIT(6),
+			.error_description = "Pack 24 BPP format Not Supported"
+		},
+		{
+			.bitmask = BIT(7),
+			.error_description = "Pack 32 BPP format Not Supported"
+		},
+		{
+			.bitmask = BIT(8),
+			.error_description = "Pack 64 BPP format Not Supported"
+		},
+		{
+			.bitmask = BIT(9),
+			.error_description = "Pack MIPI 20 format Not Supported"
+		},
+		{
+			.bitmask = BIT(10),
+			.error_description = "Pack MIPI 14 format Not Supported"
+		},
+		{
+			.bitmask = BIT(11),
+			.error_description = "Pack MIPI 12 format Not Supported"
+		},
+		{
+			.bitmask = BIT(12),
+			.error_description = "Pack MIPI 10 format Not Supported"
+		},
+		{
+			.bitmask = BIT(13),
+			.error_description = "Pack 128 BPP format Not Supported"
+		},
+		{
+			.bitmask = BIT(14),
+			.error_description = "UBWC P016 format Not Supported"
+		},
+		{
+			.bitmask = BIT(15),
+			.error_description = "UBWC P010 format Not Supported"
+		},
+		{
+			.bitmask = BIT(16),
+			.error_description = "UBWC NV12 format Not Supported"
+		},
+		{
+			.bitmask = BIT(17),
+			.error_description = "UBWC NV12 4R format Not Supported"
+		},
+		{
+			.bitmask = BIT(18),
+			.error_description = "UBWC TP10 format Not Supported"
+		},
+		{
+			.bitmask = BIT(19),
+			.error_description = "Frame based Mode Not Supported"
+		},
+		{
+			.bitmask = BIT(20),
+			.error_description = "Index based Mode Not Supported"
+		},
+		{
+			.bitmask = BIT(21),
+			.error_description = "FIFO image addr unalign"
+		},
+		{
+			.bitmask = BIT(22),
+			.error_description = "FIFO ubwc addr unalign"
+		},
+		{
+			.bitmask = BIT(23),
+			.error_description = "FIFO framehdr addr unalign"
+		},
+		{
+			.bitmask = BIT(24),
+			.error_description = "Image address unalign"
+		},
+		{
+			.bitmask = BIT(25),
+			.error_description = "UBWC address unalign"
+		},
+		{
+			.bitmask = BIT(26),
+			.error_description = "Frame Header address unalign"
+		},
+		{
+			.bitmask = BIT(27),
+			.error_description = "Stride unalign"
+		},
+		{
+			.bitmask = BIT(28),
+			.error_description = "X Initialization unalign"
+		},
+		{
+			.bitmask = BIT(29),
+			.error_description = "Image Width unalign",
+		},
+		{
+			.bitmask = BIT(30),
+			.error_description = "Image Height unalign",
+		},
+		{
+			.bitmask = BIT(31),
+			.error_description = "Meta Stride unalign",
+		},
+	},
+	.num_bus_errors            = 1,
+	.bus_err_desc              = &tfe_common_reg_v1_common_bus_wr_irq_err_desc[0][0],
+	.num_comp_grp              = 10,
+	.comp_done_mask            = {
+		(BIT(0) | BIT(1) | BIT(2)), BIT(3), (BIT(4) | BIT(5) | BIT(6)), BIT(7),
+		BIT(8), BIT(16), BIT(17), BIT(18), BIT(19), BIT(20),
+	},
+	.mc_comp_done_mask         = {
+		BIT(24), 0x0, BIT(25),
+	},
+	.ubwc_static_ctrl          = 0x1036,
+	.ubwc_cfa_format_val       = { 0x0, 0x1, 0x2, 0x3 },
+	.bpp_indicator_val         = { 0x0, 0x1, 0x2, 0x3 },
+	.lossy_mode_val            = { 0x0, 0x1 },
+	.ubwc_ver_supported.bits   = {
+		.ver_3_0 = 1, .ver_4_0 = 1,
+		.ver_4_4 = 1, .ver_5_0 = 1,
+		.ver_6_0 = 1, .ver_7_0 = 1,
+		.ver_7_1 = 0,
+	},
+	.ubwc_format_supported.bits = {
+		.nv12_y     = 1, .nv12_uv    = 1,
+		.tp10_y     = 1, .tp10_uv    = 1,
+		.nv12_4r_Y  = 1, .nv12_4r_UV = 1,
+		.p010_y     = 1, .p010_uv    = 1,
+		.p016_y     = 1, .p016_uv    = 1,
+		.bayer_tP10 = 1, .p012_y     = 1,
+		.p012_uv    = 1, .g016_y     = 1,
+		.g016_uv    = 1, .bayer16    = 1,
+	},
+	.wr_bus_base               = 0x800,
+	.out_res_base              = CAM_ISP_IFE_OUT_RES_BASE,
+	.irq_mask                  = {0xD0000000, 0x0},
+	.max_supported_passes      = 1,
 };
 
 static struct cam_vfe_hw_info cam_tfe_common_reg_v1_hw_info = {

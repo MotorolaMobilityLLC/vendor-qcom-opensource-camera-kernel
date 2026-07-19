@@ -18,12 +18,26 @@
 #define CAM_COMMON_WR_BUS_MAX_PASSES          2
 #define CAM_COMMON_WR_BUS_MAX_IRQ_REG         4
 
+/*
+ * KMD-private array sizes for the UBWC lookup tables. The sizes are fixed
+ * by the count of the UAPI CAM_UBWC_CFA_FORMAT_*, CAM_UBWC_BPP_* and
+ * CAM_UBWC_LOSSY_MODE_* values (indices into the arrays); only the HW
+ * register values stored in each array are per-platform. Keep these in
+ * sync if the UAPI enum sets grow.
+ */
+#define CAM_COMMON_WR_BUS_UBWC_CFA_FORMAT_NUM   4
+#define CAM_COMMON_WR_BUS_UBWC_BPP_NUM          4
+#define CAM_COMMON_WR_BUS_UBWC_LOSSY_MODE_NUM   2
+
 enum common_wr_bus_capabilities {
 	CAM_COMMON_WR_BUS_BATCH_SUPPORT = 1,
 	CAM_COMMON_WR_BUS_EARLY_DONE_SUPPORT,
 	CAM_COMMON_WR_BUS_FRAME_DROP_SUPPORT,
 	CAM_COMMON_WR_BUS_LCA_SUPPORT,
 	CAM_COMMON_WR_BUS_MC_SUPPORT,
+	CAM_COMMON_WR_BUS_CONSUMED_ADDR_SUPPORT,
+	CAM_COMMON_WR_BUS_FH_SUPPORT,
+	CAM_COMMON_WR_BUS_BW_LIMIT_SUPPORT,
 };
 
 enum common_wr_bus_error_types {
@@ -38,12 +52,56 @@ enum common_wr_bus_addr_types {
 	CAM_COMMON_WR_BUS_IMAGE_ADDR = 1,
 	CAM_COMMON_WR_BUS_UBWC_META_ADDR,
 	CAM_COMMON_WR_BUS_FRAME_HEADER_ADDR,
+	CAM_COMMON_WR_BUS_FRAME_INCR,
 };
 
 enum common_wr_bus_debug_types {
 	CAM_COMMON_WR_BUS_DUMP_LCA = 1,
 	CAM_COMMON_WR_BUS_DUMP_PERF,
 	CAM_COMMON_WR_BUS_DUMP_DEBUG
+};
+
+/*
+ * enum cam_common_bus_packer_format - Packer format register values.
+ * Values are written directly to the WM packer config register, so the
+ * ordering must match the hardware encoding. HW description tables use
+ * these to populate supported_pack_formats per WM client.
+ */
+enum cam_common_bus_packer_format {
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_128,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_ODD_EVEN,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_8_LSB_MSB_10_ODD_EVEN,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_10BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_12BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_14BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_16_16BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_32,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_64,
+	CAM_COMMON_BUS_PACKER_FMT_TP_10,
+	CAM_COMMON_BUS_PACKER_FMT_MIPI10,
+	CAM_COMMON_BUS_PACKER_FMT_MIPI12,
+	CAM_COMMON_BUS_PACKER_FMT_MIPI14,
+	CAM_COMMON_BUS_PACKER_FMT_MIPI20,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN_32_20BPP,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN24,
+	CAM_COMMON_BUS_PACKER_FMT_PLAIN48,
+	CAM_COMMON_BUS_PACKER_FMT_MAX,
+};
+
+enum cam_common_wr_bus_comp_grp_type {
+	CAM_COMMON_WR_BUS_COMP_GRP_0 = 0,
+	CAM_COMMON_WR_BUS_COMP_GRP_1,
+	CAM_COMMON_WR_BUS_COMP_GRP_2,
+	CAM_COMMON_WR_BUS_COMP_GRP_3,
+	CAM_COMMON_WR_BUS_COMP_GRP_4,
+	CAM_COMMON_WR_BUS_COMP_GRP_5,
+	CAM_COMMON_WR_BUS_COMP_GRP_6,
+	CAM_COMMON_WR_BUS_COMP_GRP_7,
+	CAM_COMMON_WR_BUS_COMP_GRP_8,
+	CAM_COMMON_WR_BUS_COMP_GRP_9,
+	CAM_COMMON_WR_BUS_COMP_GRP_MAX = 32,
 };
 
 /*
@@ -296,27 +354,41 @@ struct cam_common_wr_bus_reg_offset_bus_client {
 /*
  * struct cam_common_wr_bus_client_hw_caps:
  *
- * @Brief:                 Structure holding the client caps
- * @max_width:             Maximum width supported by client
- * @max_height:            Maximum height supported by client
- * @source_group:          Source group of the client
- * @mid:                   MID array
- * @num_mid:               Count of MIDs
- * @num_ctxt:              Number of hw contexts
- * @comp_group:            Composite group of client
- * @supported_formats:     Bitmap of supported formats
- * @is_ubwc_supported:     Flag to indicate if UBWC is supported
+ * @Brief:                  Structure holding the client caps
+ * @supported_pack_formats: Bitmap of supported packer formats
+ * @pid_mask:               Producer/pipeline routing mask
+ * @mid:                    MID array
+ * @csl_res:                CSL resource ID this client belongs to
+ * @plane_idx:              Plane index within the resource (0 for Y, 1 for UV, etc.)
+ * @max_width:              Maximum width supported by client
+ * @max_height:             Maximum height supported by client
+ * @source_group:           Source group of the client
+ * @num_mid:                Count of MIDs
+ * @num_ctxt:               Number of hw contexts
+ * @comp_group:             Composite group of client
+ * @early_done_mask:        Early-done irq mask for the client
+ * @is_ubwc_supported:      Flag to indicate if UBWC is supported
+ * @mc_based:               Client is multi-context based
+ * @cntxt_cfg_except:       Client requires context config exception handling
+ * @ctxt_preinit:           Client needs static ctxt_cfg
  */
 struct cam_common_wr_bus_client_hw_caps {
+	uint64_t                                 supported_pack_formats;
+	uint64_t                                 pid_mask;
+	uint32_t                                *mid;
+	uint32_t                                 csl_res;
+	uint32_t                                 plane_idx;
 	uint32_t                                 max_width;
 	uint32_t                                 max_height;
 	uint32_t                                 source_group;
-	uint32_t                                *mid;
 	uint32_t                                 num_mid;
 	uint32_t                                 num_ctxt;
 	uint32_t                                 comp_group;
-	uint64_t                                 supported_formats;
+	uint32_t                                 early_done_mask;
 	bool                                     is_ubwc_supported;
+	bool                                     mc_based;
+	bool                                     cntxt_cfg_except;
+	bool                                     ctxt_preinit;
 };
 
 /*
@@ -346,11 +418,25 @@ struct cam_common_wr_constraint_error_info {
 };
 
 /*
+ * struct cam_common_wr_bus_err_irq_desc:
+ *
+ * @Brief:                 Generic bus error irq description
+ * @bitmask:               Error bit mask
+ * @err_name:              Error short name
+ * @desc:                  Error description
+ */
+struct cam_common_wr_bus_err_irq_desc {
+	uint32_t  bitmask;
+	char     *err_name;
+	char     *desc;
+};
+
+/*
  * struct cam_common_wr_bus_core_hw_caps:
  *
- * @Brief:                 Structure holding the core caps
- * @valid_wm_client_mask:  Bit mask indicating valid write masters
- * @cap_mask:              Bus top level capability mask
+ * @Brief:                   Structure holding the core caps
+ * @valid_wm_client_mask:    Bit mask indicating valid write masters
+ * @cap_mask:                Bus top level capability mask
  */
 struct cam_common_wr_bus_core_hw_caps {
 	uint64_t  valid_wm_client_mask;
@@ -477,6 +563,10 @@ struct cam_common_wr_bus_core_hw_caps {
  * @ubwc_address_fifo_wrd_cnt_mask:             Mask for UBWC address FIFO word count field
  * @fh_address_fifo_wrd_cnt_shift:              Shift for frame header address FIFO word count field
  * @fh_address_fifo_wrd_cnt_mask:               Mask for frame header address FIFO word count field
+ * @mc_read_sel_shift:                          Shift for multi-context read select field
+ * @mc_write_sel_shift:                         Shift for multi-context write select field
+ * @mc_ctxt_mask:                               Mask for multi-context field
+ * @hw_ctxt_shift:                              Shift to extract HW context from context_pass_id
  */
 struct cam_common_wr_bus_shift_mask_info {
 	uint32_t comp_buf_done_shift;
@@ -596,56 +686,83 @@ struct cam_common_wr_bus_shift_mask_info {
 	uint32_t ubwc_address_fifo_wrd_cnt_mask;
 	uint32_t fh_address_fifo_wrd_cnt_shift;
 	uint32_t fh_address_fifo_wrd_cnt_mask;
+	uint32_t mc_read_sel_shift;
+	uint32_t mc_write_sel_shift;
+	uint32_t mc_ctxt_mask;
+	uint32_t hw_ctxt_shift;
 };
 
 /*
  * struct cam_common_wr_bus_hw_info:
  *
  * @Brief:                 HW register info for entire Bus
- * @version:               Version of structure
- * @hw_type:               Core HW name
- * @log_type:              Log type for driver ie: CAM_ISP, CAM_ICP
- * @wr_bus_base:           Offset of bus in core
  * @common_reg:            Register offsets for common registers
  * @bus_client_reg:        Register offsets for client specific registers
- * @client_reg_base:       Client register base
- * @client_reg_size:       Size of client specific register space
- * @out_hw_info:           Information of output resources
- * @client_caps:           Client specific HW capability
  * @shift_mask_info:       Shift and mask information
- * @num_cons_err:          Number of possible constraint errors
- * @out_res_base:          Base out resource
- * @constraint_error_list: Info of possible constraint errors
- * @num_out_res:           Number of output resources supported
+ * @bus_err_desc:          Bus error irq descriptor table
  * @core_caps:             Bus top level capabilities
+ * @client_caps:           Client specific HW capability
+ * @cons_err:              Info of possible constraint errors
+ * @log_type:              Log type for driver ie: CAM_ISP, CAM_ICP
+ * @comp_done_mask:        Composite buffer done mask table
+ * @mc_comp_done_mask:     Multi-context composite buffer done mask table
  * @irq_mask:              Default values of irq mask
  * @ubwc_static_ctrl:      UBWC static config
- * @is_hw_query_supported: Flag to indicate if HW query is supported
+ * @ubwc_format_supported: Bitmask of UBWC formats supported by this platform
+ * @ubwc_ver_supported:    Bitmask of UBWC versions supported by this platform
+ * @bpp_indicator_val:     Per-platform HW register values for UBWC BPP indicator
+ * @lossy_mode_val:        Per-platform HW register values for UBWC lossy mode
+ * @ubwc_cfa_format_val:   Per-platform HW register values for UBWC CFA format
+ * @version:               Version of structure
+ * @wr_bus_base:           Offset of bus in core
+ * @client_reg_base:       Client register base
+ * @client_reg_size:       Size of client specific register space
+ * @num_cons_err:          Number of possible constraint errors
+ * @out_res_base:          Base out resource
+ * @num_bus_errors:        Number of bus error irq descriptors
+ * @num_comp_grp:          Number of composite groups supported
+ * @query_sel_val:         Value to write into DMI selector register to trigger HW query
  * @max_supported_passes:  Max supported passes for this write engine
  * @is_res_sharing:        Flag to indicate if resource sharing is enabled
+ * @hw_type:               Core HW name
+ * @is_hw_query_supported: Flag to indicate if HW query is supported
  */
 struct cam_common_wr_bus_hw_info {
-	uint32_t                                        version;
-	char                                            hw_type[25];
-	uint64_t                                        log_type;
-	uint32_t                                        wr_bus_base;
 	struct cam_common_wr_bus_reg_offset_common     *common_reg;
 	struct cam_common_wr_bus_reg_offset_bus_client *bus_client_reg;
-	uint32_t                                        client_reg_base;
-	uint32_t                                        client_reg_size;
-	struct cam_common_wr_bus_res_hw_info           *out_hw_info;
-	struct cam_common_wr_bus_client_hw_caps         client_caps[CAM_COMMON_BUS_OUT_MAX];
 	struct cam_common_wr_bus_shift_mask_info       *shift_mask_info;
-	uint32_t                                        num_cons_err;
-	uint32_t                                        out_res_base;
-	struct cam_common_wr_constraint_error_info      cons_err[CAM_COMMMON_WR_BUS_CONS_ERR_MAX];
-	uint32_t                                        num_out_res;
+	struct cam_common_wr_bus_err_irq_desc          *bus_err_desc;
 	struct cam_common_wr_bus_core_hw_caps           core_caps;
+	struct cam_common_wr_bus_client_hw_caps        *client_caps;
+	struct cam_common_wr_constraint_error_info      cons_err[CAM_COMMMON_WR_BUS_CONS_ERR_MAX];
+	uint64_t                                        log_type;
+	uint32_t                                        comp_done_mask[
+								CAM_COMMON_WR_BUS_COMP_GRP_MAX];
+	uint32_t                                        mc_comp_done_mask[
+								CAM_COMMON_WR_BUS_COMP_GRP_MAX];
 	uint32_t                                        irq_mask[CAM_COMMON_WR_BUS_MAX_IRQ_REG];
 	uint32_t                                        ubwc_static_ctrl;
-	bool                                            is_hw_query_supported;
+	union cam_bus_wr_ubwc_format                    ubwc_format_supported;
+	union cam_bus_wr_ubwc_ver                       ubwc_ver_supported;
+	uint32_t                                        bpp_indicator_val[
+								CAM_COMMON_WR_BUS_UBWC_BPP_NUM];
+	uint32_t                                        lossy_mode_val[
+							CAM_COMMON_WR_BUS_UBWC_LOSSY_MODE_NUM];
+	uint32_t                                        ubwc_cfa_format_val[
+							CAM_COMMON_WR_BUS_UBWC_CFA_FORMAT_NUM];
+	uint32_t                                        version;
+	uint32_t                                        wr_bus_base;
+	uint32_t                                        client_reg_base;
+	uint32_t                                        client_reg_size;
+	uint32_t                                        num_cons_err;
+	uint32_t                                        out_res_base;
+	uint32_t                                        num_bus_errors;
+	uint32_t                                        num_comp_grp;
+	uint32_t                                        query_sel_val;
 	uint32_t                                        max_supported_passes;
 	uint32_t                                        is_res_sharing;
+	char                                            hw_type[25];
+	bool                                            is_hw_query_supported;
 };
 
 /*
@@ -660,18 +777,6 @@ struct cam_common_wr_bus_acquire {
 	uint32_t                   csl_res;
 	uint32_t                   hw_context_id;
 	uint32_t                   format;
-};
-
-/*
- * struct cam_common_wr_bus_start:
- *
- * @Brief:                 Structure to start resource
- * @csl_res:               Resource ID to be started
- * @hw_context_id:         HW context id to be used
- */
-struct cam_common_wr_bus_start {
-	uint32_t                        csl_res;
-	uint32_t                        hw_context_id;
 };
 
 /*
@@ -706,51 +811,57 @@ struct cam_common_wr_bus_config {
  * struct cam_common_wr_plane_io_cfg:
  *
  * @Brief:                 Address information for a client
- * @valid_addr_mask:       Mask to indicate which addresses are valid
  * @image_addr:            Image IOVA address
  * @ubwc_meta_addr:        UBWC meta IOVA address
  * @frame_header_addr:     Frame header IOVA address
+ * @valid_addr_mask:       Mask to indicate which addresses are valid
+ * @slice_height:          Slice height for line-based programming
+ * @plane_stride:          Plane stride value for line-based programming
+ * @ubwc_meta_size:        UBWC metadata buffer size
  */
 struct cam_common_wr_plane_io_cfg {
-	uint32_t       valid_addr_mask;
 	dma_addr_t     image_addr;
 	dma_addr_t     ubwc_meta_addr;
 	dma_addr_t     frame_header_addr;
+	uint32_t       valid_addr_mask;
+	uint32_t       slice_height;
+	uint32_t       plane_stride;
+	uint32_t       ubwc_meta_size;
 };
 
 /*
  * struct cam_common_wr_bus_bl_update:
  *
  * @Brief:                 Structure to get buffer list update
+ * @plane_io:              Per plane IOVA addresses
+ * @cpu_addr:              Base CPU address to start writing the cmds
+ * @cdm_ops:               CDM operations
+ * @dump_addr:             Pointer to the dump buffer cpu address
+ * @remaining_dump_size:   Remaining dump buf size
  * @csl_res:               Resource ID
  * @num_planes:            Number of valid planes
- * @hw_context_id:         HW context ID
- * @plane_io:              Per plane IOVA addresses
+ * @hw_ctxt_id_mask:       HW context ID mask (BIT(n) for context n)
  * @is_stripe_based:       Flag to indicate if core is stripe based
  * @pass_idx:              Pass index for which BL are required if is_pass_based is set
  * @stripe_idx:            Stripe index for which BL is required if is_stripe_based is set
  * @batch_idx:             Batch index for which BL are required
- * @cpu_addr:              Base CPU address to start writing the cmds
  * @remaining_size:        Remaining size of the cmd buffer
- * @cdm_ops:               CDM operations
- * @dump_addr:             Pointer to the dump buffer cpu address
- * @remaining_dump_size:   Remaining dump buf size
  * @size:                  Size of BL                               --Output
  */
 struct cam_common_wr_bus_bl_update {
+	struct cam_common_wr_plane_io_cfg     plane_io[CAM_PACKET_MAX_PLANES];
+	uint32_t                             *cpu_addr;
+	struct cam_cdm_utils_ops             *cdm_ops;
+	uint32_t                            **dump_addr;
+	size_t                               *remaining_dump_size;
 	uint32_t                              csl_res;
 	uint32_t                              num_planes;
-	uint32_t                              hw_context_id;
-	struct cam_common_wr_plane_io_cfg     plane_io[CAM_PACKET_MAX_PLANES];
+	uint32_t                              hw_ctxt_id_mask;
 	uint32_t                              is_stripe_based;
 	uint32_t                              pass_idx;
 	uint32_t                              stripe_idx;
 	uint32_t                              batch_idx;
-	uint32_t                             *cpu_addr;
 	uint32_t                              remaining_size;
-	struct cam_cdm_utils_ops             *cdm_ops;
-	uint32_t                            **dump_addr;
-	size_t                               *remaining_dump_size;
 	uint32_t                              size;
 };
 
@@ -820,6 +931,69 @@ struct cam_common_wr_bus_dis_cmd {
 	uint32_t                            **dump_addr;
 	size_t                               *remaining_dump_size;
 	uint32_t                              size;
+};
+
+/*
+ * struct cam_common_wr_bus_init_cmd:
+ *
+ * @Brief:                 Per-packet init cfg priming. Caller invokes once
+ *                         per packet (before any BL_UPDATE).
+ * @cpu_addr:              Base CPU address to start writing the cmds
+ * @cdm_ops:               CDM operations
+ * @dump_addr:             Pointer to the dump buffer cpu address
+ * @remaining_dump_size:   Remaining dump buf size
+ * @remaining_size:        Remaining size of the cmd buffer
+ * @size:                  Size of BL                               --Output
+ */
+struct cam_common_wr_bus_init_cmd {
+	uint32_t                             *cpu_addr;
+	struct cam_cdm_utils_ops             *cdm_ops;
+	uint32_t                            **dump_addr;
+	size_t                               *remaining_dump_size;
+	uint32_t                              remaining_size;
+	uint32_t                              size;
+};
+
+/*
+ * enum cam_common_wr_bus_emit_type:
+ *
+ * @Brief:                 Selects which CDM cmd is emitted by
+ *                         cam_common_wr_bus_emit_cmd. All variants emit
+ *                         into the caller-provided buffer; only the inputs
+ *                         differ per type.
+ * @CAM_COMMON_WR_BUS_EMIT_INIT_CFG:       Per-packet ctxt_cfg priming.
+ *                                         Caller invokes once per packet
+ *                                         before any BL_UPDATE.
+ * @CAM_COMMON_WR_BUS_EMIT_BL_UPDATE:      Per-frame BL (consumes
+ *                                         UMD-stashed per-pass config); for
+ *                                         MC, the bus self-emits ctxt_sel
+ *                                         based on bl_update->hw_ctxt_id_mask.
+ * @CAM_COMMON_WR_BUS_EMIT_DISABLE_ALL_WM: KMD disable-all
+ */
+enum cam_common_wr_bus_emit_type {
+	CAM_COMMON_WR_BUS_EMIT_INIT_CFG,
+	CAM_COMMON_WR_BUS_EMIT_BL_UPDATE,
+	CAM_COMMON_WR_BUS_EMIT_DISABLE_ALL_WM,
+};
+
+/*
+ * struct cam_common_wr_bus_emit_cmd:
+ *
+ * @Brief:                 Unified CDM-cmd emission descriptor; @type
+ *                         selects the variant and the matching pointer in
+ *                         @u must be non-NULL and outlive the call.
+ * @type:                  Emission variant (see cam_common_wr_bus_emit_type)
+ * @u.init_cfg:            Input for CAM_COMMON_WR_BUS_EMIT_INIT_CFG
+ * @u.bl_update:           Input for CAM_COMMON_WR_BUS_EMIT_BL_UPDATE
+ * @u.disable_cmd:         Input for CAM_COMMON_WR_BUS_EMIT_DISABLE_ALL_WM
+ */
+struct cam_common_wr_bus_emit_cmd {
+	enum cam_common_wr_bus_emit_type           type;
+	union {
+		struct cam_common_wr_bus_init_cmd          *init_cfg;
+		struct cam_common_wr_bus_bl_update         *bl_update;
+		struct cam_common_wr_bus_dis_cmd           *disable_cmd;
+	} u;
 };
 
 /*
@@ -903,15 +1077,6 @@ uint32_t cam_common_wr_bus_acquire(uint32_t *bus_ctx_hdl,
  */
 struct cam_common_wr_bus_hw_info *cam_common_wr_bus_get_caps(uint32_t *bus_hdl);
 
-
-/**
- * cam_common_wr_bus_start()
- * @brief: This function will start the wm
- * @bus_ctx_hdl:  Handle of bus context
- * @start_info: structure storing all the information related to start
- */
-uint32_t cam_common_wr_bus_start(uint32_t *bus_ctx_hdl, struct cam_common_wr_bus_start *start_info);
-
 /**
  * cam_common_wr_bus_config_update()
  * @brief: Update the internal structure according to the bus config update
@@ -921,22 +1086,15 @@ uint32_t cam_common_wr_bus_start(uint32_t *bus_ctx_hdl, struct cam_common_wr_bus
 int cam_common_wr_bus_config_update(uint32_t *bus_ctx_hdl, struct cam_common_wr_bus_config *update);
 
 /**
- * cam_common_wr_bus_get_bl_update()
- * @brief: Create a BL for frame/stripe as indicated
+ * cam_common_wr_bus_emit_cmd()
+ * @brief:        Emit a CDM command for the write bus; the variant is
+ *                selected by @cmd->type and the matching pointer in @cmd->u
+ *                must be non-NULL.
  * @bus_ctx_hdl:  Handle of bus context
- * @bl_update: structure storing all the information for BL
+ * @cmd:          Unified emission descriptor (see cam_common_wr_bus_emit_cmd)
  */
-int cam_common_wr_bus_get_bl_update(uint32_t *bus_ctx_hdl,
-		struct cam_common_wr_bus_bl_update *bl_update);
-
-/**
- * cam_common_wr_bus_disable_all_wm()
- * @brief:        Prepare cmd to disable all clients
- * @bus_ctx_hdl:  Handle of bus context
- * @disable_cmd:  disable cmd to be updated
- */
-int cam_common_wr_bus_disable_all_wm(uint32_t *bus_ctx_hdl,
-	struct cam_common_wr_bus_dis_cmd *disable_cmd);
+int cam_common_wr_bus_emit_cmd(uint32_t *bus_ctx_hdl,
+	struct cam_common_wr_bus_emit_cmd *cmd);
 
 /**
  * cam_common_bus_cfg_perf()

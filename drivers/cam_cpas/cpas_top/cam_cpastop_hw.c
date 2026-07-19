@@ -79,6 +79,9 @@
 #if IS_ENABLED(CONFIG_ARCH_ALOR)
 #include "cpastop_v1077_100.h"
 #endif
+#if IS_ENABLED(CONFIG_ARCH_COAST)
+#include "cpastop_v972_110.h"
+#endif
 #include "cam_common_util.h"
 #include "cam_vmrm_interface.h"
 #include "cam_mem_mgr_api.h"
@@ -296,6 +299,15 @@ static const uint32_t cam_cpas_hw_version_map
 		0,
 		0,
 	},
+	/* for camera_972 */
+	{
+		0,
+		0,
+		CAM_CPAS_TITAN_972_V110,
+		0,
+		0,
+		0,
+	},
 };
 
 static int cam_cpas_translate_camera_cpas_version_id(
@@ -377,6 +389,9 @@ static int cam_cpas_translate_camera_cpas_version_id(
 		break;
 	case CAM_CPAS_CAMERA_VERSION_662:
 		*cam_version_id = CAM_CPAS_CAMERA_VERSION_ID_662;
+		break;
+	case CAM_CPAS_CAMERA_VERSION_972:
+		*cam_version_id = CAM_CPAS_CAMERA_VERSION_ID_972;
 		break;
 	default:
 		CAM_ERR(CAM_CPAS, "Invalid cam version %u",
@@ -3091,6 +3106,11 @@ static int cam_cpastop_init_hw_version(struct cam_hw_info *cpas_hw,
 #if IS_ENABLED(CONFIG_ARCH_ALOR)
 	case CAM_CPAS_TITAN_1077_V100:
 		cpas_core->hw_info = &cam1077_cpas100_hw_info;
+		break;
+#endif
+#if IS_ENABLED(CONFIG_ARCH_COAST)
+	case CAM_CPAS_TITAN_972_V110:
+		cpas_core->hw_info = &cam972_cpas110_hw_info;
 		break;
 #endif
 	default:

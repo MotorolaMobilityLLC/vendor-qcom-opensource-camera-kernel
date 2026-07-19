@@ -718,26 +718,30 @@ struct cam_isp_hw_out_port_data {
  *
  * @Brief:         ISP hw capabilities
  *
- * @max_out_res_type:       Maximum value of out resource type supported by hw
- * @num_perf_counters:      Number of perf counters supported
- * @max_fcg_ch_ctx:         Maximum number of channels/contexts in FCG config provided by hw header
- * @max_fcg_predictions:    Maximum number of predictions in FCG config provided by hw header
- * @max_dt_supported:       Maximum number of DTs CSID can decode
- * @num_src_groups:         Maximum number of source groups
- * @num_ipcc_clients:       Maximum number of IFE Bus clients (each HW context is treated
- *		            as a separate client) supporting HW Fencing
- * @fcg_supported:          Indicate whether FCG config is supported by the hw
- * @num_wr_perf_counters:   Number of perf counters for bus write
- * @num_csid_perf_counters:   Number of perf counters for csid
- * @support_consumed_addr:  Indicate whether HW has last consumed addr reg
- * @support_buf_done_with_framehdr:  Indicate whether HW supports using frameheader
- *                                  for buf done verification
- * @out_port_data:          Data specific to output ports for validating acquire
- * @no_fault_stream_err_en:  Indicates if an error on a stream triggers error on
- *                           non-faulting streams
+ * @out_port_data:               Data specific to output ports for validating acquire
+ * @max_out_res_type:            Maximum value of out resource type supported by hw
+ * @num_perf_counters:           Number of perf counters supported
+ * @num_wr_perf_counters:        Number of perf counters for bus write
+ * @num_csid_perf_counters:      Number of perf counters for csid
+ * @max_fcg_ch_ctx:              Maximum number of channels/contexts in FCG config
+ * @max_fcg_predictions:         Maximum number of predictions in FCG config provided by hw header
+ * @max_dt_supported:            Maximum number of DTs CSID can decode
+ * @num_src_groups:              Maximum number of source groups
+ * @num_ipcc_clients:            Maximum number of IFE Bus clients (each HW context is treated
+ *                               as a separate client) supporting HW Fencing
+ * @skip_regdump_data:           Register dump skip configuration
+ * @fcg_supported:               Indicate whether FCG config is supported by the hw
+ * @support_consumed_addr:       Indicate whether HW has last consumed addr reg
+ * @support_buf_done_with_framehdr: Indicate whether HW supports using frameheader
+ *                               for buf done verification
+ * @no_fault_stream_err_en:      Indicates if an error on a stream triggers error on
+ *                               non-faulting streams
+ * @ipcc_en:                     Indicates if IPCC is enabled
+ * @is_sfe_lite:                 Indicates if sfe lite is available
  *
  */
 struct cam_isp_hw_cap {
+	struct cam_isp_hw_out_port_data      out_port_data;
 	uint32_t                             max_out_res_type;
 	uint32_t                             num_perf_counters;
 	uint32_t                             num_wr_perf_counters;
@@ -747,13 +751,13 @@ struct cam_isp_hw_cap {
 	uint32_t                             max_dt_supported;
 	uint32_t                             num_src_groups;
 	uint32_t                             num_ipcc_clients;
+	struct cam_isp_hw_regiter_dump_data  skip_regdump_data;
 	bool                                 fcg_supported;
 	bool                                 support_consumed_addr;
-	struct cam_isp_hw_regiter_dump_data  skip_regdump_data;
 	bool                                 support_buf_done_with_framehdr;
-	struct cam_isp_hw_out_port_data      out_port_data;
 	bool                                 no_fault_stream_err_en;
 	bool                                 ipcc_en;
+	bool                                 is_sfe_lite;
 };
 
 /**

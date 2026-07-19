@@ -44,10 +44,12 @@
 #if IS_ENABLED(CONFIG_ARCH_SUN)
 #include "cam_ife_csid980.h"
 #include "cam_ife_csid975.h"
-#include "cam_ife_csid970.h"
 #endif
 #if IS_ENABLED(CONFIG_ARCH_CHORA)
 #include "cam_ife_csid662.h"
+#endif
+#if IS_ENABLED(CONFIG_ARCH_SUN) || IS_ENABLED(CONFIG_ARCH_COAST)
+#include "cam_ife_csid970.h"
 #endif
 #include "cam_ife_csid1190.h"
 #include "cam_ife_csid1290.h"
@@ -145,13 +147,14 @@ static struct cam_ife_csid_core_info cam_ife_csid980_hw_info = {
 	.sw_version = CAM_IFE_CSID_VER_2_0,
 };
 
-static struct cam_ife_csid_core_info cam_ife_csid970_hw_info = {
-	.csid_reg = &cam_ife_csid_970_reg_info,
-	.sw_version = CAM_IFE_CSID_VER_2_0,
-};
-
 static struct cam_ife_csid_core_info cam_ife_csid975_hw_info = {
 	.csid_reg = &cam_ife_csid_975_reg_info,
+	.sw_version = CAM_IFE_CSID_VER_2_0,
+};
+#endif
+#if IS_ENABLED(CONFIG_ARCH_SUN) || IS_ENABLED(CONFIG_ARCH_COAST)
+static struct cam_ife_csid_core_info cam_ife_csid970_hw_info = {
+	.csid_reg = &cam_ife_csid_970_reg_info,
 	.sw_version = CAM_IFE_CSID_VER_2_0,
 };
 #endif
@@ -245,10 +248,6 @@ static const struct of_device_id cam_ife_csid_dt_match[] = {
 		.data = &cam_ife_csid980_hw_info,
 	},
 	{
-		.compatible = "qcom,csid970",
-		.data = &cam_ife_csid970_hw_info,
-	},
-	{
 		.compatible = "qcom,csid975",
 		.data = &cam_ife_csid975_hw_info,
 	},
@@ -269,6 +268,12 @@ static const struct of_device_id cam_ife_csid_dt_match[] = {
 	{
 		.compatible = "qcom,csid662",
 		.data = &cam_ife_csid662_hw_info,
+	},
+#endif
+#if IS_ENABLED(CONFIG_ARCH_SUN) || IS_ENABLED(CONFIG_ARCH_COAST)
+	{
+		.compatible = "qcom,csid970",
+		.data = &cam_ife_csid970_hw_info,
 	},
 #endif
 	{},

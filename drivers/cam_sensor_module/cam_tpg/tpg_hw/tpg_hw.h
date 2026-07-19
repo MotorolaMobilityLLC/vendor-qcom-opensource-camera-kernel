@@ -15,12 +15,13 @@
 #include <linux/spinlock.h>
 #include <linux/completion.h>
 
-#define TPG_HW_VERSION_1_0   0x10000000
-#define TPG_HW_VERSION_1_1   0x10000001
-#define TPG_HW_VERSION_1_2   0x10000002
-#define TPG_HW_VERSION_1_3   0x10000003
-#define TPG_HW_VERSION_1_3_1 0x10000004
-#define TPG_HW_VERSION_1_4   0x10000005
+#define TPG_HW_VERSION_1_0      0x10000000
+#define TPG_HW_VERSION_1_1      0x10000001
+#define TPG_HW_VERSION_1_2      0x10000002
+#define TPG_HW_VERSION_1_3      0x10000003
+#define TPG_HW_VERSION_1_3_1    0x10000004
+#define TPG_HW_VERSION_1_4      0x10000005
+#define TPG_HW_VERSION_VIRTUAL  0x10000006
 
 struct tpg_hw;
 
@@ -135,6 +136,10 @@ struct tpg_vc_slot_info {
  * @shdr_offset_num_batch: for shdr offset num batch
  * @shdr_line_offset0: for shdr line offset0
  * @shdr_line_offset1: for shdr line offset1
+ * @no_hw: flag indicating this is a virtual TPG with no physical hardware;
+ *         when set, all hardware programming and resource requests are skipped.
+ *         Use the "qcom,cam-tpg-virtual" compatible string in the device tree
+ *         to select this mode instead of the deprecated "hw-no-ops" DT property.
  */
 struct tpg_hw_info {
 	uint32_t          version;
@@ -148,6 +153,7 @@ struct tpg_hw_info {
 	int               shdr_offset_num_batch;
 	int               shdr_line_offset0;
 	int               shdr_line_offset1;
+	bool              no_hw;
 };
 
 

@@ -661,28 +661,33 @@ static struct cam_common_wr_bus_shift_mask_info wr_bus_shift_masks = {
 	.debug_status_0_sel_mask = 0xFF,
 	.debug_status_1_sel_shift = 0x8,
 	.debug_status_1_sel_mask = 0xFF,
+	.hw_ctxt_shift = 16,
 };
 
-static struct cam_common_wr_bus_res_hw_info cpp_out_hw_info[] = {
+static struct cam_common_wr_bus_client_hw_caps cpp_wr_client_caps[] = {
 	{
+		/* Client 0 - Full Y */
 		.csl_res = CAM_CPP_OUT_RES_FULL,
-		.max_num_planes = 2,
-		.wm_idx = {0, 1},
+		.plane_idx = 0,
+		.is_ubwc_supported = true,
 	},
 	{
+		/* Client 1 - Full C */
+		.csl_res = CAM_CPP_OUT_RES_FULL,
+		.plane_idx = 1,
+		.is_ubwc_supported = true,
+	},
+	{
+		/* Client 2 - STATS_GRID */
 		.csl_res = CAM_CPP_OUT_RES_GRID_STATS,
-		.max_num_planes = 1,
-		.wm_idx = {2},
 	},
 	{
+		/* Client 3 - STATS_FRAME */
 		.csl_res = CAM_CPP_OUT_RES_FRAME_STATS,
-		.max_num_planes = 1,
-		.wm_idx = {3},
 	},
 	{
+		/* Client 4 - STATS_GRID_2 */
 		.csl_res = CAM_CPP_OUT_RES_GRID_2_STATS,
-		.max_num_planes = 1,
-		.wm_idx = {4},
 	},
 };
 
@@ -702,70 +707,26 @@ static struct cam_common_wr_bus_hw_info wr_bus_hw_info = {
 	.max_supported_passes = 2,
 	.out_res_base = CAM_CPP_OUT_RES_FULL,
 	.ubwc_static_ctrl = 0x1036,
-	.out_hw_info = cpp_out_hw_info,
-	.num_out_res = ARRAY_SIZE(cpp_out_hw_info),
-	.client_caps = {
-		{
-			/* Client 0 - Full Y */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  true,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-		{
-			/* Client 1 - Full C */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  true,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-		{
-			/* Client 2 - STATS_GRID */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  false,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-		{
-			/* Client 3 - STATS_FRAME */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  false,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
-		{
-			/* Client 4 - STATS_GRID_2 */
-			.max_width = 0x0,
-			.max_height = 0x0,
-			.source_group = 0x0,
-			.mid = NULL,
-			.num_mid = 0x0,
-			.num_ctxt = 0x0,
-			.is_ubwc_supported =  false,
-			.comp_group = 0x0,
-			.supported_formats = 0x0,
-		},
+	.ubwc_cfa_format_val = { 0x0, 0x1, 0x2, 0x3 },
+	.bpp_indicator_val   = { 0x0, 0x1, 0x2, 0x3 },
+	.lossy_mode_val      = { 0x0, 0x1 },
+	.ubwc_ver_supported.bits = {
+		.ver_3_0 = 1, .ver_4_0 = 1,
+		.ver_4_4 = 1, .ver_5_0 = 1,
+		.ver_6_0 = 1, .ver_7_0 = 1,
+		.ver_7_1 = 0,
 	},
+	.ubwc_format_supported.bits = {
+		.nv12_y     = 1, .nv12_uv    = 1,
+		.tp10_y     = 1, .tp10_uv    = 1,
+		.nv12_4r_Y  = 1, .nv12_4r_UV = 1,
+		.p010_y     = 1, .p010_uv    = 1,
+		.p016_y     = 1, .p016_uv    = 1,
+		.bayer_tP10 = 1, .p012_y     = 1,
+		.p012_uv    = 1, .g016_y     = 1,
+		.g016_uv    = 1, .bayer16    = 1,
+	},
+	.client_caps = cpp_wr_client_caps,
 	.num_cons_err = 32,
 	.cons_err = {
 		{

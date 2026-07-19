@@ -35,6 +35,7 @@
 #define CAM_QUERY_CAP_GENERIC_BLOB          (CAM_COMMON_OPCODE_BASE_v2 + 0x7)
 #define CAM_ACQUIRE_DEV_V2                  (CAM_COMMON_OPCODE_BASE_v2 + 0x8)
 #define CAM_QUERY_HW_DEV_INFO               (CAM_COMMON_OPCODE_BASE_v2 + 0x9)
+#define CAM_UPDATE_SENSOR_STREAM_CONFIG     (CAM_COMMON_OPCODE_BASE_v2 + 0xa)
 
 #define CAM_EXT_OPCODE_BASE                     0x200
 #define CAM_CONFIG_DEV_EXTERNAL                 (CAM_EXT_OPCODE_BASE + 0x1)
@@ -195,6 +196,12 @@
 #define CAM_COMMON_RD_FS_LINE_SYNC_EN          BIT(0)
 #define CAM_COMMON_RD_FS_SYNC_EN               BIT(1)
 #define CAM_COMMON_RD_FS_MODE_EN               BIT(2)
+
+/*
+ * Param masks for cam_common_rd_planar_stream_cfg.spare_params.param_mask
+ * BIT(0): params[0] carries the CCIF_META_DATA context_id (BIT[21:18])
+ */
+#define CAM_COMMON_RD_PARAM_CONTEXT_ID         BIT(0)
 
 /* Mask definitions for Multi Context cases.
  * To be programmed in the structure cam_common_bus_wr_port_config.hw_ctxt_mask
@@ -1561,6 +1568,26 @@ struct cam_common_sys_cache_cfg {
 	__u32                    cache_min_foot_print;
 	struct cam_spare_params  spare_params;
 } __attribute__((__packed__));
+
+/**
+ * struct cam_update_sensor_stream_cfg_cmd -
+ *        Information of group stream sensor configurations
+ *
+ * @version:            Struct version
+ * @size:               Handle size
+ * @handle_type:        User pointer or shared memory handle
+ * @reserved:           64 bit alignment padding
+ * @cfg_handle:         Sensor specific configurations payload
+ * @spare_params:       Spare params for future use
+ */
+struct cam_update_sensor_stream_cfg_cmd {
+	__u32                    version;
+	__u32                    size;
+	__u32                    handle_type;
+	__u32                    reserved;
+	__u64                    cfg_handle;
+	struct cam_spare_params  spare_params;
+};
 
 /**
  * struct cam_common_wr_planar_stream_cfg - Write port Stream Configurations

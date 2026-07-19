@@ -986,7 +986,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.aup_mask                         = 0x2,
 		.rup_aup_set_mask                 = 0x1,
 		.top_irq_mask                     = {0x200,},
-		.disable_sof_retime_default       = true,
+		.disable_sof_retime_default       = false,
 		.base                             = 0x1000,
 };
 
@@ -1005,7 +1005,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.aup_mask                         = 0x4,
 		.rup_aup_set_mask                 = 0x1,
 		.top_irq_mask                     = {0x400,},
-		.disable_sof_retime_default       = true,
+		.disable_sof_retime_default       = false,
 		.base                             = 0x1400,
 };
 
@@ -1091,7 +1091,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.debug_illegal_dt_switch_addr     = 0x3170,
 
 		/* configurations */
-		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.resume_frame_boundary            = 1,
 		.start_mode_shift                 = 2,
 		.start_mode_internal              = 0x0,
@@ -1128,7 +1129,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.epoch0_shift_val                 = 16,
 		.epoch1_shift_val                 = 0,
 		.sof_retiming_dis_shift           = 5,
-		.disable_sof_retime_default       = true,
+		.disable_sof_retime_default       = false,
 		.use_master_slave_default         = true,
 };
 
@@ -1225,7 +1226,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.debug_illegal_dt_switch_addr     = 0x3570,
 
 		/* configurations — same as PPP0 */
-		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+		.capabilities                     = CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.resume_frame_boundary            = 1,
 		.start_mode_shift                 = 2,
 		.start_mode_internal              = 0x0,
@@ -1262,7 +1264,7 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.epoch0_shift_val                 = 16,
 		.epoch1_shift_val                 = 0,
 		.sof_retiming_dis_shift           = 5,
-		.disable_sof_retime_default       = true,
+		.disable_sof_retime_default       = false,
 		.use_master_slave_default         = true,
 };
 
@@ -1372,7 +1374,8 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_MASTER,
 		.rup_mask                         = 0x100,
 		.aup_mask                         = 0x100,
 		.rup_aup_set_mask                 = 0x1,
@@ -1396,12 +1399,13 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.rup_mask                         = 0x200,
 		.aup_mask                         = 0x200,
 		.rup_aup_set_mask                 = 0x1,
 		.top_irq_mask                     = {0x20000,},
-		.disable_sof_retime_default       = true,
+		.disable_sof_retime_default       = false,
 		.offline_mode_supported           = 1,
 		.mipi_pack_supported              = 1,
 		.base                             = 0x5600,
@@ -1420,12 +1424,13 @@ static struct cam_ife_csid_ver2_path_reg_info
 		.capabilities                     = CAM_IFE_CSID_CAP_INPUT_LCR |
 							CAM_IFE_CSID_CAP_RDI_UNPACK_MSB |
 							CAM_IFE_CSID_CAP_LINE_SMOOTHING_IN_RDI |
-							CAM_IFE_CSID_CAP_SOF_RETIME_DIS,
+							CAM_IFE_CSID_CAP_SOF_RETIME_DIS |
+							CAM_IFE_CSID_CAP_CONFIGURABLE_SLAVE,
 		.rup_mask                         = 0x400,
 		.aup_mask                         = 0x400,
 		.rup_aup_set_mask                 = 0x1,
 		.top_irq_mask                     = {0x40000,},
-		.disable_sof_retime_default       = true,
+		.disable_sof_retime_default       = false,
 		.mipi_pack_supported              = 1,
 		.offline_mode_supported           = 1,
 		.base                             = 0x5800,

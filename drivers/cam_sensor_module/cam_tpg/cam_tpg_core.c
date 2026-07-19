@@ -14,7 +14,8 @@ int cam_tpg_shutdown(struct cam_tpg_device *tpg_dev)
 	if (tpg_dev != NULL) {
 		CAM_INFO(CAM_TPG, "TPG[%d] shutdown cleanup.",
 				tpg_dev->soc_info.index);
-		tpg_hw_reset(&tpg_dev->tpg_hw);
+		if (!tpg_dev->tpg_hw.hw_info->no_hw)
+			tpg_hw_reset(&tpg_dev->tpg_hw);
 		tpg_dev->state = CAM_TPG_STATE_INIT;
 		tpg_dev->resume_notified = false;
 	}
@@ -276,7 +277,11 @@ static int cam_tpg_process_crm_evt(
 
 	switch (event->evt_type) {
 	case CAM_REQ_MGR_LINK_EVT_SOF_FREEZE:
-		tpg_hw_dump_status(&tpg_dev->tpg_hw);
+		if (tpg_dev->tpg_hw.hw_info->no_hw) {
+			CAM_DBG(CAM_TPG, "TPG[%d] SOF Freeze: virtual TPG, skipping status dump",
+				tpg_dev->soc_info.index);
+		} else
+			tpg_hw_dump_status(&tpg_dev->tpg_hw);
 		break;
 
 	case CAM_REQ_MGR_LINK_EVT_RESUME_HW:
@@ -442,11 +447,13 @@ static int __cam_tpg_handle_release_dev(
 	if (tpg_dev->state == CAM_TPG_STATE_START) {
 		CAM_DBG(CAM_TPG, "TPG[%d] release from start state",
 						tpg_dev->soc_info.index);
-		rc = tpg_hw_stop(&tpg_dev->tpg_hw);
-		if (rc) {
-			CAM_ERR(CAM_TPG, "TPG[%d] unable to stop tpg",
+		if (!tpg_dev->tpg_hw.hw_info->no_hw) {
+			rc = tpg_hw_stop(&tpg_dev->tpg_hw);
+			if (rc < 0) {
+				CAM_ERR(CAM_TPG, "TPG[%d] unable to stop tpg",
 						tpg_dev->soc_info.index);
-			return rc;
+				return rc;
+			}
 		}
 	}
 	rc = tpg_hw_release(&tpg_dev->tpg_hw);
@@ -489,7 +496,9 @@ static int __cam_tpg_handle_start_dev(
 				tpg_dev->soc_info.index, tpg_dev->state);
 		return -EINVAL;
 	}
-	rc = tpg_hw_start(&tpg_dev->tpg_hw);
+	if (!tpg_dev->tpg_hw.hw_info->no_hw)
+		rc = tpg_hw_start(&tpg_dev->tpg_hw);
+
 	if (rc) {
 		CAM_ERR(CAM_TPG, "TPG[%d] START_DEV failed", tpg_dev->soc_info.index);
 	} else {
@@ -527,7 +536,7 @@ static int __cam_tpg_handle_stop_dev(
 		rc = -EINVAL;
 	}
 
-	if (!rc)
+	if ((!rc) && (!tpg_dev->tpg_hw.hw_info->no_hw))
 		rc = tpg_hw_stop(&tpg_dev->tpg_hw);
 
 	if (rc) {
@@ -774,13 +783,15 @@ static int cam_tpg_cmd_buf_parse(
 			tpg_dev->tpg_hw.tpg_clock = req->global_config.tpg_clock;
 			break;
 		case TPG_CMD_TYPE_STREAM_CONFIG: {
-			if (cmd_header->cmd_version == 3) {
+			if ((cmd_header->cmd_version == 3) &&
+						(!tpg_dev->tpg_hw.hw_info->no_hw)) {
 				rc = tpg_hw_add_stream_v3(&tpg_dev->tpg_hw,
 					req,
 					(struct tpg_stream_config_v3_t *)cmd_addr);
 				CAM_DBG(CAM_TPG, "Stream config v3");
-			} else if (cmd_header->cmd_version == 1 ||
-				cmd_header->cmd_version == 2) {
+			} else if ((cmd_header->cmd_version == 1 ||
+				cmd_header->cmd_version == 2) &&
+						(!tpg_dev->tpg_hw.hw_info->no_hw)) {
 				rc = tpg_hw_add_stream(&tpg_dev->tpg_hw,
 					req,
 					(struct tpg_stream_config_t *)cmd_addr);
@@ -793,7 +804,9 @@ static int cam_tpg_cmd_buf_parse(
 		case TPG_CMD_TYPE_SETTINGS_CONFIG: {
 			CAM_DBG(CAM_TPG, "TPG[%d] Got TPG Settings Config",
 							tpg_dev->soc_info.index);
-			rc = tpg_hw_copy_settings_config(&tpg_dev->tpg_hw,
+			if (!tpg_dev->tpg_hw.hw_info->no_hw)
+				rc = tpg_hw_copy_settings_config(
+				&tpg_dev->tpg_hw,
 				(struct tpg_settings_config_t *)cmd_addr);
 			break;
 		}
@@ -812,7 +825,8 @@ static int cam_tpg_cmd_buf_parse(
 		CAM_MEM_FREE((void *)cmd_addr);
 		cmd_addr = 0;
 	}
-	tpg_hw_add_request(&tpg_dev->tpg_hw, req);
+	if (!tpg_dev->tpg_hw.hw_info->no_hw)
+		tpg_hw_add_request(&tpg_dev->tpg_hw, req);
 	return rc;
 free_request:
 	if (cmd_addr != 0) {
@@ -895,7 +909,9 @@ static int cam_tpg_packet_parse(
 			CAM_ERR(CAM_TPG, "CMD buffer parse failed");
 			goto free_kdup;
 		}
-		tpg_hw_config(&tpg_dev->tpg_hw, TPG_HW_CMD_INIT_CONFIG, NULL);
+		if (!tpg_dev->tpg_hw.hw_info->no_hw)
+			tpg_hw_config(&tpg_dev->tpg_hw,
+				TPG_HW_CMD_INIT_CONFIG, NULL);
 		break;
 	}
 	case CAM_TPG_PACKET_OPCODE_NOP:
