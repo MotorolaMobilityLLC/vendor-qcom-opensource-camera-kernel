@@ -1221,6 +1221,16 @@ int cam_compat_dma_fence_signal_locked(struct dma_fence *fence)
 #endif
 }
 
+spinlock_t *cam_compat_dma_fence_lock(struct dma_fence *fence)
+{
+#if KERNEL_VERSION(7, 1, 0) <= LINUX_VERSION_CODE
+	/* 'lock' is no longer a direct member; use the accessor API */
+	return dma_fence_spinlock(fence);
+#else
+	return fence->lock;
+#endif
+}
+
 int cam_compat_i3c_device_do_xfers(struct i3c_device *dev,
 	cam_i3c_xfer *xfers, int nxfers)
 {

@@ -228,6 +228,19 @@ bool cam_in_interrupt_context(void);
 int cam_compat_dma_fence_signal_locked(struct dma_fence *fence);
 
 /**
+ * cam_compat_dma_fence_lock() - Get the spinlock protecting a DMA fence
+ * @fence: The fence whose lock is required
+ *
+ * Wraps access to the DMA fence spinlock to handle the removal of the
+ * 'lock' member from struct dma_fence.
+ * - < 7.1.0: Returns fence->lock directly
+ * - >= 7.1.0: Uses the dma_fence_spinlock() accessor API
+ *
+ * Return: Pointer to the spinlock protecting the fence
+ */
+spinlock_t *cam_compat_dma_fence_lock(struct dma_fence *fence);
+
+/**
  * cam_compat_i3c_device_do_xfers() - Perform I3C transfers
  * @dev: I3C device
  * @xfers: Array of transfer descriptors
