@@ -1033,7 +1033,7 @@ uint32_t cam_common_bus_wr_get_ubwc_ver_val(
 	}
 
 	if (ver >= num_entries || !(ver_supported.dword & BIT(ver))) {
-		CAM_WARN(log_type,
+		CAM_DBG(log_type,
 			"Unsupported UBWC version %u, defaulting to UBWC 3.0", ver);
 		return ubwc_ver_val[CAM_UBWC_VER_3_0];
 	}
