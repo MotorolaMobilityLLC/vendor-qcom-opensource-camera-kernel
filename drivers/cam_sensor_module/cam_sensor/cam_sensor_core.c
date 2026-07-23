@@ -1802,8 +1802,8 @@ static int cam_sensor_stream_off(struct cam_sensor_ctrl_t *s_ctrl)
 		s_ctrl->i2c_data.streamoff_settings.is_settings_valid &&
 		(s_ctrl->i2c_data.streamoff_settings.request_id == 0)) {
 #ifdef CONFIG_MOT_DRV_STREAMOFF_CHECK
-		/* s5khp5 sensor requires this specific stream-off check, similar to s5kjn5.*/
-		if (strstr(s_ctrl->sensor_name, "s5kjn5") || strstr(s_ctrl->sensor_name, "s5khp5")) {
+		/* s5khp5/s5kjns sensor requires this specific stream-off check, similar to s5kjn5.*/
+		if (strstr(s_ctrl->sensor_name, "s5kjn5") || strstr(s_ctrl->sensor_name, "s5khp5") || strstr(s_ctrl->sensor_name, "s5kjns")) {
 			int poll_cnt = 24;
 			uint32_t check_val = 0xff;
 
