@@ -2860,8 +2860,9 @@ void cam_ife_csid_hw_ver2_mup_mismatch_handler(
 	struct cam_hw_soc_info             *soc_info = &csid_hw->hw_info->soc_info;
 	struct cam_ife_csid_ver2_reg_info  *csid_reg = NULL;
 	struct cam_ife_csid_ver2_path_reg_info *path_reg = NULL;
+	uint32_t timestamp_curr0_sof;
 
-	CAM_INFO(CAM_ISP, "CSID[%u] Last MUP value 0x%x programmed for res [id: %d name: %s]",
+	CAM_INFO(CAM_ISP, "CSID[%u] Last MUP value 0x%x received for res [id: %d name: %s]",
 		csid_hw->hw_intf->hw_idx, csid_hw->rx_cfg.mup, res->res_id, res->res_name);
 
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
@@ -2901,16 +2902,19 @@ void cam_ife_csid_hw_ver2_mup_mismatch_handler(
 		}
 
 		if (path_data->path_cfg.ts_comb_vcdt_en) {
-			idx = cam_io_r_mb(soc_info->reg_map[0].mem_base + path_reg->base +
-				path_data->reg_offsets->timestamp_curr0_sof_addr) &
-				csid_reg->cmn_reg->ts_comb_vcdt_mask;
+			timestamp_curr0_sof = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+				path_reg->base + path_data->reg_offsets->timestamp_curr0_sof_addr);
+			idx = timestamp_curr0_sof & csid_reg->cmn_reg->ts_comb_vcdt_mask;
 
 			if (idx < CAM_IFE_CSID_MULTI_VC_DT_GRP_MAX)
-				CAM_DBG(CAM_ISP,
-					"CSID[%d] Received frame on VC: %d [id: %d name: %s] timestamp: [%llu:%09llu]",
+				/* Below log is invalid just after reset since
+				 * timestamp_curr0_sof_addr register would have reset values.
+				 */
+				CAM_INFO(CAM_ISP,
+					"CSID[%d] Received last valid frame on VC: %d [id: %d name: %s] timestamp: [%llu:%09llu] timestamp_curr0_sof: 0x%x",
 					csid_hw->hw_intf->hw_idx, idx,
 					res->res_id, res->res_name, current_ts.tv_sec,
-					current_ts.tv_nsec);
+					current_ts.tv_nsec, timestamp_curr0_sof);
 			else
 				CAM_ERR(CAM_ISP,
 					"CSID[%d] Get invalid virtual channel index: %d on [id: %d name: %s] timestamp: [%llu:%09llu]",
