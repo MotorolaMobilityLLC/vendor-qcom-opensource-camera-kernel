@@ -23,6 +23,12 @@
 #include "cam_req_mgr_dev.h"
 #include "cam_worker_wrapper_api.h"
 
+/*
+ * Locally disable deferred-init in the sync driver until its functional
+ * changes are validated. req_mgr still consumes the flag from defconfig.
+ */
+#undef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+
 struct sync_device *sync_dev;
 
 /* storage for hw_fence all locks */
@@ -300,6 +306,11 @@ int cam_sync_register_callback(sync_callback cb_func,
 	if ((sync_obj >= CAM_SYNC_MAX_OBJS) || (sync_obj <= 0) || (!cb_func))
 		return -EINVAL;
 
+	if (!sync_dev->sync_table) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
+
 	spin_lock_bh(&sync_dev->row_spinlocks[sync_obj]);
 	row = sync_dev->sync_table + sync_obj;
 
@@ -400,6 +411,11 @@ int cam_sync_deregister_callback(sync_callback cb_func,
 
 	if ((sync_obj >= CAM_SYNC_MAX_OBJS) || (sync_obj <= 0))
 		return -EINVAL;
+
+	if (!sync_dev->sync_table) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
 
 	spin_lock_bh(&sync_dev->row_spinlocks[sync_obj]);
 	row = sync_dev->sync_table + sync_obj;
@@ -739,6 +755,11 @@ int cam_sync_signal(int32_t sync_obj, uint32_t status, uint32_t event_cause)
 		return -EINVAL;
 	}
 
+	if (!sync_dev->sync_table) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
+
 	spin_lock_bh(&sync_dev->row_spinlocks[sync_obj]);
 	row = sync_dev->sync_table + sync_obj;
 	sync_var = sync_obj;
@@ -803,6 +824,11 @@ int cam_sync_merge(int32_t *sync_obj, uint32_t num_objs, int32_t *merged_obj)
 		return -EINVAL;
 	}
 
+	if (!sync_dev->sync_table) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
+
 	if (num_objs <= 1) {
 		CAM_ERR(CAM_SYNC, "Single object merge is not allowed");
 		return -EINVAL;
@@ -853,6 +879,11 @@ int cam_sync_get_obj_ref(int32_t sync_obj)
 	if ((sync_obj >= CAM_SYNC_MAX_OBJS) || (sync_obj <= 0))
 		return -EINVAL;
 
+	if (!sync_dev->sync_table) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
+
 	spin_lock(&sync_dev->row_spinlocks[sync_obj]);
 	row = sync_dev->sync_table + sync_obj;
 
@@ -883,6 +914,11 @@ int cam_sync_put_obj_ref(int32_t sync_obj)
 	if ((sync_obj >= CAM_SYNC_MAX_OBJS) || (sync_obj <= 0))
 		return -EINVAL;
 
+	if (!sync_dev->sync_table) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
+
 	row = sync_dev->sync_table + sync_obj;
 	atomic_dec(&row->ref_cnt);
 	CAM_DBG(CAM_SYNC, "put ref for obj %d", sync_obj);
@@ -892,6 +928,11 @@ int cam_sync_put_obj_ref(int32_t sync_obj)
 
 int cam_sync_destroy(int32_t sync_obj)
 {
+	if (!sync_dev->sync_table) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
+
 	return cam_sync_deinit_object(sync_dev->sync_table, sync_obj, 0);
 }
 
@@ -902,6 +943,11 @@ int cam_sync_check_valid(int32_t sync_obj)
 
 	if ((sync_obj >= CAM_SYNC_MAX_OBJS) || (sync_obj <= 0))
 		return -EINVAL;
+
+	if (!sync_dev->sync_table) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
 
 	spin_lock_bh(&sync_dev->row_spinlocks[sync_obj]);
 	row = sync_dev->sync_table + sync_obj;
@@ -3571,7 +3617,67 @@ bool cam_sync_is_hw_fencing_enabled(void)
 }
 #endif
 
+/*
+ * Signal any still-active sync objects with error, drain the worker so
+ * pending callbacks finish, then destroy every non-INVALID row. Shared by
+ * the file-release close path and the CAM_SYNC_CAMERA_CLOSE ioctl path.
+ * Caller must hold sync_dev->table_lock.
+ */
+static void __cam_sync_table_force_cleanup_locked(void)
+{
+	int rc, i;
+	struct sync_table_row *row = NULL;
+
+	if (!sync_dev->sync_table)
+		return;
+
+	for (i = 1; i < CAM_SYNC_MAX_OBJS; i++) {
+		row = sync_dev->sync_table + i;
+		if (row->state == CAM_SYNC_STATE_ACTIVE) {
+			rc = cam_sync_signal(i, CAM_SYNC_STATE_SIGNALED_ERROR,
+				CAM_SYNC_COMMON_RELEASE_EVENT);
+			if (rc < 0)
+				CAM_ERR(CAM_SYNC,
+					"Cleanup signal fail idx:%d", i);
+		}
+	}
+
+	cam_worker_wrapper_flush(sync_dev->worker_ctx);
+
+	for (i = 1; i < CAM_SYNC_MAX_OBJS; i++) {
+		row = sync_dev->sync_table + i;
+		if (row->state != CAM_SYNC_STATE_INVALID) {
+			rc = cam_sync_destroy(i);
+			if (rc < 0)
+				CAM_ERR(CAM_SYNC,
+					"Cleanup destroy fail idx:%d", i);
+		}
+	}
+}
+
 #ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+/*
+ * Release any remaining dma/synx rows, tear the fence drivers down and free
+ * the sync_table / ext_fence pool. Shared by the CAM_SYNC_CAMERA_CLOSE ioctl
+ * path and the UMD-crash fallback in cam_sync_close.
+ * Caller must hold sync_dev->table_lock.
+ */
+static void __cam_sync_deferred_teardown_locked(void)
+{
+	cam_dma_fence_close();
+#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
+	cam_synx_obj_close();
+	cam_synx_obj_driver_deinit();
+#elif IS_REACHABLE(CONFIG_MSM_GLOBAL_SYNX)
+	cam_sync_unregister_synx_bind_ops(&sync_dev->params);
+#endif
+	cam_dma_fence_driver_deinit();
+	CAM_MEM_FREE(sync_dev->sync_table);
+	sync_dev->sync_table = NULL;
+	CAM_MEM_FREE(sync_dev->ext_fence_info);
+	sync_dev->ext_fence_info = NULL;
+}
+
 static int cam_sync_handle_camera_open(struct cam_private_ioctl_arg *k_ioctl)
 {
 	int i, trigger = 0;
@@ -3708,16 +3814,8 @@ static int cam_sync_handle_camera_close(struct cam_private_ioctl_arg *k_ioctl)
 
 	CAM_GET_TIMESTAMP(ts_start);
 
-#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
-	cam_synx_obj_driver_deinit();
-#elif IS_REACHABLE(CONFIG_MSM_GLOBAL_SYNX)
-	cam_sync_unregister_synx_bind_ops(&sync_dev->params);
-#endif
-	cam_dma_fence_driver_deinit();
-	CAM_MEM_FREE(sync_dev->sync_table);
-	sync_dev->sync_table = NULL;
-	CAM_MEM_FREE(sync_dev->ext_fence_info);
-	sync_dev->ext_fence_info = NULL;
+	__cam_sync_table_force_cleanup_locked();
+	__cam_sync_deferred_teardown_locked();
 
 	mutex_unlock(&sync_dev->table_lock);
 	CAM_GET_TIMESTAMP(ts_end);
@@ -3756,6 +3854,12 @@ static long cam_sync_dev_ioctl(struct file *filep, void *fh,
 		return -ENOIOCTLCMD;
 
 	k_ioctl = *(struct cam_private_ioctl_arg *)arg;
+
+	if (!sync_dev->sync_table && k_ioctl.id != CAM_SYNC_CAMERA_OPEN &&
+		k_ioctl.id != CAM_SYNC_CAMERA_CLOSE) {
+		CAM_ERR(CAM_SYNC, "Sync table not available");
+		return -EINVAL;
+	}
 
 	switch (k_ioctl.id) {
 	case CAM_SYNC_CREATE:
@@ -3883,48 +3987,7 @@ static int cam_sync_close(struct file *filep)
 	sync_dev->open_cnt--;
 	CAM_DBG(CAM_SYNC, "Camera sync close, open_cnt: %d", sync_dev->open_cnt);
 	if (!sync_dev->open_cnt) {
-		if (sync_dev->sync_table) {
-			for (i = 1; i < CAM_SYNC_MAX_OBJS; i++) {
-				struct sync_table_row *row =
-				sync_dev->sync_table + i;
-
-				/*
-				 * Signal all ACTIVE objects as ERR, but we don't
-				 * care about the return status here apart from logging
-				 * it.
-				 */
-				if (row->state == CAM_SYNC_STATE_ACTIVE) {
-					rc = cam_sync_signal(i,
-						CAM_SYNC_STATE_SIGNALED_ERROR,
-						CAM_SYNC_COMMON_RELEASE_EVENT);
-					if (rc < 0)
-						CAM_ERR(CAM_SYNC,
-						  "Cleanup signal fail idx:%d", i);
-				}
-			}
-
-			/*
-			 * Flush the worker to wait for pending signal callbacks to
-			 * finish
-			 */
-			cam_worker_wrapper_flush(sync_dev->worker_ctx);
-
-			/*
-			 * Now that all callbacks worker threads have finished,
-			 * destroy the sync objects
-			 */
-			for (i = 1; i < CAM_SYNC_MAX_OBJS; i++) {
-				struct sync_table_row *row =
-				sync_dev->sync_table + i;
-
-				if (row->state != CAM_SYNC_STATE_INVALID) {
-					rc = cam_sync_destroy(i);
-					if (rc < 0)
-						CAM_ERR(CAM_SYNC,
-						  "Cleanup destroy fail:idx:%d\n", i);
-				}
-			}
-		}
+		__cam_sync_table_force_cleanup_locked();
 
 		if (sync_dev->mon_data) {
 			for (i = 0; i < CAM_SYNC_MONITOR_TABLE_SIZE; i++) {
@@ -3936,34 +3999,24 @@ static int cam_sync_close(struct file *filep)
 		sync_dev->mon_data = NULL;
 	}
 
-	/* Clean dma fence table */
-	cam_dma_fence_close();
-#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
-	/* Clean synx obj table */
-	cam_synx_obj_close();
-#endif
-
+#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
 	/*
 	 * Force-cleanup on UMD crash: if the process dies without sending
 	 * CAM_SYNC_CAMERA_CLOSE ioctls, camera_open_cnt is still non-zero.
-	 * Mirror cam_sync_handle_camera_close's last-close teardown so the
-	 * driver and sync_table are fully freed and camera_open_cnt is reset
-	 * for the next session.
+	 * Mirror the ioctl teardown so drivers and sync_table are fully freed
+	 * and camera_open_cnt is reset for the next session.
 	 */
-#ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
 	if (sync_dev->camera_open_cnt > 0) {
 		CAM_WARN(CAM_SYNC, "UMD crash: force-closing, camera_open_cnt: %d",
 			sync_dev->camera_open_cnt);
-#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
-		cam_synx_obj_driver_deinit();
-#endif
-		cam_dma_fence_driver_deinit();
-		CAM_MEM_FREE(sync_dev->sync_table);
-		sync_dev->sync_table = NULL;
-		CAM_MEM_FREE(sync_dev->ext_fence_info);
-		sync_dev->ext_fence_info = NULL;
+		__cam_sync_deferred_teardown_locked();
 		sync_dev->camera_open_cnt = 0;
 	}
+#else
+	cam_dma_fence_close();
+#if IS_ENABLED(CONFIG_TARGET_SYNX_ENABLE)
+	cam_synx_obj_close();
+#endif
 #endif /* CONFIG_SPECTRA_CAMERA_DEFERRED_INIT */
 
 	mutex_unlock(&sync_dev->table_lock);
@@ -4221,7 +4274,7 @@ static void cam_sync_configure_synx_obj(struct synx_register_params *object)
 static int cam_sync_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
-	int rc, idx, i, fence_lock_iter = 0;
+	int rc, idx, fence_lock_iter = 0;
 	struct platform_device *pdev = to_platform_device(dev);
 	struct timespec64 ts_start, ts_end;
 	long microsec = 0;
@@ -4358,7 +4411,7 @@ static int cam_sync_component_bind(struct device *dev,
 		rc = -ENOMEM;
 		goto hw_fence_info_destroy;
 	}
-	for (i = 0; i < CAM_SYNC_MAX_EXT_FENCE_PAYLOADS; i++) {
+	for (int i = 0; i < CAM_SYNC_MAX_EXT_FENCE_PAYLOADS; i++) {
 		INIT_LIST_HEAD(&sync_dev->ext_fence_info[i].list);
 		list_add_tail(&sync_dev->ext_fence_info[i].list,
 			&sync_dev->free_ext_fence_list);
