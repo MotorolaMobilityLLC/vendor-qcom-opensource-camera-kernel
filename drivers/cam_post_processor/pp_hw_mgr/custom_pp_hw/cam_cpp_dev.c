@@ -273,12 +273,22 @@ struct platform_driver cam_cpp_driver = {
 
 int cam_cpp_dev_init_module(void)
 {
+	if (!cam_cpas_is_feature_supported(CAM_CPAS_PP_FUSE,
+		CAM_CPAS_HW_IDX_ANY, NULL)) {
+		CAM_DBG(CAM_PP, "CPP fuse blown, skipping driver registration");
+		return 0;
+	}
+
 	return platform_driver_register(&cam_cpp_driver);
 }
 
 void cam_cpp_dev_exit_module(void)
 {
-	platform_driver_unregister(&cam_cpp_driver);
+	if (cam_cpas_is_feature_supported(CAM_CPAS_PP_FUSE,
+		CAM_CPAS_HW_IDX_ANY, NULL))
+		platform_driver_unregister(&cam_cpp_driver);
+	else
+		CAM_DBG(CAM_PP, "CPP fuse blown, skipping driver unregistration");
 }
 
 MODULE_DESCRIPTION("CUSTOM POST PROCESSING driver");
