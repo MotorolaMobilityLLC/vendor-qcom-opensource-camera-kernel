@@ -441,7 +441,7 @@ static int cam_vfe_bus_ver3_put_evt_payload(
 	struct cam_vfe_bus_ver3_common_data     *common_data,
 	struct cam_vfe_bus_irq_evt_payload     **evt_payload)
 {
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	if (!common_data) {
 		CAM_ERR(CAM_ISP, "Invalid param common_data NULL");

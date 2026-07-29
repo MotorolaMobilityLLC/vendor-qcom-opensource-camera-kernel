@@ -1904,6 +1904,11 @@ size_t cam_context_parse_config_cmd(struct cam_context *ctx, struct cam_config_d
 		CAM_ERR(CAM_CTXT, "Copying packet to KMD failed");
 		goto put_cpu_buf;
 	}
+	if (!(*packet)) {
+		CAM_ERR(CAM_CTXT, "Packet is NULL after copy");
+		rc = -EINVAL;
+		goto put_cpu_buf;
+	}
 
 	CAM_DBG(CAM_CTXT,
 		"handle:%llx, addr:0x%zx, offset:%0xllx, len:%zu, req:%llu, size:%u, opcode:0x%x",
