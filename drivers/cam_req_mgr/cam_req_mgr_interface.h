@@ -236,6 +236,8 @@ enum cam_req_mgr_device_id {
  * @CAM_REQ_MGR_LINK_EVT_SENSOR_FRAME_INFO       : Notify sub devices of the sensor frame info
  * @CAM_REQ_MGR_LINK_EVT_FRAME_DURATION_CHANGING : Check if the frame skip packet is avaliable
  * @CAM_REQ_MGR_LINK_EVT_REGISTER_EOF            : Indicate if EOF IRQ needs to be listened or not
+ * @CAM_REQ_MGR_LINK_EVT_FIRST_SOF_TS            : Notify the sensor of the ISP first SOF boot
+ *                                                 timestamp
  * @CAM_REQ_MGR_LINK_EVT_MAX                     : invalid event type
  */
 enum cam_req_mgr_link_evt_type {
@@ -250,6 +252,7 @@ enum cam_req_mgr_link_evt_type {
 	CAM_REQ_MGR_LINK_EVT_SENSOR_FRAME_INFO,
 	CAM_REQ_MGR_LINK_EVT_FRAME_DURATION_CHANGING,
 	CAM_REQ_MGR_LINK_EVT_REGISTER_EOF,
+	CAM_REQ_MGR_LINK_EVT_FIRST_SOF_TS,
 	CAM_REQ_MGR_LINK_EVT_MAX,
 };
 
@@ -259,6 +262,7 @@ enum cam_req_mgr_link_evt_type {
  * @CAM_REQ_MGR_MSG_UPDATE_DEVICE_INFO        : Update device specific info
  * @CAM_REQ_MGR_MSG_CHECK_FOR_RESUME          : Check for synced resume post flush
  * @CAM_REQ_MGR_MSG_CHECK_DYN_EOF_UNDER_RESUME: Check to register EOF during resume
+ * @CAM_REQ_MGR_MSG_FIRST_SOF_TS              : ISP first SOF boot timestamp message type
  * @CAM_REQ_MGR_MSG_MAX                       : invalid msg type
  */
 enum cam_req_mgr_msg_type {
@@ -266,6 +270,7 @@ enum cam_req_mgr_msg_type {
 	CAM_REQ_MGR_MSG_UPDATE_DEVICE_INFO,
 	CAM_REQ_MGR_MSG_NOTIFY_FOR_SYNCED_RESUME,
 	CAM_REQ_MGR_MSG_CHECK_DYN_EOF_UNDER_RESUME,
+	CAM_REQ_MGR_MSG_FIRST_SOF_TS,
 	CAM_REQ_MGR_MSG_MAX,
 };
 
@@ -379,6 +384,17 @@ struct cam_req_mgr_sensor_frame_info {
 };
 
 /**
+ * struct cam_req_mgr_first_sof_info
+ * @first_sof_boot_ts : ISP first SOF boot timestamp (CLOCK_BOOTTIME, ns),
+ *                    : captured by the ISP context on the first SOF after
+ *                    : stream on. Forwarded to the sensor so it can measure
+ *                    : the stream-on to first-SOF latency.
+ */
+struct cam_req_mgr_first_sof_info {
+	uint64_t first_sof_boot_ts;
+};
+
+/**
  * struct cam_req_mgr_notify_msg
  * @req_id           : Indicate which req sends this message
  * @link_hdl         : link identifier
@@ -389,6 +405,7 @@ struct cam_req_mgr_sensor_frame_info {
  * @ife_hw_name      : Update acquired IFE/SFE name
  * @pending_eof_event: Indicate whether there's any pending EOF triggered event at CRM. This works
  *                     as output, which is updated at CRM and retrieved by clients
+ * @first_sof_info   : ISP first SOF boot timestamp
  */
 struct cam_req_mgr_notify_msg {
 	uint64_t req_id;
@@ -399,6 +416,7 @@ struct cam_req_mgr_notify_msg {
 		struct cam_req_mgr_sensor_frame_info frame_info;
 		char ife_hw_name[30];
 		bool pending_eof_event;
+		struct cam_req_mgr_first_sof_info first_sof_info;
 	} u;
 };
 
@@ -506,6 +524,7 @@ struct cam_req_mgr_flush_request {
  *                          : vertical blanking
  * @frame_duration_changing : Indicate if the sensor changes frame duration
  * @enable_eof_irq          : Indicate if EOF IRQ should be started listening to
+ * @first_sof_info          : ISP first SOF boot timestamp
  */
 struct cam_req_mgr_link_evt_data {
 	int32_t  link_hdl;
@@ -520,6 +539,7 @@ struct cam_req_mgr_link_evt_data {
 		bool frame_duration_changing;
 		bool is_recovery;
 		bool enable_eof_irq;
+		struct cam_req_mgr_first_sof_info first_sof_info;
 	} u;
 };
 

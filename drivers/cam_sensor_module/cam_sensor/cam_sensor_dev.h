@@ -111,6 +111,14 @@ struct cam_sensor_dev_res_info {
  * @expected_streamon_time      : Expected stream on time
  * @additional_defer_time       : Additional defer time
  * @startup_exp_time            : Sensor MIPI wakeup and initialization time before stream on
+ * @streamon_boot_ts            : Stream-on boot timestamp (CLOCK_BOOTTIME, ns), captured right
+ *                                after the stream-on settings are written, used together with the
+ *                                ISP first SOF boot timestamp to measure the stream-on to first-SOF
+ *                                latency
+ * @latency_excl_startup_sum    : Running sum (ns) of the stream-on to first-SOF latency excluding
+ *                                sensor startup, accumulated across camera open sessions to report
+ *                                a running average. Reset together with the count on overflow.
+ * @latency_excl_startup_cnt    : Number of samples accumulated into @latency_excl_startup_sum
  * @last_updated_req            : Last updated request id
  * @last_applied_req            : Last applied request id
  * @last_applied_done_timestamp : Last applied done timestamp value
@@ -162,6 +170,9 @@ struct cam_sensor_ctrl_t {
 	uint64_t                       expected_streamon_time;
 	uint64_t                       additional_defer_time;
 	uint64_t                       startup_exp_time;
+	uint64_t                       streamon_boot_ts;
+	uint64_t                       latency_excl_startup_sum;
+	uint32_t                       latency_excl_startup_cnt;
 	int64_t                        last_updated_req;
 	int64_t                        last_applied_req;
 	uint64_t                       last_applied_done_timestamp;

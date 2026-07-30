@@ -4563,6 +4563,31 @@ static int __cam_isp_ctx_notify_sof_in_activated_state(
 		return -EINVAL;
 	}
 
+	/*
+	 * On the first SOF after stream-on, send the first SOF boot timestamp
+	 * to CRM, which forwards it to the sensor so the sensor can measure the
+	 * stream-on to first-SOF latency. The notify is sent through CRM's
+	 * worker (asynchronously) because this runs in the SOF tasklet (atomic)
+	 * context holding ctx->lock, while the sensor's event handler may sleep.
+	 */
+	if ((ctx_isp->frame_id == 1) && ctx->ctx_crm_intf &&
+		ctx->ctx_crm_intf->notify_msg) {
+		struct cam_req_mgr_notify_msg msg = {0};
+
+		msg.link_hdl = ctx->link_hdl;
+		msg.dev_hdl = ctx->dev_hdl;
+		msg.msg_type = CAM_REQ_MGR_MSG_FIRST_SOF_TS;
+		msg.u.first_sof_info.first_sof_boot_ts = ctx_isp->boot_timestamp;
+
+		rc = ctx->ctx_crm_intf->notify_msg(&msg);
+		if (rc) {
+			CAM_WARN(CAM_ISP,
+				"Failed to notify first SOF ts to CRM ctx: %u link: 0x%x rc: %d",
+				ctx->ctx_id, ctx->link_hdl, rc);
+			rc = 0;
+		}
+	}
+
 	ctx_isp->frame_id_meta = epoch_done_event_data->frame_id_meta;
 
 	if (epoch_done_event_data->camif_irq) {
