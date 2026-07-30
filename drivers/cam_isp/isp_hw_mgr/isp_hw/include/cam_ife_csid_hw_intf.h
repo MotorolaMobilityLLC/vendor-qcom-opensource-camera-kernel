@@ -144,6 +144,7 @@ struct cam_isp_out_port_generic_info {
 	uint32_t                reserved;
 	uint32_t                wm_mode;
 	uint32_t                hw_context_id;
+	uint32_t                acquired_res_type;
 	bool                    rcs_en;
 	bool                    use_wm_pack;
 };
@@ -194,6 +195,7 @@ struct cam_isp_in_port_generic_info {
 	uint32_t                        epoch_factor;
 	uint32_t                        path_id;
 	uint32_t                        ipp_dst_hw_ctxt_mask;
+	uint32_t                        sensor_id;
 	bool                            secure_mode;
 	bool                            dynamic_sensor_switch_en;
 	bool                            can_use_lite;
@@ -201,6 +203,7 @@ struct cam_isp_in_port_generic_info {
 	bool                            epd_supported;
 	bool                            aeb_mode;
 	bool                            dynamic_hdr_switch_en;
+	bool                            per_port_en;
 	bool                            sfe_lite_mode;
 	struct cam_isp_out_port_generic_info    *data;
 };
@@ -251,6 +254,9 @@ struct cam_csid_secondary_evt_config {
  * @handle_camif_irq:      Flag to indicate if CSID IRQ is enabled
  * @dynamic_drv_supported: Flag to indicate if dynamic drv is supported
  * @is_new_csid_acq:       Whether the reserve call is for a new csid core
+ * @per_port_acquire:    Indicates if acquire as real acquire or per port
+ *                       virtual acquire for current res path
+ * @per_port_group_index: Group index if per port is enabled
  *
  */
 struct cam_csid_hw_reserve_resource_args {
@@ -258,28 +264,61 @@ struct cam_csid_hw_reserve_resource_args {
 	uint32_t                                  res_id;
 	struct cam_isp_in_port_generic_info      *in_port;
 	struct cam_isp_out_port_generic_info     *out_port;
+	struct cam_isp_resource_node             *node_res;
+	void                                     *worker_ctx;
+	void                                     *buf_done_controller;
+	void                                     *mc_comp_buf_done_controller;
+	void                                     *cdm_ops;
+	cam_hw_mgr_event_cb_func                  event_cb;
+	void                                     *cb_priv;
 	enum cam_isp_hw_sync_mode                 sync_mode;
 	uint32_t                                  master_idx;
 	uint32_t                                  dual_core_id;
-	struct cam_isp_resource_node             *node_res;
+	uint32_t                                  phy_sel;
+	int                                       per_port_grp_index;
 	struct cam_csid_secondary_evt_config      sec_evt_config;
 	bool                                      crop_enable;
 	bool                                      drop_enable;
 	bool                                      sfe_inline_shdr;
 	bool                                      is_offline;
 	bool                                      need_top_cfg;
-	void                                     *worker_ctx;
-	void                                     *buf_done_controller;
-	void                                     *mc_comp_buf_done_controller;
-	void                                     *cdm_ops;
-	cam_hw_mgr_event_cb_func                  event_cb;
-	uint32_t                                  phy_sel;
-	void                                     *cb_priv;
 	bool                                      sfe_en;
 	bool                                      use_wm_pack;
 	bool                                      handle_camif_irq;
 	bool                                      dynamic_drv_supported;
 	bool                                      is_new_csid_acq;
+	bool                                      per_port_acquire;
+};
+
+/**
+ * struct cam_ife_mgr_csid_resource_update
+ * @priv:                  Context data
+ * @res:                   HW resource to get the update from
+ * @csid_acquire:          Csid hw reserve
+ *
+ */
+struct cam_csid_resource_update {
+	void                                     *priv;
+	struct cam_isp_hw_mgr_res                *res;
+	struct cam_csid_hw_reserve_resource_args *csid_acquire;
+};
+
+/**
+ * struct cam_csid_res_irq_info
+ * @priv:                  Context data
+ * @node_res:              reource pointer array( ie CSID/IFE_SRC/IFE_OUT)
+ * @num_res:               number of resources
+ * @enable_irq:            TRUE: enables irq for requested path
+ *                         FALSE: disables irq for requested path
+ * @is_internal_start:     Start triggered internally for reset & recovery
+ *
+ */
+struct cam_csid_res_irq_info {
+	void                                *priv;
+	struct cam_isp_resource_node        **node_res;
+	uint32_t                             num_res;
+	bool                                 enable_irq;
+	bool                                 is_internal_start;
 };
 
 /**
@@ -356,6 +395,8 @@ struct cam_csid_hw_stop_args {
  * @dyn_eof_enable:      Indicates if dynamic EOF feature is enabled
  * @frm_dt_chk_en:       Indicate if DT check is enabled
  * @early_apply_enable:  Indicates if early apply is enabled under current usecase
+ * @is_per_port_start:   Indicates if start Hw is called on real start call or
+ *                       on per port enabled start call.
  *
  */
 struct cam_csid_hw_start_args {
@@ -371,6 +412,7 @@ struct cam_csid_hw_start_args {
 	bool                                      dyn_eof_enable;
 	bool                                      frm_dt_chk_en;
 	bool                                      early_apply_enable;
+	bool                                      is_per_port_start;
 };
 
 

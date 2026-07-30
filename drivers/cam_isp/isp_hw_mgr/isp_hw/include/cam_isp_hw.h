@@ -316,6 +316,13 @@ enum cam_isp_hw_cmd_type {
 	CAM_ISP_HW_CMD_SET_HWFENCE_MODE,
 	CAM_ISP_HW_CMD_UPDATE_HWFENCE_INFO,
 	CAM_ISP_HW_CMD_GET_HWFENCE_DEVICE_INFO,
+	CAM_ISP_HW_CMD_UPDATE_CSID_RES_DATA,
+	CAM_ISP_HW_CMD_UPDATE_VFE_SRC_RES_DATA,
+	CAM_ISP_HW_CMD_UPDATE_VFE_OUT_RES_DATA,
+	CAM_ISP_HW_CMD_UPDATE_CSID_RES_IRQ_MASK,
+	CAM_ISP_HW_CMD_UPDATE_VFE_SRC_RES_IRQ_MASK,
+	CAM_ISP_HW_CMD_UPDATE_VFE_OUT_RES_IRQ_MASK,
+	CAM_ISP_HW_CMD_GET_NUM_OUT_RES,
 	CAM_ISP_HW_CMD_MAX,
 };
 
@@ -348,17 +355,21 @@ enum cam_isp_hw_cmd_type {
  * @res_name:                     Name of resource
  * @is_rdi_primary_res:           Indicates whether RDI is primiary resource or not.
  *                                Based on this, We need to enable interrupts on RDI path only.
+ * @is_per_port_start:            Indicates start_hw is called on real streamon call or
+ *                                on per port streamon call
+ * @is_per_port_pre_acquired:     Indicates if resource is pre-acquired for per port
+ *                                and pending real acquire
  */
 struct cam_isp_resource_node {
 	enum cam_isp_resource_type     res_type;
 	uint32_t                       res_id;
 	enum cam_isp_resource_state    res_state;
+	int                            irq_handle;
 	struct cam_hw_intf            *hw_intf;
 	void                          *res_priv;
 	struct list_head               list;
 	void                          *cdm_ops;
 	void                          *worker_ctx;
-	int                            irq_handle;
 
 	int (*init)(struct cam_isp_resource_node *rsrc_node,
 		void *init_args, uint32_t arg_size);
@@ -373,6 +384,8 @@ struct cam_isp_resource_node {
 	const char                    *bottom_half_handler_name;
 	uint8_t                        res_name[CAM_ISP_RES_NAME_LEN];
 	bool                           is_rdi_primary_res;
+	bool                           is_per_port_start;
+	bool                           is_per_port_pre_acquired;
 };
 
 /*

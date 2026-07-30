@@ -249,6 +249,14 @@ struct cam_ife_csid_ver2_rup_aup_mask {
 	uint32_t rup_aup_set_mask;
 };
 
+enum cam_ife_csid_ver2_stored_irq_masks {
+	CAM_IFE_CSID_HIGH_PRIORITY_MASK,
+	CAM_IFE_CSID_LOW_PRIORITY_MASK,
+	CAM_IFE_CSID_SOF_DISCARD_MASK,
+	CAM_IFE_CSID_ERR_MASK,
+	CAM_IFE_CSID_MAX_STORED_MASKS,
+};
+
 /*
  * struct cam_ife_csid_ver2_path_cfg: place holder for path parameters
  *
@@ -281,6 +289,7 @@ struct cam_ife_csid_ver2_rup_aup_mask {
  * @sof_cnt:                SOF counter
  * @num_frames_discard:     number of frames to discard
  * @epoch_cfg:              Epoch configured value
+ * @stored_irq_masks:       Stored irq mask for each resource path
  * @switch_out_of_sync_cnt: Sensor out of sync error cnt
  * @sync_mode   :           Sync mode--> master/slave/none
  * @vfr_en   :              flag to indicate if variable frame rate is enabled
@@ -332,6 +341,7 @@ struct cam_ife_csid_ver2_path_cfg {
 	uint32_t                             sof_cnt;
 	uint32_t                             num_frames_discard;
 	uint32_t                             epoch_cfg;
+	uint32_t   stored_irq_masks[CAM_IFE_CSID_MAX_STORED_MASKS][CAM_IFE_CSID_IRQ_REG_MAX];
 	atomic_t                             switch_out_of_sync_cnt;
 	enum cam_isp_hw_sync_mode            sync_mode;
 	bool                                 vfr_en;
@@ -840,14 +850,27 @@ struct cam_ife_csid_ver2_reg_info {
 };
 
 /*
+ * struct cam_ife_csid_token_info: place holder for csid res path context private data
+ *
+ * @token:        context private of ife hw manager
+ * @res_id:       Unique resource ID within res_type objects
+ *                for a particular HW
+ *
+ */
+struct cam_ife_csid_token_info {
+	void                    *token;
+	int                      res_id;
+};
+
+/*
  * struct cam_ife_csid_ver2_hw: place holder for csid hw
  *
  * @path_res:                 array of path resources
  * @cid_data:                 cid data
  * @rx_cfg:                   rx configuration
- * @flags:                    flags
  * @irq_complete:             complete variable for reset irq
  * @debug_info:               Debug info to capture debug info
+ * @rup_aup_mask:             rup aup mask enabled for particular HW
  * @timestamp:                Timestamp info
  * @timestamp:                Timestamp info
  * @rx_evt_payload            Payload for rx events
@@ -861,7 +884,8 @@ struct cam_ife_csid_ver2_reg_info {
  * @buf_done_irq_controller:  buf done irq controller
  * @hw_info:                  hw info
  * @core_info:                csid core info
- * @token:                    Context private of ife hw manager
+ * @token:                    Global context private of ife hw manager for non-perport case
+ * @token_data:               array of context private of ife hw manager
  * @event_cb:                 Event cb to ife hw manager
  * @counters:                 counters used in csid hw
  * @log_buf:                  Log Buffer to dump info
@@ -877,9 +901,11 @@ struct cam_ife_csid_ver2_reg_info {
  * @top_err_irq_handle:       Top Err IRQ handle
  * @top_info_irq_handle:      Top Info IRQ handle
  * @top_mc_irq_handle:        Top multi context irq handle
+ * @per_port_group_index:     Group index if per port is enabled
  * @sync_mode:                Master/Slave modes
  * @mup:                      MUP for incoming VC of next frame
  * @discard_frame_per_path:   Count of paths dropping initial frames
+ * @flags:                    flags
  * @drv_init_done:            Indicates if drv init config is done
  * @is_drv_config_en:         If drv config is enabled
  * @standby_asserted:         Standby was asserted at stream off
@@ -887,6 +913,7 @@ struct cam_ife_csid_ver2_reg_info {
  * @crc_error_threshold:      CRC error threshold to be treated as fatal error
  * @expected_leading_dt:      Expected leading DT
  * @sa_profile_count:         The profile mode frame count for sensor analyzer
+ * @init_global_reset_cnt:    Count of global reset called during init
  *
  */
 struct cam_ife_csid_ver2_hw {
@@ -895,9 +922,9 @@ struct cam_ife_csid_ver2_hw {
 	struct cam_ife_csid_ver2_top_cfg       top_cfg;
 	struct cam_ife_csid_ver2_rx_cfg        rx_cfg;
 	struct cam_ife_csid_hw_counters        counters;
-	struct cam_ife_csid_hw_flags           flags;
 	struct cam_ife_csid_ver2_debug_info    debug_info;
-	struct cam_ife_csid_timestamp          timestamp;
+	struct cam_ife_csid_ver2_rup_aup_mask  rup_aup_mask;
+	struct cam_ife_csid_timestamp          timestamp[CAM_IFE_PIX_PATH_RES_MAX];
 	struct cam_ife_csid_ver2_evt_payload   rx_evt_payload[CAM_IFE_CSID_VER2_PAYLOAD_MAX];
 	struct cam_ife_csid_ver2_evt_payload   path_evt_payload[CAM_IFE_CSID_VER2_PAYLOAD_MAX];
 	struct list_head                       rx_free_payload_list;
@@ -915,6 +942,7 @@ struct cam_ife_csid_ver2_hw {
 	struct cam_hw_info                    *hw_info;
 	struct cam_ife_csid_core_info         *core_info;
 	void                                  *token;
+	struct cam_ife_csid_token_info         token_data[CAM_IFE_PIX_PATH_RES_MAX];
 	cam_hw_mgr_event_cb_func               event_cb;
 	uint8_t                                log_buf[CAM_IFE_CSID_LOG_BUF_LEN];
 	size_t                                 log_buf_len;
@@ -930,16 +958,19 @@ struct cam_ife_csid_ver2_hw {
 						[CAM_IFE_CSID_TOP_IRQ_STATUS_REG_MAX];
 	int                                    top_mc_irq_handle;
 	int                                    top_top2_irq_handle;
+	int                                    per_port_group_index;
 	enum cam_isp_hw_sync_mode              sync_mode;
 	uint32_t                               mup;
+	uint32_t                               crc_error_threshold;
+	uint32_t                               expected_leading_dt;
+	uint32_t                               sa_profile_count;
 	atomic_t                               discard_frame_per_path;
+	atomic_t                               init_global_reset_cnt;
+	struct cam_ife_csid_hw_flags           flags;
 	bool                                   drv_init_done;
 	bool                                   is_drv_config_en;
 	bool                                   standby_asserted;
 	bool                                   frm_dt_chk_en;
-	uint32_t                               crc_error_threshold;
-	uint32_t                               expected_leading_dt;
-	uint32_t                               sa_profile_count;
 };
 
 /*
