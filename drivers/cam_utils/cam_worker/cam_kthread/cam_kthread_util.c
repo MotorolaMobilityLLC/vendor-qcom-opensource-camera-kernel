@@ -784,12 +784,11 @@ int cam_kthread_property_update_init(void)
 
 void cam_kthread_property_update_deinit(void)
 {
+	if (cam_debugfs_available()) {
+		debugfs_remove_recursive(dbgfileptr);
+		dbgfileptr = NULL;
+	}
+
 	cam_kthread_destroy(&g_prop_update_worker);
 	g_prop_update_worker = NULL;
-
-	if (!cam_debugfs_available())
-		return;
-
-	debugfs_remove_recursive(dbgfileptr);
-	dbgfileptr = NULL;
 }
