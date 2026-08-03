@@ -233,6 +233,13 @@ void cam_packet_util_dump_patch_info(struct cam_packet *packet,
 		return;
 	}
 
+#ifdef CONFIG_MOT_STABILITY_FIX
+	if (cam_packet_util_validate_packet(packet, packet->header.size)) {
+		CAM_ERR(CAM_UTIL, "Invalid packet (likely freed/poisoned) in patch dump");
+		return;
+	}
+#endif
+
 	patch_desc = (struct cam_patch_desc *)
 			((uint32_t *) &packet->payload_flex +
 			packet->patch_offset/4);
@@ -597,6 +604,13 @@ void cam_packet_util_dump_io_bufs(struct cam_packet *packet,
 		CAM_ERR(CAM_UTIL, "Invalid packet");
 		return;
 	}
+
+#ifdef CONFIG_MOT_STABILITY_FIX
+	if (cam_packet_util_validate_packet(packet, packet->header.size)) {
+		CAM_ERR(CAM_UTIL, "Invalid packet (likely freed/poisoned) in dump");
+		return;
+	}
+#endif
 
 	io_cfg = (struct cam_buf_io_cfg *)((uint32_t *)&packet->payload_flex +
 		packet->io_configs_offset / 4);
