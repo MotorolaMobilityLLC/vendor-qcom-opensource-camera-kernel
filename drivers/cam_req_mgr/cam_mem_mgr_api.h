@@ -25,6 +25,21 @@ extern bool mem_trace_en;
 #define CAM_MEM_ALLOC(size, flags) \
 	kvmalloc(size, flags)
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+/**
+ * CAM_MEM_VMALLOC : Allocates virtually contiguous memory without
+ *                   initializing it to zero.
+ *
+ * @size    : size of memory requested for allocation
+ *
+ * NOTE: Unlike CAM_MEM_ALLOC, this always uses vmalloc and never attempts a
+ * physically contiguous kmalloc, avoiding high-order allocation failures for
+ * large buffers. Free with CAM_MEM_FREE.
+ */
+#define CAM_MEM_VMALLOC(size) \
+	vmalloc(size)
+#endif
+
 /**
  * CAM_MEM_ZALLOC : Allocates memory and zero initialize it.
  *

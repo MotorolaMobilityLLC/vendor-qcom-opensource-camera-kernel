@@ -111,7 +111,11 @@ int cam_qup_i3c_read(struct i3c_device *client, uint32_t addr, uint32_t *data,
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	buf = CAM_MEM_VMALLOC(addr_type + data_type);
+#else
 	buf = kzalloc(addr_type + data_type, GFP_DMA | GFP_KERNEL);
+#endif
 	if (!buf)
 		return -ENOMEM;
 
@@ -148,7 +152,11 @@ int cam_qup_i3c_read(struct i3c_device *client, uint32_t addr, uint32_t *data,
 
 	CAM_DBG(CAM_SENSOR_IO, "addr = 0x%x data: 0x%x", addr, *data);
 read_fail:
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	CAM_MEM_FREE(buf);
+#else
 	kfree(buf);
+#endif
 	return rc;
 }
 
@@ -173,7 +181,11 @@ int cam_qup_i3c_read_seq(struct i3c_device *client,
 		return -EFAULT;
 	}
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	buf = CAM_MEM_VMALLOC(addr_type + num_byte);
+#else
 	buf = kzalloc(addr_type + num_byte, GFP_KERNEL);
+#endif
 	if (!buf)
 		return -ENOMEM;
 
@@ -203,7 +215,11 @@ int cam_qup_i3c_read_seq(struct i3c_device *client,
 		data[i] = buf[i];
 
 read_seq_fail:
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	CAM_MEM_FREE(buf);
+#else
 	kfree(buf);
+#endif
 	return rc;
 }
 
@@ -410,7 +426,11 @@ int cam_qup_i3c_write_table(struct camera_io_master *client,
 		return -ENOMEM;
 	}
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	buf = CAM_MEM_VMALLOC(write_setting->size*I3C_REG_MAX_BUF_SIZE);
+#else
 	buf = kzalloc(write_setting->size*I3C_REG_MAX_BUF_SIZE, GFP_KERNEL|GFP_DMA);
+#endif
 	if (!buf) {
 		CAM_ERR(CAM_SENSOR_IO, "Buffer memory allocation failed");
 		CAM_MEM_FREE(msgs);
@@ -454,7 +474,11 @@ int cam_qup_i3c_write_table(struct camera_io_master *client,
 			* 1000) + 1000);
 
 deallocate_buffer:
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	CAM_MEM_FREE(buf);
+#else
 	kfree(buf);
+#endif
 	CAM_MEM_FREE(msgs);
 
 	return rc;
@@ -471,9 +495,14 @@ static int cam_qup_i3c_write_burst(struct camera_io_master *client,
 	enum camera_sensor_i2c_type addr_type;
 	enum camera_sensor_i2c_type data_type;
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	buf = CAM_MEM_VMALLOC(write_setting->addr_type +
+			(write_setting->size * write_setting->data_type));
+#else
 	buf = kzalloc((write_setting->addr_type +
 			(write_setting->size * write_setting->data_type)),
 			GFP_DMA | GFP_KERNEL);
+#endif
 
 	if (!buf) {
 		CAM_ERR(CAM_SENSOR_IO, "BUF is NULL");
@@ -574,7 +603,11 @@ static int cam_qup_i3c_write_burst(struct camera_io_master *client,
 		CAM_ERR(CAM_SENSOR_IO, "failed rc: %d", rc);
 
 free_res:
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	CAM_MEM_FREE(buf);
+#else
 	kfree(buf);
+#endif
 	return rc;
 }
 

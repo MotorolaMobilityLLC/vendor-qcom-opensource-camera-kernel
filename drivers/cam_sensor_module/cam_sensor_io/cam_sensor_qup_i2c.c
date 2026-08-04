@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
 #include "cam_sensor_cmn_header.h"
@@ -109,7 +109,11 @@ int32_t cam_qup_i2c_read(struct i2c_client *client,
 		return rc;
 	}
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	buf = CAM_MEM_VMALLOC(addr_type + data_type);
+#else
 	buf = kzalloc(addr_type + data_type, GFP_KERNEL);
+#endif
 
 	if (!buf)
 		return -ENOMEM;
@@ -148,7 +152,11 @@ int32_t cam_qup_i2c_read(struct i2c_client *client,
 
 	CAM_DBG(CAM_SENSOR_IO, "addr = 0x%x data: 0x%x", addr, *data);
 read_fail:
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	CAM_MEM_FREE(buf);
+#else
 	kfree(buf);
+#endif
 	buf = NULL;
 	return rc;
 }
@@ -174,7 +182,11 @@ int32_t cam_qup_i2c_read_seq(struct i2c_client *client,
 		return rc;
 	}
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	buf = CAM_MEM_VMALLOC(addr_type + num_byte);
+#else
 	buf = kzalloc(addr_type + num_byte, GFP_KERNEL);
+#endif
 	if (!buf)
 		return -ENOMEM;
 
@@ -204,7 +216,11 @@ int32_t cam_qup_i2c_read_seq(struct i2c_client *client,
 		data[i] = buf[i];
 
 read_seq_fail:
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	CAM_MEM_FREE(buf);
+#else
 	kfree(buf);
+#endif
 	buf = NULL;
 	return rc;
 }
@@ -411,7 +427,11 @@ int32_t cam_qup_i2c_write_table(struct camera_io_master *client,
 		return -ENOMEM;
 	}
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	buf = CAM_MEM_VMALLOC(write_setting->size*I2C_REG_MAX_BUF_SIZE);
+#else
 	buf = kzalloc(write_setting->size*I2C_REG_MAX_BUF_SIZE, GFP_KERNEL|GFP_DMA);
+#endif
 	if (!buf) {
 		CAM_ERR(CAM_SENSOR_IO, "Buffer memory allocation failed");
 		CAM_MEM_FREE(msgs);
@@ -448,7 +468,11 @@ int32_t cam_qup_i2c_write_table(struct camera_io_master *client,
 	}
 
 deallocate_buffer:
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	CAM_MEM_FREE(buf);
+#else
 	kfree(buf);
+#endif
 	CAM_MEM_FREE(msgs);
 
 	return rc;
@@ -470,9 +494,14 @@ static int32_t cam_qup_i2c_write_burst(struct camera_io_master *client,
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	buf = CAM_MEM_VMALLOC(write_setting->addr_type +
+			(write_setting->size * write_setting->data_type));
+#else
 	buf = kzalloc((write_setting->addr_type +
 			(write_setting->size * write_setting->data_type)),
 			GFP_KERNEL);
+#endif
 
 	if (!buf) {
 		CAM_ERR(CAM_SENSOR_IO, "BUF is NULL");
@@ -573,7 +602,11 @@ static int32_t cam_qup_i2c_write_burst(struct camera_io_master *client,
 		CAM_ERR(CAM_SENSOR_IO, "failed rc: %d", rc);
 
 free_res:
+#ifdef CONFIG_MOT_DRV_I2C_VMALLOC
+	CAM_MEM_FREE(buf);
+#else
 	kfree(buf);
+#endif
 	return rc;
 }
 
