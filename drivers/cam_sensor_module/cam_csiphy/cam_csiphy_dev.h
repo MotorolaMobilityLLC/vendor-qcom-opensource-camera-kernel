@@ -402,6 +402,12 @@ struct csiphy_ctrl_t {
  * @channel_type               :  Channel type for different channel settings
  * @t3_prepare                 :  T3-Prepare in ns
  * @t3_preamble                :  T3-Preamble in ns
+ * @qmp_pc_notified            :  True once this combo client's CONFIG_DEV has been
+ *                                counted toward the global AOSS "on" hint
+ *                                (csiphy_qmp_msg_refcount); prevents a repeated
+ *                                CONFIG_DEV on the same dev_handle from double-
+ *                                counting, and marks this slot as owing a
+ *                                matching decrement on STOP_DEV/RELEASE_DEV
  */
 struct cam_csiphy_param {
 	uint16_t                         lane_assign;
@@ -426,6 +432,7 @@ struct cam_csiphy_param {
 	uint32_t                         t3_preamble;
 	uint64_t                         csid_clk_rate;
 	uint32_t                         csid_clk_level;
+	bool                             qmp_pc_notified;
 };
 
 /**
