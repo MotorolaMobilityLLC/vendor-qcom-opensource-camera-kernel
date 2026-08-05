@@ -28,7 +28,6 @@
 #include "cam_soc_util.h"
 #include "cam_debug_util.h"
 #include "cam_context.h"
-#include <linux/soc/qcom/qcom_aoss.h>
 
 #define MAX_CSIPHY                  8
 
@@ -233,9 +232,6 @@ struct cam_cphy_dphy_status_reg_params_t {
  * @csiphy_2ph_clk_cfg_array_size     : 2ph clock config settings size
  * @csiphy_3ph_config_array_size      : 3ph settings size
  * @aon_sel_params                    : aon selection parameters
- * @qmp_pc_notify_support             : Whether this HW revision supports
- *                                      notifying AOSS (via QMP) of the
- *                                      CSIPHY acquire/power-collapse state
  */
 struct csiphy_reg_parms_t {
 /*MIPI CSI PHY registers*/
@@ -253,7 +249,6 @@ struct csiphy_reg_parms_t {
 	uint32_t csiphy_2ph_clk_cfg_array_size;
 	uint32_t csiphy_3ph_config_array_size;
 	struct cam_csiphy_aon_sel_params_t *aon_sel_params;
-	bool qmp_pc_notify_support;
 };
 
 /**
@@ -557,8 +552,6 @@ struct csiphy_qmargin_sweep_data {
  * @skip_aux_settings          : Debugfs flag to ignore calls to update aux settings
  * @domain_id_security         : Flag to determine if target has domain-id based security
  * @preamble_enable            : To enable preamble pattern
- * @qmp                        : AOSS mailbox channel handle acquired from the
- *                                "qcom,qmp" DT property, if present; NULL otherwise
  */
 struct csiphy_device {
 	char                                     device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
@@ -598,7 +591,6 @@ struct csiphy_device {
 	bool                                     skip_aux_settings;
 	bool                                     domain_id_security;
 	uint16_t                                 preamble_enable;
-	struct qmp                              *qmp;
 };
 
 /**

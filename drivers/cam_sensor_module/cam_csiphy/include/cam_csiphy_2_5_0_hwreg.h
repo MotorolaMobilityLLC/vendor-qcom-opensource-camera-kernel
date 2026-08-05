@@ -1064,7 +1064,6 @@ struct csiphy_reg_parms_t csiphy_v2_5_0 = {
 	.csiphy_interrupt_status_size = ARRAY_SIZE(csiphy_irq_reg_2_5_0),
 	.csiphy_num_common_status_regs = 20,
 	.aon_sel_params = &aon_cam_select_params_2_5_0,
-	.qmp_pc_notify_support = true,
 };
 
 struct csiphy_ctrl_t ctrl_reg_2_5_0 = {
