@@ -28,68 +28,6 @@
 #define CSIPHY_LOG_BUFFER_SIZE_IN_BYTES      250
 #define ONE_LOG_LINE_MAX_SIZE                20
 
-/*
- * Single AOSS QMP channel shared across all CSIPHY instances. qmp_get() is
- * invoked only for the first instance that acquires a reference; qmp_put()
- * is invoked only when the last referencing instance releases its
- * reference, regardless of how many CSIPHY instances probe/remove.
- */
-static struct qmp     *g_csiphy_aoss_qmp;
-static int              g_csiphy_aoss_qmp_ref_cnt;
-static DEFINE_MUTEX(g_csiphy_aoss_qmp_mutex);
-
-static int cam_csiphy_qmp_handle_get(struct platform_device *pdev,
-	struct csiphy_device *csiphy_dev)
-{
-	int rc = 0;
-
-	mutex_lock(&g_csiphy_aoss_qmp_mutex);
-
-	if (!g_csiphy_aoss_qmp) {
-		g_csiphy_aoss_qmp = qmp_get(&pdev->dev);
-		if (IS_ERR(g_csiphy_aoss_qmp)) {
-			rc = PTR_ERR(g_csiphy_aoss_qmp);
-			if (rc != -EPROBE_DEFER)
-				CAM_ERR(CAM_CSIPHY, "Failed to get qmp channel rc:%d", rc);
-			g_csiphy_aoss_qmp = NULL;
-			mutex_unlock(&g_csiphy_aoss_qmp_mutex);
-			return rc;
-		}
-
-		CAM_INFO(CAM_CSIPHY, "PHY:%d Acquired shared AOSS qmp channel",
-			csiphy_dev->soc_info.index);
-	}
-
-	g_csiphy_aoss_qmp_ref_cnt++;
-	csiphy_dev->qmp = g_csiphy_aoss_qmp;
-
-	mutex_unlock(&g_csiphy_aoss_qmp_mutex);
-
-	return 0;
-}
-
-static void cam_csiphy_qmp_handle_put(struct csiphy_device *csiphy_dev)
-{
-	mutex_lock(&g_csiphy_aoss_qmp_mutex);
-
-	if (!csiphy_dev->qmp) {
-		mutex_unlock(&g_csiphy_aoss_qmp_mutex);
-		return;
-	}
-
-	csiphy_dev->qmp = NULL;
-
-	if (g_csiphy_aoss_qmp_ref_cnt > 0)
-		g_csiphy_aoss_qmp_ref_cnt--;
-
-	if (g_csiphy_aoss_qmp_ref_cnt == 0) {
-		qmp_put(g_csiphy_aoss_qmp);
-		g_csiphy_aoss_qmp = NULL;
-	}
-
-	mutex_unlock(&g_csiphy_aoss_qmp_mutex);
-}
-
 static int cam_csiphy_io_dump(void __iomem *base_addr, uint16_t num_regs, int csiphy_idx)
 {
 	char                                    *buffer;
@@ -546,14 +484,6 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 		CAM_ERR(CAM_CSIPHY, "Failed to query DRV enable rc:%d", rc);
 		return rc;
 	}
-
-	if (csiphy_dev->ctrl_reg->csiphy_reg->qmp_pc_notify_support &&
-		of_find_property(soc_info->dev->of_node, "qcom,qmp", NULL)) {
-		rc = cam_csiphy_qmp_handle_get(pdev, csiphy_dev);
-		if (rc)
-			return rc;
-	}
-
 	rc = cam_soc_util_request_platform_resource(&csiphy_dev->soc_info,
 		cam_csiphy_irq, &(irq_data[0]));
 
@@ -566,8 +496,6 @@ int32_t cam_csiphy_soc_release(struct csiphy_device *csiphy_dev)
 		CAM_ERR(CAM_CSIPHY, "csiphy dev NULL");
 		return 0;
 	}
-
-	cam_csiphy_qmp_handle_put(csiphy_dev);
 
 	cam_soc_util_release_platform_resource(&csiphy_dev->soc_info);
 
