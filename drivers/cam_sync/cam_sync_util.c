@@ -174,6 +174,12 @@ void cam_generic_fence_update_monitor_array(int idx,
 	if (!mon_data)
 		return;
 
+	if ((idx < 0) || (idx >= CAM_SYNC_MAX_OBJS)) {
+		CAM_ERR(CAM_SYNC, "Invalid monitor idx: %d, valid range [0, %d)",
+			idx, CAM_SYNC_MAX_OBJS);
+		return;
+	}
+
 	row_mon_data = mon_data[(idx / CAM_GENERIC_MONITOR_TABLE_ENTRY_SZ)];
 	if (!row_mon_data) {
 		rc = cam_generic_expand_monitor_table(idx, lock, mon_data);

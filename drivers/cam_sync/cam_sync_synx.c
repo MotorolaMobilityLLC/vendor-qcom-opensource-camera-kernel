@@ -226,10 +226,16 @@ static void __cam_synx_obj_signal_cb(u32 h_synx, int status, void *data)
 		synx_obj_row->sync_cb(synx_obj_row->sync_obj, &signal_sync_obj);
 		if (test_bit(CAM_GENERIC_FENCE_TYPE_SYNX_OBJ,
 			&cam_sync_monitor_mask)) {
-			cam_synx_obj_find_obj_in_table(synx_obj_row->synx_obj, &idx);
-			cam_generic_fence_update_monitor_array(idx,
-				&g_cam_synx_obj_dev->dev_lock, g_cam_synx_obj_dev->monitor_data,
-				CAM_FENCE_OP_UNREGISTER_ON_SIGNAL);
+			if (cam_synx_obj_find_obj_in_table(synx_obj_row->synx_obj, &idx)) {
+				CAM_WARN(CAM_SYNX,
+					"Failed to find synx obj %d for monitor update, skipping",
+					synx_obj_row->synx_obj);
+			} else {
+				cam_generic_fence_update_monitor_array(idx,
+					&g_cam_synx_obj_dev->dev_lock,
+					g_cam_synx_obj_dev->monitor_data,
+					CAM_FENCE_OP_UNREGISTER_ON_SIGNAL);
+			}
 		}
 	}
 
