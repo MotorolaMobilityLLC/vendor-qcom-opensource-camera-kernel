@@ -2919,11 +2919,6 @@ static int __cam_pp_hw_mgr_flush_all_locked(
 	struct cam_pp_hw_mgr *hw_mgr = ctx_data->hw_mgr_priv;
 	struct cam_pp_hw_device_info *device_info = ctx_data->device_info;
 
-	rc = cam_cdm_flush_hw(ctx_data->cdm_handle);
-	if (rc)
-		CAM_ERR(CAM_PP, "%s cdm flush failed with rc: %d",
-			ctx_data->ctx_id_string, rc);
-
 	rc = device_info->dev_intf[0]->hw_intf->hw_ops.reset(
 		device_info->dev_intf[0]->hw_intf->hw_priv, NULL, 0x0);
 	if (rc)
@@ -2983,6 +2978,14 @@ static int __cam_pp_hw_mgr_flush(void *hw_priv, void *hw_flush_args)
 	CAM_DBG(CAM_PP, "%s flush_type: %u last_flush: %llu",
 		ctx_data->ctx_id_string, flush_args->flush_type,
 		ctx_data->last_flush_req);
+
+	/* Quiesce CDM outside ctx_mutex to keep lock order hw_mutex -> ctx_mutex. */
+	if (flush_args->flush_type == CAM_FLUSH_TYPE_ALL) {
+		rc = cam_cdm_flush_hw(ctx_data->cdm_handle);
+		if (rc)
+			CAM_ERR(CAM_PP, "%s cdm flush failed with rc: %d",
+				ctx_data->ctx_id_string, rc);
+	}
 
 	mutex_lock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
 	switch (flush_args->flush_type) {
