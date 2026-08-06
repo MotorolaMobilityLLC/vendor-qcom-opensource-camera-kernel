@@ -2663,9 +2663,9 @@ static inline int __cam_pp_hw_mgr_allocate_for_passes(
 
 	for (i = 0; i < num_out_res; i++) {
 		wr_io_cfg = &pp_req->wr_io_cfg[i];
-		wr_io_cfg->io_buf = CAM_MEM_ALLOC(max_passes * sizeof(*wr_io_cfg->io_buf),
+		wr_io_cfg->io_buf = CAM_MEM_ZALLOC(max_passes * sizeof(*wr_io_cfg->io_buf),
 			GFP_KERNEL);
-		wr_io_cfg->num_planes = CAM_MEM_ALLOC(max_passes * sizeof(*wr_io_cfg->num_planes),
+		wr_io_cfg->num_planes = CAM_MEM_ZALLOC(max_passes * sizeof(*wr_io_cfg->num_planes),
 			GFP_KERNEL);
 		if (!wr_io_cfg->io_buf || !wr_io_cfg->num_planes) {
 			CAM_ERR(CAM_PP, "Memory allocation for wr pass info failed on req: %llu",
@@ -2678,9 +2678,9 @@ static inline int __cam_pp_hw_mgr_allocate_for_passes(
 	if (!rc) {
 		for (i = 0; i < num_in_res; i++) {
 			rd_io_cfg = &pp_req->rd_io_cfg[i];
-			rd_io_cfg->io_buf = CAM_MEM_ALLOC(max_passes * sizeof(*rd_io_cfg->io_buf),
+			rd_io_cfg->io_buf = CAM_MEM_ZALLOC(max_passes * sizeof(*rd_io_cfg->io_buf),
 				GFP_KERNEL);
-			rd_io_cfg->num_planes = CAM_MEM_ALLOC(
+			rd_io_cfg->num_planes = CAM_MEM_ZALLOC(
 				max_passes * sizeof(*rd_io_cfg->num_planes), GFP_KERNEL);
 			if (!rd_io_cfg->io_buf || !rd_io_cfg->num_planes) {
 				CAM_ERR(CAM_PP,
@@ -3632,7 +3632,7 @@ static int __cam_pp_hw_mgr_create_workers(
 
 	num_tasks = CAM_PP_WORKER_NUM_TASK_MIN;
 	rc = __cam_pp_hw_mgr_create_worker_util(hw_mgr, "pp_idle_monitor_worker",
-		num_tasks, 0, WORKER_USAGE_NON_IRQ,
+		num_tasks, 0, WORKER_USAGE_IRQ,
 		sizeof(struct cam_pp_idle_monitor_work_data),
 		(void **)&hw_mgr->idle_monitor_work, &hw_mgr->idle_monitor_worker);
 	if (rc)

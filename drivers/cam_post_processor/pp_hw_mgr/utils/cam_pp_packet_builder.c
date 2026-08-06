@@ -359,6 +359,14 @@ static int __cam_pp_hw_prepare_wr_config_util(
 	wr_bus_bl_upd.dump_addr = dump_buf_ptr;
 	wr_bus_bl_upd.remaining_dump_size = dump_size;
 
+	if (io_cfg->num_planes[pass_idx] > CAM_PACKET_MAX_PLANES) {
+		CAM_ERR(CAM_PP,
+			"%s num_planes %u exceeds max %u for res: 0x%x pass: %u",
+			prep_params->caller_id, io_cfg->num_planes[pass_idx],
+			CAM_PACKET_MAX_PLANES, io_cfg->res_type, pass_idx);
+		return -EINVAL;
+	}
+
 	for (int plane_itr = 0; plane_itr < io_cfg->num_planes[pass_idx]; plane_itr++) {
 		io_buf = &io_cfg->io_buf[pass_idx][plane_itr];
 		wr_bus_bl_upd.remaining_size = *kmd_buf_remain_size;
@@ -418,6 +426,14 @@ static int __cam_pp_hw_prepare_rd_config_util(
 	rd_bus_bl_upd.num_planes = io_cfg->num_planes[pass_idx];
 	rd_bus_bl_upd.dump_addr = dump_buf_ptr;
 	rd_bus_bl_upd.remaining_dump_size = dump_size;
+
+	if (io_cfg->num_planes[pass_idx] > CAM_PACKET_MAX_PLANES) {
+		CAM_ERR(CAM_PP,
+			"%s num_planes %u exceeds max %u for res: 0x%x pass: %u",
+			prep_params->caller_id, io_cfg->num_planes[pass_idx],
+			CAM_PACKET_MAX_PLANES, io_cfg->res_type, pass_idx);
+		return -EINVAL;
+	}
 
 	for (int plane_itr = 0; plane_itr < io_cfg->num_planes[pass_idx]; plane_itr++) {
 		io_buf = &io_cfg->io_buf[pass_idx][plane_itr];
