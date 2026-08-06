@@ -561,12 +561,16 @@ int camera_component_match_add_drivers(struct device *master_dev,
 	struct platform_device *pdev = NULL;
 	struct i2c_client *client = NULL;
 	struct device *start_dev = NULL, *match_dev = NULL;
+	bool pp_supported;
 
 	if (!master_dev || !match_list) {
 		CAM_ERR(CAM_UTIL, "Invalid parameters for component match add");
 		rc = -EINVAL;
 		goto end;
 	}
+
+	pp_supported = cam_cpas_is_feature_supported(CAM_CPAS_PP_FUSE,
+		CAM_CPAS_HW_IDX_ANY, NULL);
 
 	for (i = 0; i < ARRAY_SIZE(cam_component_platform_drivers); i++) {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
@@ -582,9 +586,20 @@ int camera_component_match_add_drivers(struct device *master_dev,
 			start_dev, drv_ptr, &camera_platform_compare_dev))) {
 			put_device(start_dev);
 			pdev = to_platform_device(match_dev);
-			CAM_DBG(CAM_UTIL, "Adding matched component:%s", pdev->name);
-			component_match_add(master_dev, match_list,
-				camera_component_compare_dev, match_dev);
+
+			if (!pp_supported &&
+				(strnstr(pdev->name, "qcom,pp-cdm", strlen(pdev->name)) ||
+				strnstr(pdev->name, "qcom,cam-cpp", strlen(pdev->name)) ||
+				strnstr(pdev->name, "qcom,cpp", strlen(pdev->name)))) {
+				CAM_DBG(CAM_UTIL,
+					"PP not supported, skipping matched component:%s",
+					pdev->name);
+			} else {
+				CAM_DBG(CAM_UTIL, "Adding matched component:%s", pdev->name);
+				component_match_add(master_dev, match_list,
+					camera_component_compare_dev, match_dev);
+			}
+
 			start_dev = match_dev;
 		}
 		put_device(start_dev);

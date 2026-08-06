@@ -13,25 +13,30 @@
 
 #define CAM_ISP_HW_NUM_MAX                       8
 
+#define CAM_ISP_IN_SENSOR_ID_UNKNOWN             0xdeadbeef
+#define CAM_IFE_STREAM_GRP_INDEX_NONE            0xdeadbeef
+
 /**
  * struct cam_isp_hw_mgr_ctx - common acquired context for managers
  *
- * @worker_ctx:            associated worker
- * @event_cb:              call back interface to ISP context. Set during
- *                         acquire device
- * @cb_priv:               first argument for the call back function
- *                         set during acquire device
- * @mini_dump_cb:          Callback for mini dump
- * @sec_pf_evt_cb:         Callback interface to ISP context for CDM page fault
- *                         set during device acquire
+ * @worker_ctx:             associated worker
+ * @event_cb:               call back interface to ISP context. Set during
+ *                          acquire device
+ * @cb_priv:                first argument for the call back function
+ *                          set during acquire device
+ * @mini_dump_cb:           Callback for mini dump
+ * @sec_pf_evt_cb:          Callback interface to ISP context for CDM page fault
+ *                          set during device acquire
+ * @virtual_rdi_mapping_cb: Callback query for virtual rdi mapping
  *
  */
 struct cam_isp_hw_mgr_ctx {
-	void                           *worker_ctx;
-	cam_hw_event_cb_func            event_cb;
-	void                           *cb_priv;
-	cam_ctx_mini_dump_cb_func       mini_dump_cb;
-	cam_hw_pagefault_cb_func        sec_pf_evt_cb;
+	void                                  *worker_ctx;
+	cam_hw_event_cb_func                   event_cb;
+	void                                  *cb_priv;
+	cam_ctx_mini_dump_cb_func              mini_dump_cb;
+	cam_hw_pagefault_cb_func               sec_pf_evt_cb;
+	cam_hw_get_virtual_rdi_mapping_cb_func virtual_rdi_mapping_cb;
 };
 
 /**
@@ -47,7 +52,7 @@ struct cam_isp_hw_mgr_ctx {
  *
  */
 struct cam_isp_hw_mgr {
-	void                           *worker_pool[CAM_CTX_MAX];
+	void                           *worker_pool[CAM_IFE_CTX_MAX];
 	dma_addr_t                      scratch_buf_addr;
 	int                             img_iommu_hdl;
 	int                             img_iommu_hdl_secure;
@@ -92,6 +97,9 @@ struct cam_isp_framehdr_buf_done {
  * @is_dual_isp          is dual isp hw resource
  * @is_secure            informs whether the resource is in secure mode or not
  * @num_children:        number of the child resource node.
+ * @vc:                  input virtual channel number
+ * @dt:                  input data type number
+ * @linked:              Indicates if this hw res to linked to any ife context
  * @hw_ctxt_id:          HW context ID mask corresponding to this resource
  * @comp_grp_id:         Composite group ID corresponding to this resource
  * @use_wm_pack:         Flag to indicate if WM is to be used for packing
@@ -107,12 +115,14 @@ struct cam_isp_hw_mgr_res {
 	uint32_t                         is_dual_isp;
 	uint32_t                         is_secure;
 	uint32_t                         num_children;
+	uint32_t                         vc;
+	uint32_t                         dt;
 	uint32_t                         hw_ctxt_id_mask;
 	uint32_t                         comp_grp_id;
+	bool                             linked;
 	bool                             use_wm_pack;
 	bool                             mc_based;
 };
-
 
 /**
  * struct cam_isp_ctx_base_info - Base hardware information for the context

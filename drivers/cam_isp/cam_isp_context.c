@@ -90,6 +90,8 @@ static const char *__cam_isp_evt_val_to_type(
 		return "APPLY";
 	case CAM_ISP_CTX_EVENT_EPOCH:
 		return "EPOCH";
+	case CAM_ISP_CTX_EVENT_EPOCH1:
+		return "EPOCH1";
 	case CAM_ISP_CTX_EVENT_RUP:
 		return "RUP";
 	case CAM_ISP_CTX_EVENT_BUFDONE:
@@ -98,6 +100,8 @@ static const char *__cam_isp_evt_val_to_type(
 		return "SHUTTER_NOTIFICATION";
 	case CAM_ISP_CTX_EVENT_FLUSH:
 		return "FLUSH";
+	case CAM_ISP_CTX_EVENT_SHUTTER_DEFAULT:
+		return "SHUTTER_DEFAULT";
 	default:
 		return "CAM_ISP_EVENT_INVALID";
 	}
@@ -583,10 +587,12 @@ static void __cam_isp_ctx_update_event_record(
 	}
 	switch (event) {
 	case CAM_ISP_CTX_EVENT_EPOCH:
+	case CAM_ISP_CTX_EVENT_EPOCH1:
 	case CAM_ISP_CTX_EVENT_RUP:
 	case CAM_ISP_CTX_EVENT_BUFDONE:
 	case CAM_ISP_CTX_EVENT_SHUTTER:
 	case CAM_ISP_CTX_EVENT_FLUSH:
+	case CAM_ISP_CTX_EVENT_SHUTTER_DEFAULT:
 		break;
 	case CAM_ISP_CTX_EVENT_SUBMIT:
 	case CAM_ISP_CTX_EVENT_APPLY:
@@ -616,7 +622,7 @@ static void __cam_isp_ctx_update_event_record(
 		return;
 	/* Update event specific data */
 	ctx_isp->dbg_monitors.event_record[event][iterator].event_type = event;
-	if (event == CAM_ISP_CTX_EVENT_SHUTTER) {
+	if ((event == CAM_ISP_CTX_EVENT_SHUTTER) || (event == CAM_ISP_CTX_EVENT_SHUTTER_DEFAULT)) {
 		ctx_isp->dbg_monitors.event_record[event][iterator].req_id =
 			((struct shutter_event *)event_data)->req_id;
 		ctx_isp->dbg_monitors.event_record[event][iterator].event.shutter_event.req_id =
@@ -710,7 +716,9 @@ static int __cam_isp_ctx_print_event_record(struct cam_isp_context *ctx_isp)
 				CAM_WARN(CAM_ISP, "Overshooting buffer length %llu", len);
 				break;
 			}
-			if (record->event_type != CAM_ISP_CTX_EVENT_SHUTTER)
+
+			if ((record->event_type != CAM_ISP_CTX_EVENT_SHUTTER) &&
+				(record->event_type != CAM_ISP_CTX_EVENT_SHUTTER_DEFAULT))
 				len += scnprintf(buf + len, CAM_ISP_CONTEXT_DBG_BUF_LEN - len,
 					"%llu[%lld:%06ld] ", record->req_id, ts.tv_sec,
 					ts.tv_nsec / NSEC_PER_USEC);
@@ -2357,8 +2365,12 @@ static void __cam_isp_ctx_send_sof_boot_timestamp(
 			"Error in notifying the boot time for req id:%lld",
 			request_id);
 
-	__cam_isp_ctx_update_event_record(ctx_isp,
-		CAM_ISP_CTX_EVENT_SHUTTER, NULL, shutter_event);
+	if (shutter_event->req_id)
+		__cam_isp_ctx_update_event_record(ctx_isp,
+			CAM_ISP_CTX_EVENT_SHUTTER, NULL, shutter_event);
+	else
+		__cam_isp_ctx_update_event_record(ctx_isp,
+			CAM_ISP_CTX_EVENT_SHUTTER_DEFAULT, NULL, shutter_event);
 }
 
 static void __cam_isp_ctx_send_unified_timestamp(
@@ -2394,8 +2406,13 @@ static void __cam_isp_ctx_send_unified_timestamp(
 		CAM_ERR(CAM_ISP,
 			"Error in notifying the sof and boot time for req id:%lld",
 			request_id);
-	__cam_isp_ctx_update_event_record(ctx_isp,
-		CAM_ISP_CTX_EVENT_SHUTTER, NULL, shutter_event);
+
+	if (shutter_event->req_id)
+		__cam_isp_ctx_update_event_record(ctx_isp,
+			CAM_ISP_CTX_EVENT_SHUTTER, NULL, shutter_event);
+	else
+		__cam_isp_ctx_update_event_record(ctx_isp,
+			CAM_ISP_CTX_EVENT_SHUTTER_DEFAULT, NULL, shutter_event);
 }
 
 static void __cam_isp_ctx_send_sof_timestamp_frame_header(
@@ -4417,6 +4434,15 @@ static int __cam_isp_ctx_reg_upd_in_epoch_bubble_state(
 
 			__cam_isp_ctx_send_sof_timestamp(ctx_isp, req->request_id,
 				CAM_REQ_MGR_SOF_EVENT_SUCCESS);
+			__cam_isp_ctx_update_event_record(ctx_isp,
+				CAM_ISP_CTX_EVENT_RUP, req, NULL);
+		} else {
+			CAM_ERR(CAM_ISP,
+				"unexpected active req list is empty ctx:%u Substate[%s] for frame_id:%lld",
+				ctx_isp->base->ctx_id, __cam_isp_ctx_substate_val_to_type(
+				ctx_isp->substate_activated), ctx_isp->frame_id);
+			__cam_isp_ctx_update_event_record(ctx_isp, CAM_ISP_CTX_EVENT_RUP,
+				NULL, NULL);
 		}
 	} else {
 		if (!atomic_read(&ctx_isp->last_applied_default) ||
@@ -4503,8 +4529,8 @@ static int __cam_isp_ctx_reg_upd_in_applied_state(
 	 */
 	ctx_isp->substate_activated = CAM_ISP_CTX_ACTIVATED_EPOCH;
 	CAM_DBG(CAM_ISP, "next Substate[%s], ctx %u, link: 0x%x",
-		__cam_isp_ctx_substate_val_to_type(ctx_isp->substate_activated),
-		ctx->ctx_id, ctx->link_hdl);
+		__cam_isp_ctx_substate_val_to_type(
+		ctx_isp->substate_activated), ctx->ctx_id, ctx->link_hdl);
 
 	if (request_id)
 		ctx_isp->reported_req_id = request_id;
@@ -4535,6 +4561,31 @@ static int __cam_isp_ctx_notify_sof_in_activated_state(
 	if (!evt_data) {
 		CAM_ERR(CAM_ISP, "invalid event data");
 		return -EINVAL;
+	}
+
+	/*
+	 * On the first SOF after stream-on, send the first SOF boot timestamp
+	 * to CRM, which forwards it to the sensor so the sensor can measure the
+	 * stream-on to first-SOF latency. The notify is sent through CRM's
+	 * worker (asynchronously) because this runs in the SOF tasklet (atomic)
+	 * context holding ctx->lock, while the sensor's event handler may sleep.
+	 */
+	if ((ctx_isp->frame_id == 1) && ctx->ctx_crm_intf &&
+		ctx->ctx_crm_intf->notify_msg) {
+		struct cam_req_mgr_notify_msg msg = {0};
+
+		msg.link_hdl = ctx->link_hdl;
+		msg.dev_hdl = ctx->dev_hdl;
+		msg.msg_type = CAM_REQ_MGR_MSG_FIRST_SOF_TS;
+		msg.u.first_sof_info.first_sof_boot_ts = ctx_isp->boot_timestamp;
+
+		rc = ctx->ctx_crm_intf->notify_msg(&msg);
+		if (rc) {
+			CAM_WARN(CAM_ISP,
+				"Failed to notify first SOF ts to CRM ctx: %u link: 0x%x rc: %d",
+				ctx->ctx_id, ctx->link_hdl, rc);
+			rc = 0;
+		}
 	}
 
 	ctx_isp->frame_id_meta = epoch_done_event_data->frame_id_meta;
@@ -4656,15 +4707,29 @@ notify_only:
 		 */
 		ctx_isp->flags.early_apply_triggered = epoch_done_event_data->start_early_apply;
 
-		list_for_each_entry(req, &ctx->active_req_list, list) {
+		if (!list_empty(&ctx->active_req_list)) {
+			req = list_first_entry(&ctx->active_req_list, struct cam_ctx_request, list);
 			req_isp = (struct cam_isp_ctx_req *) req->req_priv;
 			if ((!req_isp->bubble_detected) &&
 				(req->request_id > ctx_isp->reported_req_id)) {
 				request_id = req->request_id;
-				__cam_isp_ctx_update_event_record(ctx_isp,
-					CAM_ISP_CTX_EVENT_EPOCH, req, NULL);
-				break;
+				CAM_WARN(CAM_ISP,
+					"reported req id has not updated at RUP for request_id: %lld ctx: %u, link hdl: 0x%x last updated reported_req_id: %lld",
+					request_id, ctx->ctx_id, ctx->link_hdl,
+					ctx_isp->reported_req_id);
 			}
+		}
+
+		if (!list_empty(&ctx->active_req_list) && !req_isp->bubble_detected) {
+			if ((ctx_isp->flags.is_early_apply_enabled &&
+				!epoch_done_event_data->start_early_apply) ||
+				!ctx_isp->flags.is_early_apply_enabled)
+				__cam_isp_ctx_update_event_record(ctx_isp, CAM_ISP_CTX_EVENT_EPOCH,
+					req, NULL);
+			else if (ctx_isp->flags.is_early_apply_enabled &&
+				epoch_done_event_data->start_early_apply)
+				__cam_isp_ctx_update_event_record(ctx_isp, CAM_ISP_CTX_EVENT_EPOCH1,
+					req, NULL);
 		}
 
 		if (ctx_isp->substate_activated == CAM_ISP_CTX_ACTIVATED_BUBBLE)
@@ -4887,6 +4952,11 @@ static int __cam_isp_ctx_epoch_in_applied(struct cam_isp_context *ctx_isp,
 		return 0;
 	}
 
+	if (!list_empty(&ctx->wait_req_list)) {
+		req = list_first_entry(&ctx->wait_req_list, struct cam_ctx_request, list);
+		__cam_isp_ctx_update_event_record(ctx_isp, CAM_ISP_CTX_EVENT_EPOCH, req, NULL);
+	}
+
 	if (ctx_isp->flags.bubble_recover_dis && !ctx_isp->flags.sfe_en) {
 		/*
 		 * Early epoch opens the apply window; being in APPLIED here is
@@ -5025,13 +5095,6 @@ static int __cam_isp_ctx_epoch_in_applied(struct cam_isp_context *ctx_isp,
 	 */
 	__cam_isp_ctx_handle_deferred_buf_done_in_bubble(
 		ctx_isp, req);
-
-	/*
-	 * Update the record before req pointer to
-	 * other invalid req.
-	 */
-	__cam_isp_ctx_update_event_record(ctx_isp,
-		CAM_ISP_CTX_EVENT_EPOCH, req, NULL);
 
 	/*
 	 * Get the req again from active_req_list in case
@@ -5225,6 +5288,7 @@ static int __cam_isp_ctx_epoch_in_bubble_applied(
 
 	req = list_first_entry(&ctx->wait_req_list, struct cam_ctx_request,
 		list);
+	__cam_isp_ctx_update_event_record(ctx_isp, CAM_ISP_CTX_EVENT_EPOCH, req, NULL);
 	req_isp = (struct cam_isp_ctx_req *)req->req_priv;
 	req_isp->bubble_detected = true;
 	CAM_INFO_RATE_LIMIT(CAM_ISP, "Ctx:%u link: 0x%x Report Bubble flag %d req id:%lld",
@@ -7736,6 +7800,145 @@ static inline void __cam_isp_ctx_reset_fcg_tracker(
 		ctx->ctx_id, ctx->link_hdl);
 }
 
+static int cam_isp_ctx_flush_affected_ctx_req_list(
+	struct cam_context               *ctx,
+	struct cam_req_mgr_flush_request *flush_req)
+{
+	int rc;
+	struct cam_isp_context           *ctx_isp =
+		(struct cam_isp_context *) ctx->ctx_priv;
+	struct cam_ctx_request            *req;
+	struct cam_req_mgr_timer_notify   timer;
+
+	spin_lock_bh(&ctx->lock);
+	rc = __cam_isp_ctx_flush_req(ctx, &ctx->pending_req_list, flush_req);
+
+	if (!list_empty(&ctx->wait_req_list)) {
+		req = list_first_entry(&ctx->wait_req_list, struct cam_ctx_request, list);
+		ctx->last_flush_req = req->request_id;
+		rc = __cam_isp_ctx_flush_req(ctx, &ctx->wait_req_list,
+			flush_req);
+	}
+
+	if (!list_empty(&ctx->active_req_list)) {
+		if (!ctx->last_flush_req) {
+			req = list_last_entry(&ctx->active_req_list, struct cam_ctx_request, list);
+			ctx->last_flush_req = req->request_id;
+		}
+		rc = __cam_isp_ctx_flush_req(ctx, &ctx->active_req_list,
+			flush_req);
+	}
+
+	CAM_DBG(CAM_ISP, "Last request id to flush is %lld, ctx_id: %u",
+		flush_req->req_id, ctx->ctx_id);
+
+	ctx_isp->active_req_cnt = 0;
+	ctx_isp->bubble_frame_cnt = 0;
+	spin_unlock_bh(&ctx->lock);
+
+	__cam_isp_ctx_trigger_reg_dump(CAM_HW_MGR_CMD_REG_DUMP_ON_FLUSH, ctx, NULL);
+
+	if (ctx->ctx_crm_intf && ctx->ctx_crm_intf->notify_timer) {
+		timer.link_hdl = ctx->link_hdl;
+		timer.dev_hdl = ctx->dev_hdl;
+		timer.state = false;
+		ctx->ctx_crm_intf->notify_timer(&timer);
+	}
+
+	atomic_set(&ctx_isp->process_bubble, 0);
+	atomic_set(&ctx_isp->rxd_epoch, 0);
+	atomic_set(&ctx_isp->internal_recovery_set, 0);
+	atomic_set(&ctx_isp->flush_in_progress, 0);
+
+	return rc;
+}
+
+static int cam_isp_ctx_flush_all_affected_ctx_stream_grp(
+	struct cam_context               *ctx,
+	struct cam_req_mgr_flush_request *flush_req,
+	enum cam_isp_ctx_flush_event      cmd_type)
+{
+	int                               rc = 0;
+	struct cam_context               *active_ctx = NULL;
+	struct cam_isp_context           *ctx_isp = NULL;
+	struct cam_hw_cmd_args            hw_cmd_args;
+	struct cam_isp_hw_cmd_args        isp_hw_cmd_args;
+	int                               stream_grp_cfg_index;
+	struct cam_isp_hw_active_hw_ctx   active_hw_ctx;
+	int active_hw_ctx_cnt;
+	int i;
+
+	hw_cmd_args.ctxt_to_hw_map = ctx->ctxt_to_hw_map;
+	hw_cmd_args.cmd_type = CAM_HW_MGR_CMD_INTERNAL;
+	isp_hw_cmd_args.cmd_type = CAM_ISP_HW_MGR_GET_ACTIVE_HW_CTX_CNT;
+	isp_hw_cmd_args.u.active_hw_ctx.hw_ctx_cnt = 0;
+
+	hw_cmd_args.u.internal_args = (void *)&isp_hw_cmd_args;
+	rc = ctx->hw_mgr_intf->hw_cmd(ctx->hw_mgr_intf->hw_mgr_priv,
+		&hw_cmd_args);
+	if (rc) {
+		CAM_ERR(CAM_ISP,
+			"Failed to get active hw ctx count rc:%d ctx:%u link:0x%x",
+			rc, ctx->ctx_id, ctx->link_hdl);
+		return rc;
+	}
+
+	active_hw_ctx_cnt = isp_hw_cmd_args.u.active_hw_ctx.hw_ctx_cnt;
+	stream_grp_cfg_index = isp_hw_cmd_args.u.active_hw_ctx.stream_grp_cfg_index;
+	CAM_DBG(CAM_ISP, "active hw context count :%d stream_grp_cfg_index :%u",
+		active_hw_ctx_cnt, stream_grp_cfg_index);
+
+	active_hw_ctx.stream_grp_cfg_index = stream_grp_cfg_index;
+	active_hw_ctx.index = 0;
+
+	hw_cmd_args.ctxt_to_hw_map = ctx->ctxt_to_hw_map;
+	hw_cmd_args.cmd_type = CAM_HW_MGR_CMD_INTERNAL;
+	isp_hw_cmd_args.cmd_type = CAM_ISP_HW_MGR_GET_HW_CTX;
+	isp_hw_cmd_args.cmd_data = &active_hw_ctx;
+
+	for (i = 0; i < active_hw_ctx_cnt; i++) {
+		hw_cmd_args.u.internal_args = (void *)&isp_hw_cmd_args;
+		isp_hw_cmd_args.u.ptr = NULL;
+		rc = ctx->hw_mgr_intf->hw_cmd(ctx->hw_mgr_intf->hw_mgr_priv,
+			&hw_cmd_args);
+		if (rc) {
+			CAM_ERR(CAM_ISP,
+				"Failed to get active hw ctx rc:%d idx:%d grp_idx:%d",
+				rc, i, stream_grp_cfg_index);
+			return rc;
+		}
+
+		active_ctx = (struct cam_context *)isp_hw_cmd_args.u.ptr;
+		if (!active_ctx) {
+			CAM_WARN(CAM_ISP,
+				"NULL active hw ctx idx:%d grp_idx:%d",
+				i, stream_grp_cfg_index);
+			continue;
+		}
+
+		if (active_ctx->ctx_id == ctx->ctx_id)
+			continue;
+
+		ctx_isp = (struct cam_isp_context *)active_ctx->ctx_priv;
+
+		switch (cmd_type) {
+		case CAM_ISP_CTX_FLUSH_AFFECTED_CTX_SET_FLUSH_IN_PROGRESS:
+			atomic_set(&ctx_isp->flush_in_progress, 1);
+			break;
+		case CAM_ISP_CTX_FLUSH_AFFECTED_CTX_REQ_LIST:
+			rc = cam_isp_ctx_flush_affected_ctx_req_list(active_ctx, flush_req);
+			if (rc)
+				return rc;
+			break;
+		default:
+			CAM_ERR(CAM_ISP, "invalid flush event cmd type: %d", cmd_type);
+			return -EINVAL;
+		}
+	}
+
+	return 0;
+}
+
 static int __cam_isp_ctx_flush_req_in_top_state(
 	struct cam_context               *ctx,
 	struct cam_req_mgr_flush_request *flush_req)
@@ -7764,6 +7967,16 @@ static int __cam_isp_ctx_flush_req_in_top_state(
 		ctx_isp->substate_activated = CAM_ISP_CTX_ACTIVATED_HALT;
 		spin_unlock_bh(&ctx->lock);
 
+		if (ctx_isp->flags.per_port_en) {
+			atomic_set(&ctx_isp->flush_in_progress, 1);
+			rc = cam_isp_ctx_flush_all_affected_ctx_stream_grp(ctx, flush_req,
+				CAM_ISP_CTX_FLUSH_AFFECTED_CTX_SET_FLUSH_IN_PROGRESS);
+			if (rc)
+				CAM_ERR(CAM_ISP,
+					"Failed to set flush status for other active HW ctx, rc: %d ctx_id:%u link: 0x%x",
+					rc, ctx->ctx_id, ctx->link_hdl);
+		}
+
 		CAM_INFO(CAM_ISP, "Last request id to flush is %lld, ctx_id:%u link: 0x%x",
 			flush_req->req_id, ctx->ctx_id, ctx->link_hdl);
 		ctx->last_flush_req = flush_req->req_id;
@@ -7781,11 +7994,9 @@ static int __cam_isp_ctx_flush_req_in_top_state(
 		if (rc)
 			CAM_ERR(CAM_ISP, "Failed to stop HW in Flush rc: %d, ctx_id:%u link: 0x%x",
 				rc, ctx->ctx_id, ctx->link_hdl);
-
-		CAM_INFO(CAM_ISP, "Stop HW complete. Reset HW next.Ctx_id:%u link: 0x%x",
-			 ctx->ctx_id, ctx->link_hdl);
-		CAM_DBG(CAM_ISP, "Flush wait and active lists, ctx_id:%u link: 0x%x",
-			 ctx->ctx_id, ctx->link_hdl);
+		else
+			CAM_INFO(CAM_ISP, "Stop HW complete. Ctx_id:%u link: 0x%x",
+				ctx->ctx_id, ctx->link_hdl);
 
 		if (ctx->ctx_crm_intf && ctx->ctx_crm_intf->notify_timer) {
 			timer.link_hdl = ctx->link_hdl;
@@ -7794,6 +8005,8 @@ static int __cam_isp_ctx_flush_req_in_top_state(
 			ctx->ctx_crm_intf->notify_timer(&timer);
 		}
 
+		CAM_DBG(CAM_ISP, "Flush wait and active lists, ctx_id:%u link: 0x%x",
+			 ctx->ctx_id, ctx->link_hdl);
 		spin_lock_bh(&ctx->lock);
 		if (!list_empty(&ctx->wait_req_list))
 			__cam_isp_ctx_flush_req(ctx, &ctx->wait_req_list,
@@ -7805,6 +8018,13 @@ static int __cam_isp_ctx_flush_req_in_top_state(
 
 		ctx_isp->active_req_cnt = 0;
 		spin_unlock_bh(&ctx->lock);
+
+		if (ctx_isp->flags.per_port_en) {
+			rc = cam_isp_ctx_flush_all_affected_ctx_stream_grp(ctx, flush_req,
+				CAM_ISP_CTX_FLUSH_AFFECTED_CTX_REQ_LIST);
+			if (rc)
+				CAM_ERR(CAM_ISP, "Failed to flush other active HW ctx rc: %d", rc);
+		}
 
 		reset_args.ctxt_to_hw_map = ctx_isp->hw_ctx;
 		rc = ctx->hw_mgr_intf->hw_reset(ctx->hw_mgr_intf->hw_mgr_priv,
@@ -7836,6 +8056,7 @@ end:
 	atomic_set(&ctx_isp->process_bubble, 0);
 	atomic_set(&ctx_isp->rxd_epoch, 0);
 	atomic_set(&ctx_isp->internal_recovery_set, 0);
+	atomic_set(&ctx_isp->flush_in_progress, 0);
 	return rc;
 }
 
@@ -8041,21 +8262,23 @@ static int __cam_isp_ctx_rdi_only_sof_in_applied_state(
 	struct cam_isp_context *ctx_isp, void *evt_data)
 {
 	struct cam_isp_hw_sof_event_data      *sof_event_data = evt_data;
+	struct cam_context                    *ctx = ctx_isp->base;
 
 	if (!evt_data) {
-		CAM_ERR(CAM_ISP, "in valid sof event data");
+		CAM_ERR(CAM_ISP, "ctx:%d in valid sof event data", ctx->ctx_id);
 		return -EINVAL;
 	}
 
 	__cam_isp_ctx_update_sof_ts_util(sof_event_data, ctx_isp);
 
-	CAM_DBG(CAM_ISP, "frame id: %lld time stamp:0x%llx",
-		ctx_isp->frame_id, ctx_isp->sof_timestamp_val);
+	CAM_DBG(CAM_ISP, "ctx:%d frame id: %lld time stamp:0x%llx",
+		ctx->ctx_id, ctx_isp->frame_id, ctx_isp->sof_timestamp_val);
 
 	ctx_isp->substate_activated = CAM_ISP_CTX_ACTIVATED_BUBBLE_APPLIED;
-	CAM_DBG(CAM_ISP, "next Substate[%s]",
+	CAM_DBG(CAM_ISP, "ctx:%d next Substate[%s]",
+		ctx->ctx_id,
 		__cam_isp_ctx_substate_val_to_type(
-		ctx_isp->substate_activated));
+			ctx_isp->substate_activated));
 
 	return 0;
 }
@@ -8082,15 +8305,17 @@ static int __cam_isp_ctx_rdi_only_sof_in_bubble_applied(
 	 * the previous sof time stamp that got captured in the
 	 * sof in applied state.
 	 */
-	CAM_DBG(CAM_ISP, "frame id: %lld time stamp:0x%llx, ctx_idx: %u, link: 0x%x",
-		ctx_isp->frame_id, ctx_isp->sof_timestamp_val, ctx->ctx_id, ctx->link_hdl);
+	CAM_DBG(CAM_ISP, "ctx:%d frame id: %lld time stamp:0x%llx, ctx_idx: %u, link: 0x%x",
+		ctx->ctx_id, ctx_isp->frame_id, ctx_isp->sof_timestamp_val,
+		ctx->ctx_id, ctx->link_hdl);
 	__cam_isp_ctx_send_sof_timestamp(ctx_isp, request_id,
 		CAM_REQ_MGR_SOF_EVENT_SUCCESS);
 
 	__cam_isp_ctx_update_sof_ts_util(sof_event_data, ctx_isp);
 
-	CAM_DBG(CAM_ISP, "frame id: %lld time stamp:0x%llx, ctx_idx: %u, link: 0x%x",
-		ctx_isp->frame_id, ctx_isp->sof_timestamp_val, ctx->ctx_id, ctx->link_hdl);
+	CAM_DBG(CAM_ISP, "ctx:%d frame id: %lld time stamp:0x%llx, ctx_idx: %u, link: 0x%x",
+		ctx->ctx_id, ctx_isp->frame_id, ctx_isp->sof_timestamp_val,
+		ctx->ctx_id, ctx->link_hdl);
 
 	if (list_empty(&ctx->wait_req_list)) {
 		/*
@@ -9505,15 +9730,18 @@ static int __cam_isp_ctx_acquire_dev_in_available(struct cam_context *ctx,
 	ctx_isp->flags.split_acquire = false;
 	ctx->ctxt_to_hw_map = param.ctxt_to_hw_map;
 	ctx_isp->flags.bubble_recover_dis = isp_hw_cmd_args.u.ctx_info.bubble_recover_dis;
+	ctx_isp->flags.per_port_en = isp_hw_cmd_args.u.ctx_info.is_per_port_en;
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.req_fence_monitor_head, -1);
 	for (i = 0; i < CAM_ISP_CTX_EVENT_MAX; i++)
 		atomic64_set(&ctx_isp->dbg_monitors.event_record_head[i], -1);
 
-	CAM_INFO(CAM_ISP, "Ctx_type: %u, ctx_id: %u, hw_mgr_ctx: %u bubble_recover %d",
+	CAM_INFO(CAM_ISP,
+		"Ctx_type: %u, ctx_id: %u, hw_mgr_ctx: %u bubble_recover %d per_port_en %d",
 		isp_hw_cmd_args.u.ctx_info.type, ctx->ctx_id, param.hw_mgr_ctx_id,
-		isp_hw_cmd_args.u.ctx_info.bubble_recover_dis);
+		isp_hw_cmd_args.u.ctx_info.bubble_recover_dis,
+		isp_hw_cmd_args.u.ctx_info.is_per_port_en);
 	CAM_MEM_FREE(isp_res);
 	isp_res = NULL;
 
@@ -10066,6 +10294,7 @@ static int __cam_isp_ctx_acquire_hw_v2(struct cam_context *ctx,
 	ctx->ctxt_to_hw_map = param.ctxt_to_hw_map;
 	ctx->hw_mgr_ctx_id = param.hw_mgr_ctx_id;
 	ctx_isp->flags.bubble_recover_dis = isp_hw_cmd_args.u.ctx_info.bubble_recover_dis;
+	ctx_isp->flags.per_port_en = isp_hw_cmd_args.u.ctx_info.is_per_port_en;
 
 	snprintf(ctx->ctx_id_string, sizeof(ctx->ctx_id_string),
 		"%s_ctx[%d]_hwmgrctx[%d]_hwidx[0x%x]",
@@ -10076,9 +10305,9 @@ static int __cam_isp_ctx_acquire_hw_v2(struct cam_context *ctx,
 
 	trace_cam_context_state("ISP", ctx);
 	CAM_INFO(CAM_ISP,
-		"Acquire success: session_hdl 0x%xs ctx_type %d ctx %u link: 0x%x hw_mgr_ctx: %u",
+		"Acquire success: session_hdl 0x%xs ctx_type %d ctx %u link: 0x%x hw_mgr_ctx: %u per_port_en %d",
 		ctx->session_hdl, isp_hw_cmd_args.u.ctx_info.type, ctx->ctx_id, ctx->link_hdl,
-		param.hw_mgr_ctx_id);
+		param.hw_mgr_ctx_id, ctx_isp->flags.per_port_en);
 	CAM_MEM_FREE(acquire_hw_info);
 	return rc;
 
@@ -10390,6 +10619,7 @@ static inline void __cam_isp_context_reset_ctx_params(
 	atomic_set(&ctx_isp->process_bubble, 0);
 	atomic_set(&ctx_isp->rxd_epoch, 0);
 	atomic_set(&ctx_isp->internal_recovery_set, 0);
+	atomic_set(&ctx_isp->flush_in_progress, 0);
 	ctx_isp->frame_id = 0;
 	ctx_isp->sof_timestamp_val = 0;
 	ctx_isp->boot_timestamp = 0;

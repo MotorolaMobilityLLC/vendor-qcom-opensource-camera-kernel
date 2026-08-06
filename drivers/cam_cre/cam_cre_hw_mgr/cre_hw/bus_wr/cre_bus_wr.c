@@ -73,9 +73,14 @@ static int cam_cre_bus_wr_reg_set_update(struct cam_cre_hw *cam_cre_hw_info,
 	int i;
 	uint32_t num_reg_set;
 	struct cre_reg_set *wr_reg_set;
-	struct cam_cre_dev_reg_set_update *reg_set_upd_cmd =
-		(struct cam_cre_dev_reg_set_update *)data;
+	struct cam_cre_dev_reg_set_update *reg_set_upd_cmd;
 
+	if (!data) {
+		CAM_ERR(CAM_CRE, "Invalid data parameter");
+		return -EINVAL;
+	}
+
+	reg_set_upd_cmd = (struct cam_cre_dev_reg_set_update *)data;
 	num_reg_set = reg_set_upd_cmd->cre_reg_buf.num_wr_reg_set;
 	wr_reg_set = reg_set_upd_cmd->cre_reg_buf.wr_reg_set;
 

@@ -44,12 +44,14 @@ project_configs = select({
         "CONFIG_SPECTRA_PP=y",
         "CONFIG_NRT_MAP_WORKER_KTHREAD=y",
         "CONFIG_SPECTRA_QCOM_IOMMU_FAULT_HANDLER=y",
+        "CONFIG_SPECTRA_CAMERA_DEFERRED_INIT=y",
     ],
     ":art16k": dependency_config + [
         "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
         "CONFIG_SPECTRA_PP=y",
         "CONFIG_NRT_MAP_WORKER_KTHREAD=y",
         "CONFIG_SPECTRA_QCOM_IOMMU_FAULT_HANDLER=y",
+        "CONFIG_SPECTRA_CAMERA_DEFERRED_INIT=y",
      ],
     ":chora": [
         "CONFIG_SPECTRA_CRE=y",

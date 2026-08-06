@@ -8,6 +8,12 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_compat.h"
 
+/*
+ * Locally disable deferred-init in the sync driver until its functional
+ * changes are validated. req_mgr still consumes the flag from defconfig.
+ */
+#undef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
+
 extern unsigned long cam_sync_monitor_mask;
 
 /**

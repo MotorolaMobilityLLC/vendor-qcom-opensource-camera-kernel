@@ -314,6 +314,63 @@ static int cam_i3c_driver_remove(struct i3c_device *client)
 }
 #endif
 
+/**
+ * cam_sensor_init_streamon_resources - Initialize hrtimer and worker for
+ *   deferred stream-on support.
+ *
+ * Sets up the hrtimer and creates the worker context used to defer
+ * stream-on to an expected timestamp.  On worker-init or payload-bind
+ * failure it cleans up both the worker and the timer and returns the
+ * error code, which blocks the sensor bind (and thus camera startup).
+ */
+static int cam_sensor_init_streamon_resources(struct cam_sensor_ctrl_t *s_ctrl,
+	struct cam_hw_soc_info *soc_info)
+{
+	int rc = 0, i;
+	char buf[64];
+	struct cam_worker_wrapper_init_args worker_init_args = {0};
+
+	/*
+	 * Use BOOTTIME to match the clock used for the expected/current
+	 * timestamps (ktime_get_boottime_ns) from which the relative deferral
+	 * delta is computed.
+	 */
+	hrtimer_setup(&s_ctrl->streamon_timer, cam_sensor_streamon_timer_func,
+		CLOCK_BOOTTIME, HRTIMER_MODE_REL);
+
+	snprintf(buf, sizeof(buf), "stream-on-worker-%x", soc_info->index);
+	worker_init_args.name = buf;
+	worker_init_args.num_tasks = CAM_SENSOR_STREAMON_WORKER_NUM_TASK;
+	worker_init_args.max_active = 0;
+	worker_init_args.in_irq = WORKER_USAGE_IRQ;
+	worker_init_args.flag = (CAM_WORKER_FLAG_HIGHPRI | CAM_WORKER_FLAG_SERIAL);
+	worker_init_args.priv_data = NULL;
+	worker_init_args.index = 0;
+	worker_init_args.worker_ctx_priv = &s_ctrl->streamon_worker_ctx;
+	rc = cam_worker_wrapper_init(&worker_init_args, WORKER_CLASS_NRT);
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "Unable to create worker for sensor:%d",
+			soc_info->index);
+		hrtimer_cancel(&s_ctrl->streamon_timer);
+		return rc;
+	}
+
+	for (i = 0; i < CAM_SENSOR_STREAMON_WORKER_NUM_TASK; i++) {
+		rc = cam_worker_wrapper_payload_bind(
+			s_ctrl->streamon_worker_ctx, s_ctrl, i);
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR,
+				"sensor:%d Failed to bind payload for task %d",
+				soc_info->index, i);
+			cam_worker_wrapper_deinit(s_ctrl->streamon_worker_ctx);
+			hrtimer_cancel(&s_ctrl->streamon_timer);
+			return rc;
+		}
+	}
+
+	return 0;
+}
+
 static int cam_sensor_i2c_component_bind(struct device *dev,
 	struct device *master_dev, void *data)
 {
@@ -450,6 +507,13 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 	s_ctrl->bridge_intf.ops.process_evt = cam_sensor_process_evt;
 	s_ctrl->bridge_intf.ops.dump_req = cam_sensor_dump_request;
 
+	rc = cam_sensor_init_streamon_resources(s_ctrl, soc_info);
+	if (rc) {
+		CAM_ERR(CAM_SENSOR, "sensor:%d failed to init stream on resource",
+			soc_info->index);
+		goto free_deferred_frame_update;
+	}
+
 	s_ctrl->sensordata->power_info.dev = soc_info->dev;
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
@@ -496,6 +560,8 @@ static void cam_sensor_i2c_component_unbind(struct device *dev,
 	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	cam_sensor_shutdown(s_ctrl);
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
+	cam_worker_wrapper_flush(s_ctrl->streamon_worker_ctx);
+	cam_worker_wrapper_deinit(s_ctrl->streamon_worker_ctx);
 	cam_unregister_subdev(&(s_ctrl->v4l2_dev_str));
 	cam_sensor_util_release_resources(&(s_ctrl->io_master_info), &(s_ctrl->soc_info));
 	CAM_MEM_FREE(s_ctrl->i2c_data.deferred_frame_update);
@@ -700,6 +766,13 @@ static int cam_sensor_component_bind(struct device *dev,
 	s_ctrl->bridge_intf.ops.process_evt = cam_sensor_process_evt;
 	s_ctrl->bridge_intf.ops.dump_req = cam_sensor_dump_request;
 
+	rc = cam_sensor_init_streamon_resources(s_ctrl, soc_info);
+	if (rc) {
+		CAM_ERR(CAM_SENSOR, "sensor:%d failed to init stream on resource",
+			soc_info->index);
+		goto free_deferred_frame_update;
+	}
+
 	s_ctrl->sensordata->power_info.dev = &pdev->dev;
 	platform_set_drvdata(pdev, s_ctrl);
 	s_ctrl->sensor_state = CAM_SENSOR_INIT;
@@ -744,6 +817,8 @@ static void cam_sensor_component_unbind(struct device *dev,
 	mutex_lock(&(s_ctrl->cam_sensor_mutex));
 	cam_sensor_shutdown(s_ctrl);
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
+	cam_worker_wrapper_flush(s_ctrl->streamon_worker_ctx);
+	cam_worker_wrapper_deinit(s_ctrl->streamon_worker_ctx);
 	cam_unregister_subdev(&(s_ctrl->v4l2_dev_str));
 	cam_sensor_util_release_resources(&(s_ctrl->io_master_info), &(s_ctrl->soc_info));
 	CAM_MEM_FREE(s_ctrl->i2c_data.deferred_frame_update);

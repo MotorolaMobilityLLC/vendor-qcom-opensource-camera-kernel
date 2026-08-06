@@ -56,6 +56,7 @@ struct cam_hw_info;
 #define CAM_SW_DEBUG_REG_RD_WR_CPAS_LOG_TYPE_SHIFT 16
 
 #define CAM_COMMON_NS_PER_MS              1000000ULL
+#define CAM_COMMON_NS_PER_US              1000ULL
 
 /* Global Counter has frequency 19.2 Mhz */
 #define GC_FREQUENCY_IN_KHZ  19200

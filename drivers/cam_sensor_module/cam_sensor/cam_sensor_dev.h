@@ -16,6 +16,7 @@
 #include <linux/timer.h>
 #include <linux/kernel.h>
 #include <linux/platform_device.h>
+#include <linux/hrtimer.h>
 #include <media/v4l2-event.h>
 #include <media/v4l2-ioctl.h>
 #include <media/v4l2-subdev.h>
@@ -31,6 +32,10 @@
 #define SENSOR_DRIVER_I2C                          "cam-i2c-sensor"
 #define CAMX_SENSOR_DEV_NAME                       "cam-sensor-driver"
 #define SENSOR_DRIVER_I3C                          "i3c_camera_sensor"
+#define CAM_SENSOR_STREAMON_WORKER_NUM_TASK        1
+
+/* Maximum allowed deferred stream-on time in nanoseconds (200 ms) */
+#define CAM_SENSOR_MAX_DEFERRED_STREAM_ON_TIME     200000000
 
 enum cam_sensor_state_t {
 	CAM_SENSOR_INIT,
@@ -88,90 +93,118 @@ struct cam_sensor_dev_res_info {
 /**
  * struct cam_sensor_ctrl_t: Camera control structure
  *
- * @device_name                 : Sensor device name
  * @pdev                        : Platform device
- * @cam_sensor_mutex            : Sensor mutex
  * @sensordata                  : Sensor board Information
+ * @of_node                     : Of node ptr
+ * @soc_info                    : Soc information
+ * @cam_sensor_mutex            : Sensor mutex
  * @sensor_res                  : Sensor resolution index and other info
  *                                accompanying a mode index switch
  * @io_master_info              : Information about the communication master
- * @sensor_state                : Sensor states
- * @is_probe_succeed            : Probe succeeded or not
- * @id                          : Cell Index
- * @of_node                     : Of node ptr
  * @v4l2_dev_str                : V4L2 device structure
- * @sensor_probe_addr_type      : Sensor probe address type
- * @sensor_probe_data_type      : Sensor probe data type
  * @i2c_data                    : Sensor I2C register settings
  * @sensor_info                 : Sensor query cap structure
  * @bridge_intf                 : Bridge interface structure
+ * @read_buf_list               : Sensor register read cmd buffer handle list
+ * @streamon_timer              : Stream on timer
+ * @streamon_worker_ctx         : Stream on worker ctx
+ * @expected_streamon_time      : Expected stream on time
+ * @additional_defer_time       : Additional defer time
+ * @startup_exp_time            : Sensor MIPI wakeup and initialization time before stream on
+ * @streamon_boot_ts            : Stream-on boot timestamp (CLOCK_BOOTTIME, ns), captured right
+ *                                after the stream-on settings are written, used together with the
+ *                                ISP first SOF boot timestamp to measure the stream-on to first-SOF
+ *                                latency
+ * @latency_excl_startup_sum    : Running sum (ns) of the stream-on to first-SOF latency excluding
+ *                                sensor startup, accumulated across camera open sessions to report
+ *                                a running average. Reset together with the count on overflow.
+ * @latency_excl_startup_cnt    : Number of samples accumulated into @latency_excl_startup_sum
+ * @last_updated_req            : Last updated request id
+ * @last_applied_req            : Last applied request id
+ * @last_applied_done_timestamp : Last applied done timestamp value
+ * @req_table                   : Sensor register read cmd buffer handle list
+ * @sensor_state                : Sensor states
+ * @id                          : Cell Index
  * @streamon_count              : Count to hold the number of times stream on called
  * @streamoff_count             : Count to hold the number of times stream off called
  * @bob_reg_index               : Hold to BoB regulator index
- * @bob_pwm_switch              : Boolean flag to switch into PWM mode for BoB regulator
  * @last_flush_req              : Last request to flush
+ * @probe_sensor_slave_addr     : Slave address used for probe if not zero
+ * @aon_camera_id               : AON Camera ID associated with this sensor
+ * @num_batched_frames          : Number batched frames
+ * @req_table_wr_idx            : Sensor register read cmd buffer write index
  * @pipeline_delay              : Sensor pipeline delay
  * @modeswitch_delay            : Mode switch delay
- * @probe_sensor_slave_addr     : Slave address used for probe if not zero
+ * @is_probe_succeed            : Probe succeeded or not
+ * @sensor_probe_addr_type      : Sensor probe address type
+ * @sensor_probe_data_type      : Sensor probe data type
+ * @device_name                 : Sensor device name
  * @sensor_name                 : Sensor name
- * @aon_camera_id               : AON Camera ID associated with this sensor
- * @last_applied_req            : Last updated request id
- * @last_applied_req            : Last applied request id
- * @num_batched_frames          : Number batched frames
+ * @bob_pwm_switch              : Boolean flag to switch into PWM mode for BoB regulator
  * @is_stopped_by_user          : Indicate if sensor has been stopped by userland
  * @stream_off_after_eof        : Indicates if sensor needs to stream off after eof
  * @stream_off_on_flush         : Streaming off sensor on flush all call
  * @is_res_info_updated         : Indicate if resolution info is updated
- * @last_applied_done_timestamp : Last applied done timestamp value
+ * @i3c_dev_with_i2c_init       : Flag to indicate i3c device with i2c init
  * @hw_no_ops                   : To determine whether HW operations need to be disabled
- * @read_buf_list               : Sensor register read cmd buffer handle list
+ * @hw_no_probe_pw_ops          : To determine whether HW probe power operations need to be disabled
  * @hw_standby_enabled          : Flag to indicate if hw standby enabled
- * @en_req_dump          : Flag to enable per frame i2c packet dump
+ * @en_req_dump                 : Flag to enable per frame i2c packet dump
+ * @streamon_deferred_pending   : Deferred stream on timer/worker is pending
  */
 struct cam_sensor_ctrl_t {
-	char                           device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
 	struct platform_device        *pdev;
+	struct cam_sensor_board_info  *sensordata;
+	struct device_node            *of_node;
 	struct cam_hw_soc_info         soc_info;
 	struct mutex                   cam_sensor_mutex;
-	struct cam_sensor_board_info  *sensordata;
 	struct cam_sensor_dev_res_info sensor_res[MAX_PER_FRAME_ARRAY];
 	struct camera_io_master        io_master_info;
-	enum cam_sensor_state_t        sensor_state;
-	uint8_t                        is_probe_succeed;
-	uint32_t                       id;
-	struct device_node            *of_node;
 	struct cam_subdev              v4l2_dev_str;
-	uint8_t                        sensor_probe_addr_type;
-	uint8_t                        sensor_probe_data_type;
 	struct i2c_data_settings       i2c_data;
 	struct  cam_sensor_query_cap   sensor_info;
 	struct sensor_intf_params      bridge_intf;
+	struct list_head               read_buf_list;
+	struct hrtimer                 streamon_timer;
+	void                          *streamon_worker_ctx;
+	uint64_t                       expected_streamon_time;
+	uint64_t                       additional_defer_time;
+	uint64_t                       startup_exp_time;
+	uint64_t                       streamon_boot_ts;
+	uint64_t                       latency_excl_startup_sum;
+	uint32_t                       latency_excl_startup_cnt;
+	int64_t                        last_updated_req;
+	int64_t                        last_applied_req;
+	uint64_t                       last_applied_done_timestamp;
+	uint64_t                       req_table[MAX_PER_FRAME_ARRAY];
+	enum cam_sensor_state_t        sensor_state;
+	uint32_t                       id;
 	uint32_t                       streamon_count;
 	uint32_t                       streamoff_count;
 	int                            bob_reg_index;
-	bool                           bob_pwm_switch;
 	uint32_t                       last_flush_req;
-	uint16_t                       pipeline_delay;
-	uint16_t                       modeswitch_delay;
-	char                           sensor_name[CAM_SENSOR_NAME_MAX_SIZE];
 	uint32_t                       probe_sensor_slave_addr;
 	uint32_t                       aon_camera_id;
-	int64_t                        last_updated_req;
-	int64_t                        last_applied_req;
 	uint32_t                       num_batched_frames;
+	int32_t                        req_table_wr_idx;
+	uint16_t                       pipeline_delay;
+	uint16_t                       modeswitch_delay;
+	uint8_t                        is_probe_succeed;
+	uint8_t                        sensor_probe_addr_type;
+	uint8_t                        sensor_probe_data_type;
+	char                           device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
+	char                           sensor_name[CAM_SENSOR_NAME_MAX_SIZE];
+	bool                           bob_pwm_switch;
 	bool                           is_stopped_by_user;
 	bool                           stream_off_after_eof;
 	bool                           stream_off_on_flush;
 	bool                           is_res_info_updated;
 	bool                           i3c_dev_with_i2c_init;
-	uint64_t                       last_applied_done_timestamp;
 	bool                           hw_no_ops;
 	bool                           hw_no_probe_pw_ops;
-	int32_t                        req_table_wr_idx;
-	uint64_t                       req_table[MAX_PER_FRAME_ARRAY];
-	struct list_head               read_buf_list;
 	bool                           hw_standby_enabled;
 	bool                           en_req_dump;
+	bool                           streamon_deferred_pending;
 };
 
 /**

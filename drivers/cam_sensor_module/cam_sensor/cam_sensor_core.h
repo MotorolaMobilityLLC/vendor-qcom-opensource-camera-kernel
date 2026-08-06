@@ -77,6 +77,13 @@ int cam_sensor_publish_dev_info(struct cam_req_mgr_device_info *info);
 int cam_sensor_establish_link(struct cam_req_mgr_core_dev_link_setup *link);
 
 /**
+ * @timer: hrtimer private data
+ *
+ * This API for stream on timer function
+ */
+enum hrtimer_restart cam_sensor_streamon_timer_func(struct hrtimer *timer);
+
+/**
  * @evt_data: Event data info
  *
  * This API processes the event which is published by request mgr

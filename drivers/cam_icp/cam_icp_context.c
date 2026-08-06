@@ -207,8 +207,9 @@ static int __cam_icp_config_dev_in_ready(struct cam_context *ctx,
 	packet_u = (struct cam_packet *) ((uint8_t *)packet_addr +
 		(uint32_t)cmd->offset);
 	rc = cam_packet_util_copy_pkt_to_kmd(packet_u, &packet, remain_len);
-	if (rc) {
-		CAM_ERR(CAM_ICP, "copying packet to kmd failed");
+	if (rc || (!packet)) {
+		CAM_ERR(CAM_ICP, "copying packet to kmd failed or packet is NULL");
+		rc = -EINVAL;
 		goto put_cpu_buf;
 	}
 

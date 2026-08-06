@@ -76,6 +76,34 @@ struct cam_cpas_intf {
 
 static struct cam_cpas_intf *g_cpas_intf;
 
+static const struct of_device_id cam_cpas_dt_match[] = {
+	{
+		.compatible = "qcom,cam-cpas",
+		.data = NULL,
+	},
+#if IS_ENABLED(CONFIG_ARCH_CANOE)
+	{
+		.compatible = "qcom,cam-cpas1080",
+		.data = &cam1080_cpas100_hw_info,
+	},
+#endif
+	{
+		.compatible = "qcom,cam-cpas1190",
+		.data = &cam1190_cpas100_hw_info,
+	},
+	{
+		.compatible = "qcom,cam-cpas1290",
+		.data = &cam1290_cpas100_hw_info,
+	},
+#if IS_ENABLED(CONFIG_ARCH_COAST)
+	{
+		.compatible = "qcom,cam-cpas972",
+		.data = &cam972_cpas110_hw_info,
+	},
+#endif
+	{}
+};
+
 const char *cam_cpas_axi_util_path_type_to_string(
 	uint32_t path_data_type)
 {
@@ -382,6 +410,99 @@ static bool cam_cpas_is_part_supported(uint32_t flag, uint32_t hw_map, uint32_t 
 	return true;
 }
 
+static bool cam_cpas_check_support_by_fuse(uint32_t feature, uint32_t hw_map)
+{
+	struct device_node *np = NULL;
+	uint32_t fuse_feature, fuse_addr, fuse_mask;
+	uint32_t fuse_enable_type, fuse_hw_map;
+	uint32_t fuse_val = 0, i, count;
+	void *fuse_base;
+	bool feature_supported = false;
+
+	for (i = 0; cam_cpas_dt_match[i].compatible[0]; i++) {
+		np = of_find_compatible_node(NULL, NULL, cam_cpas_dt_match[i].compatible);
+		if (np)
+			break;
+	}
+
+	if (!np) {
+		CAM_ERR(CAM_CPAS, "Cannot find cpas device");
+		return false;
+	}
+
+	count = of_property_count_u32_elems(np, "cam_hw_fuse");
+
+	if (count <= 0) {
+		CAM_WARN(CAM_CPAS, "Invalid fuse info elements count:%d", count);
+		return false;
+	} else if (count % 5 != 0) {
+		CAM_WARN(CAM_CPAS, "fuse entries should be multiple of 5, count:%d",
+			count);
+		return false;
+	}
+
+	for (i = 0; (i + 5) <= count; i = i + 5) {
+		of_property_read_u32_index(np, "cam_hw_fuse", i,
+			&fuse_feature);
+		of_property_read_u32_index(np, "cam_hw_fuse", i + 1,
+			&fuse_addr);
+		of_property_read_u32_index(np, "cam_hw_fuse", i + 2,
+			&fuse_mask);
+		of_property_read_u32_index(np, "cam_hw_fuse", i + 3,
+			&fuse_enable_type);
+		of_property_read_u32_index(np, "cam_hw_fuse", i + 4,
+			&fuse_hw_map);
+		CAM_DBG(CAM_CPAS,
+			"Fuse feature:0x%x addr:0x%x mask:0x%x type:0x%x hw_map:0x%x",
+			fuse_feature, fuse_addr, fuse_mask,
+			fuse_enable_type, fuse_hw_map);
+
+		if ((feature == fuse_feature) && (hw_map == fuse_hw_map)) {
+			fuse_base = ioremap(fuse_addr, 4);
+			if (fuse_base) {
+				fuse_val = cam_io_r(fuse_base);
+				iounmap(fuse_base);
+
+				if (fuse_enable_type == CAM_CPAS_FEATURE_TYPE_ENABLE) {
+					/*
+					 * fuse is for enable feature
+					 * if fust bit is set means feature is enabled
+					 * or HW is enabled
+					 */
+					if (fuse_val & fuse_mask)
+						feature_supported = true;
+					else
+						feature_supported = false;
+				} else if (fuse_enable_type == CAM_CPAS_FEATURE_TYPE_DISABLE) {
+					/*
+					 * fuse is for disable feature
+					 * if fust bit is set means feature is disabled
+					 * or HW is disabled
+					 */
+					if (fuse_val & fuse_mask)
+						feature_supported = false;
+					else
+						feature_supported = true;
+				} else {
+					CAM_ERR(CAM_CPAS, "Feature type not valid, type:%d",
+						fuse_enable_type);
+				}
+
+				CAM_DBG(CAM_CPAS, "Fuse fuse_val:0x%x feature_supported:%d",
+					fuse_val, feature_supported);
+			} else {
+				/* if fuse ioremap is failed, disable the feature */
+				CAM_ERR(CAM_CPAS,
+					"Fuse register io remap failed fuse_addr:0x%x feature:0x%x",
+					fuse_addr, fuse_feature);
+				feature_supported = false;
+			}
+		}
+	}
+
+	return feature_supported;
+}
+
 bool cam_cpas_is_feature_supported(uint32_t flag, uint32_t hw_map,
 	uint32_t *fuse_val)
 {
@@ -391,8 +512,8 @@ bool cam_cpas_is_feature_supported(uint32_t flag, uint32_t hw_map,
 	int32_t i;
 
 	if (!CAM_CPAS_INTF_INITIALIZED()) {
-		CAM_ERR(CAM_CPAS, "cpas intf not initialized");
-		return false;
+		CAM_INFO(CAM_CPAS, "cpas intf not initialized");
+		return cam_cpas_check_support_by_fuse(flag, hw_map);
 	}
 
 	cpas_hw = (struct cam_hw_info *) g_cpas_intf->hw_intf->hw_priv;
@@ -2463,34 +2584,6 @@ static void cam_cpas_dev_remove(struct platform_device *pdev)
 	return 0;
 #endif
 }
-
-static const struct of_device_id cam_cpas_dt_match[] = {
-	{
-		.compatible = "qcom,cam-cpas",
-		.data = NULL,
-	},
-#if IS_ENABLED(CONFIG_ARCH_CANOE)
-	{
-		.compatible = "qcom,cam-cpas1080",
-		.data = &cam1080_cpas100_hw_info,
-	},
-#endif
-	{
-		.compatible = "qcom,cam-cpas1190",
-		.data = &cam1190_cpas100_hw_info,
-	},
-	{
-		.compatible = "qcom,cam-cpas1290",
-		.data = &cam1290_cpas100_hw_info,
-	},
-#if IS_ENABLED(CONFIG_ARCH_COAST)
-	{
-		.compatible = "qcom,cam-cpas972",
-		.data = &cam972_cpas110_hw_info,
-	},
-#endif
-	{}
-};
 
 struct platform_driver cam_cpas_driver = {
 	.probe = cam_cpas_dev_probe,

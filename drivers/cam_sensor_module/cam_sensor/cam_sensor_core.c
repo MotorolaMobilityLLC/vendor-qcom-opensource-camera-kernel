@@ -20,6 +20,15 @@
 
 extern struct completion *cam_sensor_get_i3c_completion(uint32_t index);
 
+static void cam_sensor_clear_deferred_streamon_info(
+	struct cam_sensor_ctrl_t *s_ctrl)
+{
+	s_ctrl->streamon_deferred_pending = false;
+	s_ctrl->expected_streamon_time = 0;
+	s_ctrl->additional_defer_time = 0;
+	s_ctrl->startup_exp_time = 0;
+}
+
 static int cam_sensor_notify_v4l2_error_event(
 	struct cam_sensor_ctrl_t *s_ctrl,
 	uint32_t error_type, uint32_t error_code)
@@ -482,6 +491,38 @@ static int32_t cam_sensor_generic_blob_handler(void *user_data,
 
 		current_power_state->is_hw_standby = s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY;
 		rc = 0;
+		break;
+	}
+	case CAM_SENSOR_GENERIC_BLOB_EXPECTED_STREAMON_INFO: {
+		struct cam_sensor_expected_streamon_info *expected_streamon_info =
+			(struct cam_sensor_expected_streamon_info *) blob_data;
+
+		if (blob_size < sizeof(struct cam_sensor_expected_streamon_info)) {
+			CAM_ERR(CAM_SENSOR,
+				"Sensor:%s:%d EXPECTED_STREAMON_TIME: Invalid blob size expected: 0x%zx actual: 0x%x",
+				s_ctrl->sensor_name, s_ctrl->soc_info.index,
+				sizeof(struct cam_sensor_expected_streamon_info), blob_size);
+			return -EINVAL;
+		}
+
+		if (s_ctrl->sensor_state == CAM_SENSOR_START) {
+			CAM_WARN(CAM_SENSOR, "sensor:%s:%d get EXPECTED_STREAMON_TIME in state:%d",
+				s_ctrl->sensor_name, s_ctrl->soc_info.index,
+				s_ctrl->sensor_state);
+			return -EPERM;
+		}
+
+		s_ctrl->expected_streamon_time = expected_streamon_info->expected_streamon_time;
+		s_ctrl->additional_defer_time = expected_streamon_info->additional_defer_time;
+		s_ctrl->startup_exp_time = expected_streamon_info->startup_exp_time;
+
+		CAM_DBG(CAM_SENSOR,
+			"Sensor:%s:%d expected_streamon_time:%llu additional_defer_time:%llu startup_exp_time:%llu curr_time:%llu",
+			s_ctrl->sensor_name, s_ctrl->soc_info.index,
+			s_ctrl->expected_streamon_time,
+			s_ctrl->additional_defer_time,
+			s_ctrl->startup_exp_time,
+			ktime_get_boottime_ns());
 		break;
 	}
 	default:
@@ -1441,7 +1482,6 @@ static int cam_sensor_dump_req_settings(
 	return 0;
 }
 
-
 void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	struct cam_sensor_power_ctrl_t *power_info =
@@ -1451,6 +1491,9 @@ void cam_sensor_shutdown(struct cam_sensor_ctrl_t *s_ctrl)
 	if ((s_ctrl->sensor_state == CAM_SENSOR_INIT) &&
 		(s_ctrl->is_probe_succeed == 0))
 		return;
+
+	cam_sensor_clear_deferred_streamon_info(s_ctrl);
+	hrtimer_cancel(&s_ctrl->streamon_timer);
 
 	cam_sensor_release_stream_rsc(s_ctrl);
 	cam_sensor_release_per_frame_resource(s_ctrl);
@@ -1534,11 +1577,52 @@ static int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 	return rc;
 }
 
+static bool cam_sensor_cancel_deferred_streamon(
+	struct cam_sensor_ctrl_t *s_ctrl)
+{
+	if (!s_ctrl->streamon_deferred_pending)
+		return false;
+
+	/*
+	 * Do not use hrtimer_cancel() as the only serialization mechanism.
+	 * The hrtimer callback may already have queued the worker before the
+	 * stop/flush path gets here. Clear the pending flag while holding
+	 * cam_sensor_mutex so such a worker becomes a nop after it gets the
+	 * mutex.
+	 */
+	hrtimer_cancel(&s_ctrl->streamon_timer);
+	cam_sensor_clear_deferred_streamon_info(s_ctrl);
+
+	CAM_DBG(CAM_SENSOR, "sensor:%s cancelled deferred stream-on",
+		s_ctrl->sensor_name);
+
+	return true;
+}
+
 static int cam_sensor_stream_off(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int               rc = 0;
 	struct timespec64 ts;
 	uint64_t          ms, sec, min, hrs;
+	bool              deferred_streamon_cancelled;
+
+	deferred_streamon_cancelled = cam_sensor_cancel_deferred_streamon(s_ctrl);
+
+	if (deferred_streamon_cancelled) {
+		/*
+		 * Stream-on was not physically applied yet, so no streamoff
+		 * I2C sequence is required. Treat STOP_DEV as a successful
+		 * cancellation of the pending deferred stream-on.
+		 */
+		cam_sensor_release_per_frame_resource(s_ctrl);
+		s_ctrl->last_flush_req = 0;
+		s_ctrl->sensor_state = CAM_SENSOR_ACQUIRE;
+		s_ctrl->stream_off_on_flush = false;
+		CAM_INFO(CAM_SENSOR,
+			"%s the deferred steram on is cancelled by stream_off",
+			s_ctrl->sensor_name);
+		return 0;
+	}
 
 	if (s_ctrl->sensor_state != CAM_SENSOR_START &&
 		(s_ctrl->sensor_state != CAM_SENSOR_SW_STANDBY)) {
@@ -1579,14 +1663,175 @@ end:
 	return rc;
 }
 
+static int cam_sensor_stream_on(struct cam_sensor_ctrl_t *s_ctrl)
+{
+	int rc = 0;
+	struct timespec64 ts;
+	uint64_t ms, sec, min, hrs;
+	struct cam_req_mgr_timer_notify timer;
+	uint64_t t_start, t_after_apply;
+
+	if ((s_ctrl->sensor_state == CAM_SENSOR_INIT) ||
+		(s_ctrl->sensor_state == CAM_SENSOR_START) ||
+		(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY) ||
+		(s_ctrl->sensor_state == CAM_SENSOR_SW_STANDBY)) {
+		rc = -EINVAL;
+		CAM_WARN(CAM_SENSOR,
+			"Not in right state to start %s state: %d",
+			s_ctrl->sensor_name,
+			s_ctrl->sensor_state);
+		goto end;
+	}
+
+	t_start = ktime_get_boottime_ns();
+
+	if (s_ctrl->i2c_data.streamon_settings.is_settings_valid &&
+		(s_ctrl->i2c_data.streamon_settings.request_id == 0)) {
+		rc = cam_sensor_apply_settings(s_ctrl, 0,
+			CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMON);
+		if (rc < 0) {
+			CAM_ERR(CAM_SENSOR,
+				"cannot apply streamon settings for %s",
+				s_ctrl->sensor_name);
+			goto end;
+		}
+	}
+
+	t_after_apply = ktime_get_boottime_ns();
+
+	CAM_INFO(CAM_SENSOR,
+		"sensor:%s:%d streamon_timing: expected_ts:%llu additional_time:%llu actual_ts:%llu delta_to_expected_us:%lld delta_to_additional_us:%lld apply_settings_us:%llu",
+		s_ctrl->sensor_name,
+		s_ctrl->soc_info.index,
+		s_ctrl->expected_streamon_time,
+		s_ctrl->additional_defer_time,
+		t_start,
+		(s_ctrl->expected_streamon_time < t_start) ?
+			(int64_t)(t_start - s_ctrl->expected_streamon_time) / CAM_COMMON_NS_PER_US :
+			(int64_t)(s_ctrl->expected_streamon_time - t_start) / CAM_COMMON_NS_PER_US,
+		(s_ctrl->expected_streamon_time + s_ctrl->additional_defer_time < t_start) ?
+			(int64_t)(t_start - s_ctrl->expected_streamon_time -
+				s_ctrl->additional_defer_time) / CAM_COMMON_NS_PER_US :
+			(int64_t)(s_ctrl->expected_streamon_time + s_ctrl->additional_defer_time -
+				t_start) / CAM_COMMON_NS_PER_US,
+		(t_after_apply - t_start) / CAM_COMMON_NS_PER_US);
+
+	s_ctrl->sensor_state = CAM_SENSOR_START;
+
+	if (s_ctrl->stream_off_after_eof)
+		s_ctrl->is_stopped_by_user = false;
+
+	/*
+	 * Store the stream-on boot timestamp (right after the stream-on
+	 * settings were written over i2c). On the first SOF, the ISP context
+	 * sends its first SOF boot timestamp through CRM to this sensor, which
+	 * uses this value to measure the stream-on to first-SOF latency.
+	 */
+	s_ctrl->streamon_boot_ts = t_after_apply;
+
+	if (s_ctrl->bridge_intf.crm_cb &&
+		s_ctrl->bridge_intf.crm_cb->notify_timer) {
+		timer.link_hdl = s_ctrl->bridge_intf.link_hdl;
+		timer.dev_hdl = s_ctrl->bridge_intf.device_hdl;
+		timer.state = true;
+		rc = s_ctrl->bridge_intf.crm_cb->notify_timer(&timer);
+		if (rc) {
+			CAM_ERR(CAM_SENSOR,
+				"%s Enable CRM SOF freeze timer failed rc: %d",
+				s_ctrl->sensor_name, rc);
+			s_ctrl->sensor_state = CAM_SENSOR_ACQUIRE;
+			goto end;
+		}
+	}
+
+	CAM_GET_TIMESTAMP(ts);
+	CAM_CONVERT_TIMESTAMP_FORMAT(ts, hrs, min, sec, ms);
+
+	CAM_INFO(CAM_SENSOR,
+		"%llu:%llu:%llu.%llu CAM_START_DEV Success for %s:%d sensor_id:0x%x,sensor_slave_addr:0x%x num_batched_frames:%d",
+		hrs, min, sec, ms,
+		s_ctrl->sensor_name,
+		s_ctrl->soc_info.index,
+		s_ctrl->sensordata->slave_info.sensor_id,
+		s_ctrl->sensordata->slave_info.sensor_slave_addr,
+		s_ctrl->num_batched_frames);
+
+end:
+	return rc;
+}
+
+static int cam_sensor_process_stream_on(void *priv, void *data)
+{
+	int rc = 0;
+	struct cam_sensor_ctrl_t *s_ctrl = NULL;
+
+	if (!data || !priv) {
+		CAM_ERR(CAM_SENSOR, "input args NULL %pK %pK", data, priv);
+		return -EINVAL;
+	}
+
+	s_ctrl = (struct cam_sensor_ctrl_t *)priv;
+
+	mutex_lock(&s_ctrl->cam_sensor_mutex);
+	/*
+	 * STOP/FLUSH streamoff may cancel the deferred stream-on after the
+	 * hrtimer callback has queued this worker but before the worker gets
+	 * cam_sensor_mutex. In that case the worker must not apply stream-on.
+	 */
+	if (!s_ctrl->streamon_deferred_pending) {
+		CAM_INFO(CAM_SENSOR, "sensor:%s deferred stream-on cancelled",
+			s_ctrl->sensor_name);
+		mutex_unlock(&s_ctrl->cam_sensor_mutex);
+		return 0;
+	}
+
+	s_ctrl->streamon_deferred_pending = false;
+	rc = cam_sensor_stream_on(s_ctrl);
+	cam_sensor_clear_deferred_streamon_info(s_ctrl);
+	mutex_unlock(&s_ctrl->cam_sensor_mutex);
+
+	return rc;
+}
+
+enum hrtimer_restart cam_sensor_streamon_timer_func(struct hrtimer *timer)
+{
+	int                                      rc = 0;
+	struct cam_sensor_ctrl_t                *s_ctrl = NULL;
+	struct cam_worker_wrapper_taskdata_args  task;
+	struct crm_task_payload                 *task_data;
+
+	s_ctrl = (struct cam_sensor_ctrl_t *)container_of(timer,
+		struct cam_sensor_ctrl_t, streamon_timer);
+
+	rc = cam_worker_wrapper_get(s_ctrl->streamon_worker_ctx, &task);
+	if (rc) {
+		CAM_ERR(CAM_CRM, "sensor:%s No empty task", s_ctrl->sensor_name);
+		goto err;
+	}
+
+	task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+		s_ctrl->streamon_worker_ctx, &task);
+	if (!task_data) {
+		CAM_ERR(CAM_CRM, "get task payload failed.");
+		goto err;
+	}
+
+	task.task_priority = WORKER_TASK_PRIORITY_0;
+
+	cam_worker_wrapper_enqueue(s_ctrl->streamon_worker_ctx,
+		&task, s_ctrl, task_data, &cam_sensor_process_stream_on,
+		"cam_sensor_streamon_timer_func");
+
+err:
+	return HRTIMER_NORESTART;
+}
+
 int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 	void *arg)
 {
 	int rc = 0, pkt_opcode = 0;
 	struct cam_control *cmd = (struct cam_control *)arg;
 	struct cam_sensor_power_ctrl_t *power_info = NULL;
-	struct timespec64 ts;
-	uint64_t ms, sec, min, hrs;
 
 	if (!s_ctrl || !arg) {
 		CAM_ERR(CAM_SENSOR, "s_ctrl is NULL");
@@ -1856,6 +2101,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		s_ctrl->num_batched_frames = 0;
 		s_ctrl->last_applied_done_timestamp = 0;
 		s_ctrl->stream_off_on_flush = false;
+		cam_sensor_clear_deferred_streamon_info(s_ctrl);
 		s_ctrl->req_table_wr_idx = 0;
 		memset(s_ctrl->sensor_res, 0, sizeof(s_ctrl->sensor_res));
 		memset(s_ctrl->req_table, 0, sizeof(s_ctrl->req_table));
@@ -2002,8 +2248,18 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 
 		if (s_ctrl->sensor_state != CAM_SENSOR_HW_STANDBY) {
 			if (s_ctrl->sensor_state >= CAM_SENSOR_ACQUIRE) {
-				CAM_WARN(CAM_SENSOR,
-					"Not in HW standby, no need to partial power up");
+				CAM_DBG(CAM_SENSOR,
+					"Sensor %s:%d in state %d, no need to partial power up",
+					s_ctrl->sensor_name,
+					s_ctrl->sensordata->slave_info.sensor_id,
+					s_ctrl->sensor_state);
+				/*
+				 * Below path only restores the software state for the normal
+				 * CONFIG_DEV/START_DEV sequence. START_DEV is responsible for
+				 * applying stream-on settings.
+				 */
+				if (s_ctrl->sensor_state == CAM_SENSOR_SW_STANDBY)
+					s_ctrl->sensor_state = CAM_SENSOR_ACQUIRE;
 				rc = 0;
 			} else {
 				CAM_ERR(CAM_SENSOR, "Invalid sensor state %d for CAM_ACQUIRE_HW",
@@ -2078,59 +2334,42 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		break;
 	}
 	case CAM_START_DEV: {
-		struct cam_req_mgr_timer_notify timer;
-		if ((s_ctrl->sensor_state == CAM_SENSOR_INIT) ||
-			(s_ctrl->sensor_state == CAM_SENSOR_START) ||
-			(s_ctrl->sensor_state == CAM_SENSOR_HW_STANDBY) ||
-			(s_ctrl->sensor_state == CAM_SENSOR_SW_STANDBY)) {
-			rc = -EINVAL;
-			CAM_WARN(CAM_SENSOR,
-			"Not in right state to start %s state: %d",
-			s_ctrl->sensor_name,
-			s_ctrl->sensor_state);
-			goto release_mutex;
-		}
+		uint64_t curr_timestamp = ktime_get_boottime_ns();
+		uint64_t deferred_time = 0;
 
-		if (s_ctrl->i2c_data.streamon_settings.is_settings_valid &&
-			(s_ctrl->i2c_data.streamon_settings.request_id == 0)) {
-			rc = cam_sensor_apply_settings(s_ctrl, 0,
-				CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMON);
-			if (rc < 0) {
-				CAM_ERR(CAM_SENSOR,
-					"cannot apply streamon settings for %s",
-					s_ctrl->sensor_name);
-				goto release_mutex;
-			}
-		}
-		s_ctrl->sensor_state = CAM_SENSOR_START;
-
-		if (s_ctrl->stream_off_after_eof)
-			s_ctrl->is_stopped_by_user = false;
-
-		if (s_ctrl->bridge_intf.crm_cb &&
-			s_ctrl->bridge_intf.crm_cb->notify_timer) {
-			timer.link_hdl = s_ctrl->bridge_intf.link_hdl;
-			timer.dev_hdl = s_ctrl->bridge_intf.device_hdl;
-			timer.state = true;
-			rc = s_ctrl->bridge_intf.crm_cb->notify_timer(&timer);
-			if (rc) {
-				CAM_ERR(CAM_SENSOR,
-					"%s Enable CRM SOF freeze timer failed rc: %d",
-					s_ctrl->sensor_name, rc);
-				goto release_mutex;
-			}
-		}
-
-		CAM_GET_TIMESTAMP(ts);
-		CAM_CONVERT_TIMESTAMP_FORMAT(ts, hrs, min, sec, ms);
+		if (s_ctrl->expected_streamon_time > curr_timestamp)
+			deferred_time = s_ctrl->expected_streamon_time -
+				curr_timestamp;
+		else if ((s_ctrl->expected_streamon_time + s_ctrl->additional_defer_time
+			> curr_timestamp))
+			deferred_time = s_ctrl->expected_streamon_time +
+				s_ctrl->additional_defer_time - curr_timestamp;
 
 		CAM_INFO(CAM_SENSOR,
-			"%llu:%llu:%llu.%llu CAM_START_DEV Success for %s sensor_id:0x%x,sensor_slave_addr:0x%x num_batched_frames:%d",
-			hrs, min, sec, ms,
-			s_ctrl->sensor_name,
-			s_ctrl->sensordata->slave_info.sensor_id,
-			s_ctrl->sensordata->slave_info.sensor_slave_addr,
-			s_ctrl->num_batched_frames);
+			"sensor:%s curr_timestamp:%llu expected_streamon_time:%llu additional_defer_time:%llu deferred_time:%llu",
+			s_ctrl->sensor_name, curr_timestamp,
+			s_ctrl->expected_streamon_time, s_ctrl->additional_defer_time,
+			deferred_time);
+
+		if (deferred_time > CAM_SENSOR_MAX_DEFERRED_STREAM_ON_TIME) {
+			CAM_WARN(CAM_SENSOR,
+				"sensor:%s:%d deferred_time:%llu exceeds max:%u, stream on immediately",
+				s_ctrl->sensor_name, s_ctrl->soc_info.index,
+				deferred_time, CAM_SENSOR_MAX_DEFERRED_STREAM_ON_TIME);
+			deferred_time = 0;
+		}
+
+		if (deferred_time) {
+			s_ctrl->streamon_deferred_pending = true;
+			hrtimer_start(&s_ctrl->streamon_timer,
+				ns_to_ktime(deferred_time), HRTIMER_MODE_REL);
+		} else {
+			s_ctrl->streamon_deferred_pending = false;
+			rc = cam_sensor_stream_on(s_ctrl);
+			cam_sensor_clear_deferred_streamon_info(s_ctrl);
+		}
+		if (rc)
+			goto release_mutex;
 	}
 		break;
 	case CAM_STOP_DEV: {
@@ -2820,8 +3059,9 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 static int cam_sensor_apply_deferred_meta(struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_req_mgr_apply_request *apply)
 {
-	int rc = 0, idx, tbl_idx;
+	int rc = 0, idx, tbl_idx, offset;
 	uint64_t prev_req_id;
+	struct i2c_settings_array *i2c_set = NULL;
 
 	if (apply->request_id > 1) {
 		tbl_idx = cam_sensor_find_table_idx(s_ctrl, apply->request_id);
@@ -2843,16 +3083,22 @@ static int cam_sensor_apply_deferred_meta(struct cam_sensor_ctrl_t *s_ctrl,
 
 		if (s_ctrl->sensor_res[idx].feature_mask &
 			CAM_SENSOR_FEATURE_ALWAYS_APPLY_DEFERRED_META) {
-			mutex_lock(&(s_ctrl->cam_sensor_mutex));
-			rc = cam_sensor_apply_settings(s_ctrl, prev_req_id,
-				CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META);
-			if (!rc)
-				s_ctrl->sensor_res[idx].is_mode_switch = true;
-			mutex_unlock(&(s_ctrl->cam_sensor_mutex));
-			CAM_DBG(CAM_SENSOR,
-				"Sensor[%d] applying deferred settings from req id: %lld is_mode_switch:%d",
-				s_ctrl->soc_info.index, prev_req_id,
-				s_ctrl->sensor_res[idx].is_mode_switch);
+			offset = prev_req_id % MAX_PER_FRAME_ARRAY;
+			i2c_set = s_ctrl->i2c_data.deferred_frame_update;
+
+			if (i2c_set && (i2c_set[offset].is_settings_valid == 1) &&
+				(i2c_set[offset].request_id == prev_req_id)) {
+				mutex_lock(&(s_ctrl->cam_sensor_mutex));
+				rc = cam_sensor_apply_settings(s_ctrl, prev_req_id,
+					CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META);
+				if (!rc)
+					s_ctrl->sensor_res[idx].is_mode_switch = true;
+				mutex_unlock(&(s_ctrl->cam_sensor_mutex));
+				CAM_DBG(CAM_SENSOR,
+					"Sensor[%d] applying deferred settings from req id: %lld is_mode_switch:%d",
+					s_ctrl->soc_info.index, prev_req_id,
+					s_ctrl->sensor_res[idx].is_mode_switch);
+			}
 		}
 	}
 
@@ -3199,6 +3445,59 @@ int cam_sensor_process_evt(struct cam_req_mgr_link_evt_data *evt_data)
 			(evt_data->req_id <= s_ctrl->last_applied_req) &&
 			(i2c_set[offset].request_id == evt_data->req_id))
 			evt_data->u.frame_duration_changing = true;
+	}
+		break;
+	case CAM_REQ_MGR_LINK_EVT_FIRST_SOF_TS: {
+		/*
+		 * The ISP context forwards its first SOF boot timestamp through
+		 * CRM after stream on. Together with the stream-on boot timestamp
+		 * captured locally, log the stream-on to first-SOF latency. Both
+		 * timestamps use CLOCK_BOOTTIME so they can be subtracted
+		 * directly. Also log the sensor startup (MIPI wakeup and init)
+		 * time and the latency excluding that startup time, so the
+		 * latency can be attributed accordingly.
+		 */
+		uint64_t first_sof_boot_ts =
+			evt_data->u.first_sof_info.first_sof_boot_ts;
+		uint64_t latency, latency_excl_startup, avg_excl_startup;
+
+		if (s_ctrl->streamon_boot_ts &&
+			(first_sof_boot_ts > s_ctrl->streamon_boot_ts)) {
+			latency = first_sof_boot_ts - s_ctrl->streamon_boot_ts;
+			latency_excl_startup =
+				(latency > s_ctrl->startup_exp_time) ?
+				(latency - s_ctrl->startup_exp_time) : 0;
+
+			/*
+			 * Accumulate the latency excluding startup across camera
+			 * open sessions to report a running average. Reset the
+			 * running sum and count before adding this sample if it
+			 * would overflow the sum or the count.
+			 */
+			if ((s_ctrl->latency_excl_startup_cnt == U32_MAX) ||
+				(s_ctrl->latency_excl_startup_sum >
+					U64_MAX - latency_excl_startup)) {
+				s_ctrl->latency_excl_startup_sum = 0;
+				s_ctrl->latency_excl_startup_cnt = 0;
+			}
+			s_ctrl->latency_excl_startup_sum += latency_excl_startup;
+			s_ctrl->latency_excl_startup_cnt++;
+			avg_excl_startup = s_ctrl->latency_excl_startup_sum /
+				s_ctrl->latency_excl_startup_cnt;
+
+			CAM_INFO(CAM_SENSOR,
+				"streamon_to_first_sof: sensor: %s link: 0x%x streamon_boot_ts: %llu first_sof_boot_ts: %llu latency_us: %llu startup_exp_us: %llu latency_excl_startup_us: %llu avg_latency_excl_startup_us: %llu samples: %u",
+				s_ctrl->sensor_name, s_ctrl->bridge_intf.link_hdl,
+				s_ctrl->streamon_boot_ts, first_sof_boot_ts,
+				latency / 1000, s_ctrl->startup_exp_time / 1000,
+				latency_excl_startup / 1000, avg_excl_startup / 1000,
+				s_ctrl->latency_excl_startup_cnt);
+		} else {
+			CAM_DBG(CAM_SENSOR,
+				"sensor: %s skip latency calc streamon_boot_ts: %llu first_sof_boot_ts: %llu",
+				s_ctrl->sensor_name, s_ctrl->streamon_boot_ts,
+				first_sof_boot_ts);
+		}
 	}
 		break;
 	default:

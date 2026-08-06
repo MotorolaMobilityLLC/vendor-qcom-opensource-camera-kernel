@@ -36,7 +36,7 @@
 #define CAM_TFE_CTX_MAX      4
 
 /* maximum context numbers for IFE */
-#define CAM_IFE_CTX_MAX      8
+#define CAM_IFE_CTX_MAX      16
 
 /* Appliacble vote paths for dual ife, based on no. of UAPI definitions */
 #define CAM_ISP_MAX_PER_PATH_VOTES 40
@@ -74,6 +74,10 @@
  * Frameheader local ID offset
  */
 #define CAM_ISP_FRMHDR_LOCAL_ID_OFFSET_32_BIT   3
+
+/* ctx get virtual rdi mapping callback function type */
+typedef int (*cam_hw_get_virtual_rdi_mapping_cb_func)(void *context,
+	uint32_t out_port, bool is_virtual_rdi);
 
 /**
  *  enum cam_isp_hw_event_type - Collection of the ISP hardware events
@@ -388,6 +392,9 @@ struct cam_isp_path_exp_order_update_internal {
  * @packet:                 CSL packet from user mode driver
  * @mup_val:                MUP value if configured
  * @num_exp:                Num of exposures
+ * @virtual_rdi_mapping_cb:  virtual rdi mapping cb function for
+ *                           respective sensor via ife_ctx
+ * @per_port_enable:         Indicates if perport feature is enabled or not
  * @mup_en:                 Flag if dynamic sensor switch is enabled
  * @frm_dt_chk_en:          Indicates if DT check is enabled
  * @force_disable_drv:      Force to disable drv
@@ -399,31 +406,33 @@ struct cam_isp_path_exp_order_update_internal {
  */
 struct cam_isp_prepare_hw_update_data {
 	void                                          *isp_mgr_ctx;
-	uint32_t                                       packet_opcode_type;
 	uint32_t                                      *frame_header_cpu_addr;
+	struct cam_packet                             *packet;
+	struct cam_sync_hwfence_info                  *hwfence_info;
+	cam_hw_get_virtual_rdi_mapping_cb_func         virtual_rdi_mapping_cb;
 	uint64_t                                       frame_header_iova;
-	uint32_t                                       frame_header_res_id;
 	struct cam_isp_bw_clk_config_info              bw_clk_config;
 	struct cam_isp_drv_config                      isp_drv_config;
-	bool                                           drv_config_valid;
 	struct cam_isp_irq_comp_cfg                    isp_irq_comp_cfg;
-	bool                                           irq_comp_cfg_valid;
 	struct cam_isp_path_exp_order_update_internal  isp_exp_order_update;
-	bool                                           exp_order_update_valid;
 	struct cam_cmd_buf_desc                        reg_dump_buf_desc[
 							CAM_REG_DUMP_MAX_BUF_ENTRIES];
-	uint32_t                                       num_reg_dump_buf;
-	struct cam_packet                             *packet;
 	struct cam_kmd_buf_info                        kmd_cmd_buff_info;
+	struct cam_isp_fcg_config_info                 fcg_info;
+	uint32_t                                       packet_opcode_type;
+	uint32_t                                       frame_header_res_id;
+	uint32_t                                       num_reg_dump_buf;
 	uint32_t                                       mup_val;
 	uint32_t                                       num_exp;
+	uint32_t                                       expected_leading_dt;
+	bool                                           drv_config_valid;
+	bool                                           irq_comp_cfg_valid;
+	bool                                           exp_order_update_valid;
+	bool                                           per_port_enable;
 	bool                                           mup_en;
 	bool                                           frm_dt_chk_en;
 	bool                                           force_disable_drv;
-	uint32_t                                       expected_leading_dt;
-	struct cam_isp_fcg_config_info                 fcg_info;
 	bool                                           hwfence_en;
-	struct cam_sync_hwfence_info                  *hwfence_info;
 };
 
 
@@ -551,6 +560,9 @@ enum cam_isp_hw_mgr_command {
 	CAM_ISP_HW_MGR_SET_DRV_INFO,
 	CAM_ISP_HW_MGR_RESET_OUT_OF_SYNC_CNT,
 	CAM_ISP_HW_MGR_REGISTER_EOF_IRQ,
+	CAM_ISP_HW_MGR_GET_ACTIVE_HW_CTX_CNT,
+	CAM_ISP_HW_MGR_UPDATE_FLUSH_IN_PROGRESS,
+	CAM_ISP_HW_MGR_GET_HW_CTX,
 	CAM_ISP_HW_MGR_CMD_MAX,
 };
 
@@ -620,6 +632,10 @@ struct cam_isp_hw_per_req_info {
  * @drv_info:              DRV info for corresponding req
  * @cdm_done_tai_ts:       CDM callback done TAI timestamp
  * @cdm_done_boot_ts:      CDM callback done boot timestamp
+ * @hw_ctx_cnt:            count of active ife ctxs
+ * @stream_grp_cfg_index:  index of sensor group stream configuration
+ * @out_port_id:           out resource id
+ * @ptr:                   void pointer out param
  */
 struct cam_isp_hw_cmd_args {
 	uint32_t                          cmd_type;
@@ -632,6 +648,7 @@ struct cam_isp_hw_cmd_args {
 		struct {
 			uint64_t                  type;
 			bool                      bubble_recover_dis;
+			bool                      is_per_port_en;
 		} ctx_info;
 		struct {
 			uint64_t                  curr;
@@ -639,13 +656,31 @@ struct cam_isp_hw_cmd_args {
 			uint64_t                  boot;
 		} sof_ts;
 		struct {
+			uint32_t                  hw_ctx_cnt;
+			int                       stream_grp_cfg_index;
+		} active_hw_ctx;
+		struct {
 			int64_t                   last_applied_max_pd_req;
 			bool                      force_disable_drv;
 		} default_cfg_params;
 		struct cam_isp_hw_drv_info    drv_info;
+		uint32_t                      out_port_id;
+		void                         *ptr;
 	} u;
 	struct timespec64 cdm_done_tai_ts;
 	struct timespec64 cdm_done_boot_ts;
+};
+
+/**
+ * struct cam_isp_hw_active_hw_ctx
+ *
+ * @index:                 index of active hw ctx
+ * @stream_grp_cfg_index:  sensor group configuration index
+ *
+ */
+struct cam_isp_hw_active_hw_ctx {
+	int         index;
+	int         stream_grp_cfg_index;
 };
 
 /**

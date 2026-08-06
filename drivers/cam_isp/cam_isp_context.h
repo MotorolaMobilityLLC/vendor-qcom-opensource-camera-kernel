@@ -115,10 +115,12 @@ enum cam_isp_ctx_event {
 	CAM_ISP_CTX_EVENT_SUBMIT,
 	CAM_ISP_CTX_EVENT_APPLY,
 	CAM_ISP_CTX_EVENT_EPOCH,
+	CAM_ISP_CTX_EVENT_EPOCH1,
 	CAM_ISP_CTX_EVENT_RUP,
 	CAM_ISP_CTX_EVENT_BUFDONE,
 	CAM_ISP_CTX_EVENT_SHUTTER,
 	CAM_ISP_CTX_EVENT_FLUSH,
+	CAM_ISP_CTX_EVENT_SHUTTER_DEFAULT,
 	CAM_ISP_CTX_EVENT_MAX
 };
 
@@ -140,6 +142,17 @@ enum cam_isp_state_change_trigger {
 	CAM_ISP_STATE_CHANGE_TRIGGER_FRAME_DROP,
 	CAM_ISP_STATE_CHANGE_TRIGGER_CDM_DONE,
 	CAM_ISP_STATE_CHANGE_TRIGGER_MAX
+};
+
+/**
+ * enum cam_isp_ctx_flush_event - Different types of Flush event for affected ctx
+ * in cae of group stream configurations
+ *
+ */
+enum cam_isp_ctx_flush_event {
+	CAM_ISP_CTX_FLUSH_AFFECTED_CTX_REQ_LIST,
+	CAM_ISP_CTX_FLUSH_AFFECTED_CTX_SET_FLUSH_IN_PROGRESS,
+	CAM_ISP_CTX_FLUSH_EVENT_MAX
 };
 
 #define CAM_ISP_CTX_DISABLE_RECOVERY_AEB           BIT(0)
@@ -428,6 +441,7 @@ struct cam_isp_fcg_prediction_tracker {
  *                             by other devices on the link as part of link setup
  * @mode_switch_en:            Indicates if mode switch is enabled
  * @sfe_en:                    Indicates if SFE is being used
+ * @per_port_en:               Indicates if perport is being enabled
  * @frmhdr_verify_buf_done:    Indicates if frameheader is used to verify buf done
  * @early_apply_triggered:     Indicates if previously attempted to trigger at early point
  * @is_early_apply_enabled:    Indicates whether early apply is enabled
@@ -451,6 +465,7 @@ struct cam_isp_context_flags {
 	bool                                  mode_switch_en;
 	bool                                  sfe_en;
 	bool                                  standby_en;
+	bool                                  per_port_en;
 	bool                                  frmhdr_verify_buf_done;
 	bool                                  early_apply_triggered;
 	bool                                  is_early_apply_enabled;
@@ -521,6 +536,7 @@ struct cam_isp_context_flags {
  * @init_pending_req_cnt:      Count of the init pending reqs received before stream on
  * @max_delay:                 The max pipeline delay
  * @flags:                     ISP context flags
+ * @flush_in_progress:         indicates whether flush is in progress
  *
  */
 struct cam_isp_context {
@@ -575,6 +591,7 @@ struct cam_isp_context {
 	uint32_t                              init_pending_req_cnt;
 	enum cam_pipeline_delay               max_delay;
 	struct cam_isp_context_flags          flags;
+	atomic_t                              flush_in_progress;
 };
 
 /**

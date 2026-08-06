@@ -23,7 +23,7 @@
 #define CAM_SESSION_DUMP_VERSION "1.0.6"
 
 static struct cam_req_mgr_core_device *g_crm_core_dev;
-static struct cam_req_mgr_core_link g_links[MAXIMUM_LINKS_CAPACITY];
+static struct cam_req_mgr_core_link g_links[MAXIMUM_LINKS_PER_SESSION];
 
 static void __cam_req_mgr_reset_apply_data(struct cam_req_mgr_core_link *link)
 {
@@ -3183,7 +3183,7 @@ static struct cam_req_mgr_core_link *__cam_req_mgr_reserve_link(
 			session->num_links, MAXIMUM_LINKS_PER_SESSION);
 		return NULL;
 	}
-	for (i = 0; i < MAXIMUM_LINKS_CAPACITY; i++) {
+	for (i = 0; i < MAXIMUM_LINKS_PER_SESSION; i++) {
 		if (!atomic_cmpxchg(&g_links[i].is_used, 0, 1)) {
 			link = &g_links[i];
 			CAM_DBG(CAM_CRM, "alloc link index %d", i);
@@ -3191,7 +3191,7 @@ static struct cam_req_mgr_core_link *__cam_req_mgr_reserve_link(
 			break;
 		}
 	}
-	if (i == MAXIMUM_LINKS_CAPACITY)
+	if (i == MAXIMUM_LINKS_PER_SESSION)
 		return NULL;
 
 	in_q = CAM_MEM_ZALLOC(sizeof(struct cam_req_mgr_req_queue),
@@ -4383,6 +4383,60 @@ end:
 }
 
 /**
+ * cam_req_mgr_forward_first_sof_ts()
+ *
+ * @brief: This runs in worker thread context to forward the ISP first SOF
+ *         boot timestamp to the other devices on the link (e.g. sensor). It
+ *         is dispatched to the worker because the ISP notifies from the SOF
+ *         tasklet (atomic) context, while the sensor's event handler may
+ *         sleep.
+ * @priv : link information
+ * @data : contains the notify message with the first SOF timestamp
+ *
+ * @return: 0 on success
+ */
+static int cam_req_mgr_forward_first_sof_ts(void *priv, void *data)
+{
+	int                                  i, rc = 0;
+	struct cam_req_mgr_core_link        *link = NULL;
+	struct cam_req_mgr_connected_device *dev = NULL;
+	struct crm_task_payload             *task_data = NULL;
+	struct cam_req_mgr_notify_msg       *msg = NULL;
+	struct cam_req_mgr_link_evt_data     evt_data = {0};
+
+	if (!data || !priv) {
+		CAM_ERR(CAM_CRM, "input args NULL %pK %pK", data, priv);
+		return -EINVAL;
+	}
+
+	link = (struct cam_req_mgr_core_link *)priv;
+	task_data = (struct crm_task_payload *)data;
+	msg = &task_data->u.notify_msg;
+
+	for (i = 0; i < link->num_devs; i++) {
+		dev = &link->l_dev[i];
+		if (msg->dev_hdl == dev->dev_hdl)
+			continue;
+
+		evt_data.req_id = msg->req_id;
+		evt_data.dev_hdl = dev->dev_hdl;
+		evt_data.link_hdl = link->link_hdl;
+		evt_data.evt_type = CAM_REQ_MGR_LINK_EVT_FIRST_SOF_TS;
+		evt_data.u.first_sof_info = msg->u.first_sof_info;
+
+		if (dev->ops && dev->ops->process_evt) {
+			rc = dev->ops->process_evt(&evt_data);
+			if (rc)
+				CAM_ERR(CAM_CRM,
+					"Failed to send first SOF ts on link 0x%x dev 0x%x rc %d",
+					link->link_hdl, dev->dev_hdl, rc);
+		}
+	}
+
+	return rc;
+}
+
+/**
  * cam_req_mgr_process_error()
  *
  * @brief: This runs in worker thread context. bubble /err recovery.
@@ -5433,6 +5487,51 @@ static int cam_req_mgr_cb_notify_msg(
 						link->link_hdl, dev->dev_hdl);
 			}
 		}
+		break;
+	case CAM_REQ_MGR_MSG_FIRST_SOF_TS: {
+		struct crm_task_payload *task_data = NULL;
+		struct cam_worker_wrapper_taskdata_args task;
+		struct cam_req_mgr_notify_msg *notify_msg;
+
+		/*
+		 * The ISP notifies the first SOF timestamp from the SOF tasklet
+		 * (atomic) context. Forward it to the sensor through the worker
+		 * so the sensor's event handler can run in a sleepable context.
+		 */
+		rc = cam_worker_wrapper_get(link->worker_ctx, &task);
+		if (rc) {
+			CAM_ERR(CAM_CRM, "no empty task, link_hdl 0x%x",
+				link->link_hdl);
+			rc = -EBUSY;
+			break;
+		}
+
+		task_data = (struct crm_task_payload *)cam_worker_wrapper_get_task_payload(
+			link->worker_ctx, &task);
+		if (!task_data) {
+			CAM_ERR(CAM_CRM, "get task payload failed, link_hdl 0x%x",
+				link->link_hdl);
+			rc = -EINVAL;
+			break;
+		}
+
+		task_data->type = CRM_WORKER_TASK_NOTIFY_FIRST_SOF_TS;
+		notify_msg = &task_data->u.notify_msg;
+		notify_msg->req_id = msg->req_id;
+		notify_msg->link_hdl = msg->link_hdl;
+		notify_msg->dev_hdl = msg->dev_hdl;
+		notify_msg->msg_type = msg->msg_type;
+		notify_msg->u.first_sof_info = msg->u.first_sof_info;
+
+		task.task_priority = WORKER_TASK_PRIORITY_0;
+		rc = cam_worker_wrapper_enqueue(link->worker_ctx, &task,
+			link, task_data, cam_req_mgr_forward_first_sof_ts,
+			"crm_first_sof_ts");
+		if (rc)
+			CAM_ERR(CAM_CRM,
+				"Enqueue first SOF ts worker failed, link_hdl 0x%x rc %d",
+				link->link_hdl, rc);
+	}
 		break;
 	case CAM_REQ_MGR_MSG_NOTIFY_FOR_SYNCED_RESUME:  {
 		struct crm_task_payload *task_data = NULL;
@@ -7041,7 +7140,7 @@ static unsigned long cam_req_mgr_core_mini_dump_cb(void *dst, unsigned long len,
 	dumped_len += sizeof(*md);
 	remain_len -= dumped_len;
 
-	for (i = 0; i < MAXIMUM_LINKS_CAPACITY; i++) {
+	for (i = 0; i < MAXIMUM_LINKS_PER_SESSION; i++) {
 		if (remain_len < sizeof(*md_link)) {
 			CAM_ERR(CAM_CRM,
 			"Insufficent received length: %lu, dumped_len %lu",
@@ -7155,7 +7254,7 @@ int cam_req_mgr_core_device_init(void)
 	mutex_init(&g_crm_core_dev->crm_lock);
 	cam_req_mgr_debug_register(g_crm_core_dev);
 
-	for (i = 0; i < MAXIMUM_LINKS_CAPACITY; i++) {
+	for (i = 0; i < MAXIMUM_LINKS_PER_SESSION; i++) {
 		mutex_init(&g_links[i].lock);
 		spin_lock_init(&g_links[i].link_state_spin_lock);
 		spin_lock_init(&g_links[i].req.monitor_slock);

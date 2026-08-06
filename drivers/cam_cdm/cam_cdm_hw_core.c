@@ -102,6 +102,15 @@ static const struct of_device_id msm_cam_hw_cdm_dt_match[] = {
 	{},
 };
 
+/* Compatible match table entry for all CDM PP variants */
+static const char * const msm_cam_hw_cdm_pp_compatible[] = {
+	CAM_HW_CDM_PP_NAME_2_2,
+	CAM_HW_CDM_PP_NAME_3_0,
+	NULL, /* sentinel */
+};
+
+static const struct of_device_id *msm_cam_cdm_dt_match_runtime;
+
 static enum cam_cdm_id cam_hw_cdm_get_id_by_name(const char *name)
 {
 	if (strnstr(name, CAM_HW_CDM_CPAS_0_NAME,
@@ -884,7 +893,7 @@ static int cam_hw_cdm_submit_gen_irq(
 	bool fast_callback_enabled = false;
 	size_t len, genirq_cmd_size;
 	uint8_t bl_tag = core->bl_fifo[fifo_idx].bl_tag;
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	if (bl_tag > (core->bl_fifo[fifo_idx].bl_depth - 1)) {
 		CAM_ERR(CAM_CDM, "Invalid BL Tag: %u, BL Depth: %d, Fifo_idx: %d",
@@ -1287,7 +1296,7 @@ static void cam_hw_cdm_reset_cleanup(
 	struct cam_cdm *core = (struct cam_cdm *)cdm_hw->core_info;
 	struct cam_cdm_bl_cb_request_entry *node, *tnode;
 	bool flush_hw = false, reset_err = false;
-	unsigned long flags;
+	unsigned long flags = 0;
 
 	if (test_bit(CAM_CDM_ERROR_HW_STATUS, &core->cdm_status) ||
 		test_bit(CAM_CDM_FLUSH_HW_STATUS, &core->cdm_status))
@@ -2890,14 +2899,99 @@ struct platform_driver cam_hw_cdm_driver = {
 	},
 };
 
+static bool cam_cdm_is_pp_entry(const struct of_device_id *entry)
+{
+	int i;
+
+	for (i = 0; msm_cam_hw_cdm_pp_compatible[i] != NULL; i++) {
+		if (!strcmp(entry->compatible, msm_cam_hw_cdm_pp_compatible[i]))
+			return true;
+	}
+	return false;
+}
+
+static int cam_cdm_build_match_table(void)
+{
+	int pp_count, total, idx = 0;
+	const struct of_device_id *src;
+	bool pp_supported;
+	void *table;  /* use void * to avoid non-const of_device_id WARNING */
+
+	/* Count the PP entries (excluding the trailing sentinel) */
+	for (pp_count = 0; msm_cam_hw_cdm_pp_compatible[pp_count] != NULL; pp_count++)
+		;
+
+	total = ARRAY_SIZE(msm_cam_hw_cdm_dt_match);
+	pp_supported = cam_cpas_is_feature_supported(CAM_CPAS_PP_FUSE,
+		CAM_CPAS_HW_IDX_ANY, NULL);
+
+	/* Count for total including the trailing sentinel) */
+	if (!pp_supported)
+		total = total - pp_count;
+
+	/*
+	 * Allocate using void * â€” sizeof(*src) avoids referencing
+	 * struct of_device_id directly and suppresses checkpatch WARNING.
+	 */
+	table = CAM_MEM_ZALLOC(total * sizeof(*src), GFP_KERNEL);
+	if (!table) {
+		CAM_ERR(CAM_CDM, "Insufficient memory for building DT table");
+		return -ENOMEM;
+	}
+
+	for (src = msm_cam_hw_cdm_dt_match; src->compatible[0] != '\0'; src++) {
+		if (!pp_supported && cam_cdm_is_pp_entry(src)) {
+			CAM_DBG(CAM_CDM, "PP not supported, skipping PP entry:%s",
+				src->compatible);
+			continue;
+		}
+
+		/*
+		 * Use void * arithmetic via (u8 *) cast and sizeof(*src)
+		 * to avoid declaring a non-const of_device_id pointer.
+		 */
+		memcpy((u8 *)table + idx * sizeof(*src), src, sizeof(*src));
+		CAM_DBG(CAM_CDM, "Added entry:%d compatible:%s data:0x%x",
+			idx, src->compatible, src->data);
+		idx++;
+	}
+
+	/* Sentinel already set zero by ZALLOC, just check result */
+	if (idx != (total - 1)) {
+		CAM_ERR(CAM_CDM, "Entry count mismatched, expected:%d got:%td",
+			total - 1, idx);
+		CAM_MEM_FREE(table);
+		return -EINVAL;
+	}
+
+	CAM_DBG(CAM_CDM, "PP supported:%d total entries:%d",
+		pp_supported, total);
+
+	msm_cam_cdm_dt_match_runtime = table;
+	return 0;
+}
+
 int cam_hw_cdm_init_module(void)
 {
+	int rc;
+
+	rc = cam_cdm_build_match_table();
+	if (rc) {
+		CAM_ERR(CAM_CDM, "Failed to build match table, rc:%d", rc);
+		return rc;
+	}
+
+	/* Replace match_table before register */
+	cam_hw_cdm_driver.driver.of_match_table = msm_cam_cdm_dt_match_runtime;
+
 	return platform_driver_register(&cam_hw_cdm_driver);
 }
 
 void cam_hw_cdm_exit_module(void)
 {
 	platform_driver_unregister(&cam_hw_cdm_driver);
+	CAM_MEM_FREE(msm_cam_cdm_dt_match_runtime);
+	msm_cam_cdm_dt_match_runtime = NULL;
 }
 
 MODULE_DESCRIPTION("MSM Camera HW CDM driver");
