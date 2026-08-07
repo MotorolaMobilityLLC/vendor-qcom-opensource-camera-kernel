@@ -33,7 +33,13 @@ struct completion *cam_ois_get_i3c_completion(uint32_t index)
 int cam_ois_write_af_drift(uint32_t dac)
 {
 	struct cam_ois_ctrl_t *o_ctrl = g_o_ctrl;
-	struct cam_sensor_i2c_reg_setting i2c_reg_setting = {NULL, 1, CAMERA_SENSOR_I2C_TYPE_WORD, CAMERA_SENSOR_I2C_TYPE_WORD, 0};
+	struct cam_sensor_i2c_reg_setting i2c_reg_setting = {
+		.reg_setting = NULL,
+		.size = 1,
+		.addr_type = CAMERA_SENSOR_I2C_TYPE_WORD,
+		.data_type = CAMERA_SENSOR_I2C_TYPE_WORD,
+		.delay = 0,
+	};
 	struct cam_sensor_i2c_reg_array i2c_write_settings = {0};
 
 	if (strstr(o_ctrl->ois_name, "sem1218")) {
