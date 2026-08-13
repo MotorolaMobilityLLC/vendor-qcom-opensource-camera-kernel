@@ -405,8 +405,10 @@ static int cam_ois_component_bind(struct device *dev,
 	o_ctrl->io_master_info.master_type = CCI_MASTER;
 	o_ctrl->io_master_info.cci_client = CAM_MEM_ZALLOC(
 		sizeof(struct cam_sensor_cci_client), GFP_KERNEL);
-	if (!o_ctrl->io_master_info.cci_client)
+	if (!o_ctrl->io_master_info.cci_client) {
+		rc = -ENOMEM;
 		goto free_o_ctrl;
+	}
 
 	soc_private = CAM_MEM_ZALLOC(sizeof(struct cam_ois_soc_private),
 		GFP_KERNEL);
