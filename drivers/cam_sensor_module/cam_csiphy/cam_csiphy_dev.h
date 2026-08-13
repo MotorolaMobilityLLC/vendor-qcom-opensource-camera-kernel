@@ -28,6 +28,7 @@
 #include "cam_soc_util.h"
 #include "cam_debug_util.h"
 #include "cam_context.h"
+#include <linux/soc/qcom/qcom_aoss.h>
 
 #define MAX_CSIPHY                  8
 
@@ -216,11 +217,12 @@ struct cam_cphy_dphy_status_reg_params_t {
 
 /**
  * struct csiphy_reg_parms_t
+ * @status_reg_params                 : Parameters to read cphy/dphy
+ *                                      specific status registers
+ * @aon_sel_params                    : aon selection parameters
  * @mipi_csiphy_glbl_irq_cmd_addr     : CSIPhy irq addr
  * @mipi_csiphy_interrupt_status0_addr: CSIPhy interrupt status addr
  * @mipi_csiphy_interrupt_clear0_addr : CSIPhy interrupt clear addr
- * @status_reg_params                 : Parameters to read cphy/dphy
- *                                      specific status registers
  * @size_offset_betn_lanes            : Size Offset between consecutive
  *                                      2ph or 3ph lanes
  * @csiphy_interrupt_status_size      : Number of interrupt status registers
@@ -231,14 +233,14 @@ struct cam_cphy_dphy_status_reg_params_t {
  * @csiphy_2ph_config_array_size      : 2ph settings size
  * @csiphy_2ph_clk_cfg_array_size     : 2ph clock config settings size
  * @csiphy_3ph_config_array_size      : 3ph settings size
- * @aon_sel_params                    : aon selection parameters
  */
 struct csiphy_reg_parms_t {
 /*MIPI CSI PHY registers*/
+	struct cam_cphy_dphy_status_reg_params_t *status_reg_params;
+	struct cam_csiphy_aon_sel_params_t *aon_sel_params;
 	uint32_t mipi_csiphy_glbl_irq_cmd_addr;
 	uint32_t mipi_csiphy_interrupt_status0_addr;
 	uint32_t mipi_csiphy_interrupt_clear0_addr;
-	struct cam_cphy_dphy_status_reg_params_t *status_reg_params;
 	uint32_t size_offset_betn_lanes;
 	uint32_t csiphy_interrupt_status_size;
 	uint32_t csiphy_num_common_status_regs;
@@ -248,7 +250,6 @@ struct csiphy_reg_parms_t {
 	uint32_t csiphy_2ph_config_array_size;
 	uint32_t csiphy_2ph_clk_cfg_array_size;
 	uint32_t csiphy_3ph_config_array_size;
-	struct cam_csiphy_aon_sel_params_t *aon_sel_params;
 };
 
 /**
@@ -517,14 +518,30 @@ struct csiphy_qmargin_sweep_data {
 
 /**
  * struct csiphy_device
- * @device_name                : Device name
+ * @ctrl_reg                   : CSIPhy control registers
+ * @crm_cb                     : Callback API pointers
+ * @qmp                        : AOSS mailbox channel handle acquired from the
+ *                                "qcom,qmp" DT property, if present; NULL otherwise
  * @mutex                      : ioctl operation mutex
+ * @v4l2_dev_str               : V4L2 related data
+ * @csiphy_info                : Sensor specific csiphy info
+ * @soc_info                   : SOC information
+ * @ops                        : KMD operations
+ * @cdr_params                 : CDR sweep params
+ * @qmargin_data               : Qmargin params
+ * @current_data_rate          : Data rate in mbps
+ * @csiphy_cpas_cp_reg_mask    : Secure csiphy lane mask
  * @hw_version                 : Hardware Version
  * @clk_lane                   : Clock lane
  * @acquire_count              : Acquire device count
  * @start_dev_count            : Start count
  * @cpas_handle                : CPAS handle
  * @lane_enable                : Overall mask of all lanes enabled from sensor(s)
+ * @csiphy_state               : CSIPhy state
+ * @ref_count                  : Reference count
+ * @curr_clk_vote_level        : Currently applied clock vote level
+ * @device_name                : Device name
+ * @preamble_enable            : To enable preamble pattern
  * @session_max_device_support : Max number of devices supported in a session
  * @combo_mode                 : Info regarding combo_mode is enable / disable
  * @cphy_dphy_combo_mode       : Info regarding 2ph/3ph combo modes
@@ -532,36 +549,39 @@ struct csiphy_qmargin_sweep_data {
  * @timer_clk_src_idx          : Phy timer clk index
  * @is_divisor_32_comp         : 32 bit hw compatibility
  * @curr_data_rate_idx         : Index of the datarate array which is being used currently by phy
- * @csiphy_state               : CSIPhy state
- * @ctrl_reg                   : CSIPhy control registers
- * @ref_count                  : Reference count
- * @v4l2_dev_str               : V4L2 related data
- * @csiphy_info                : Sensor specific csiphy info
- * @soc_info                   : SOC information
- * @current_data_rate          : Data rate in mbps
- * @curr_clk_vote_level        : Currently applied clock vote level
- * @csiphy_cpas_cp_reg_mask    : Secure csiphy lane mask
- * @ops                        : KMD operations
- * @crm_cb                     : Callback API pointers
- * @cdr_params                 : CDR sweep params
- * @qmargin_data               : Qmargin params
  * @prgm_cmn_reg_across_csiphy : Flag to decide if com settings need to be programmed for all PHYs
  * @en_common_status_reg_dump  : Debugfs flag to enable common status register dump
  * @en_lane_status_reg_dump    : Debugfs flag to enable cphy/dphy lane status dump
  * @en_full_phy_reg_dump       : Debugfs flag to enable the dump for all the Phy registers
  * @skip_aux_settings          : Debugfs flag to ignore calls to update aux settings
  * @domain_id_security         : Flag to determine if target has domain-id based security
- * @preamble_enable            : To enable preamble pattern
  */
 struct csiphy_device {
-	char                                     device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
+	struct csiphy_ctrl_t                    *ctrl_reg;
+	struct cam_req_mgr_crm_cb               *crm_cb;
+	struct qmp                              *qmp;
 	struct mutex                             mutex;
+	struct cam_subdev                        v4l2_dev_str;
+	struct cam_csiphy_param                  csiphy_info[
+					CSIPHY_MAX_INSTANCES_PER_PHY];
+	struct cam_hw_soc_info                   soc_info;
+	struct cam_req_mgr_kmd_ops               ops;
+	struct cam_csiphy_dev_cdr_sweep_params   cdr_params;
+	struct csiphy_qmargin_sweep_data         qmargin_data;
+	uint64_t                                 current_data_rate;
+	uint64_t                                 csiphy_cpas_cp_reg_mask[
+					CSIPHY_MAX_INSTANCES_PER_PHY];
 	uint32_t                                 hw_version;
 	uint32_t                                 clk_lane;
 	uint32_t                                 acquire_count;
 	uint32_t                                 start_dev_count;
 	uint32_t                                 cpas_handle;
 	uint32_t                                 lane_enable;
+	enum cam_csiphy_state                    csiphy_state;
+	int32_t                                  ref_count;
+	enum cam_vote_level                      curr_clk_vote_level;
+	char                                     device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
+	uint16_t                                 preamble_enable;
 	uint8_t                                  session_max_device_support;
 	uint8_t                                  combo_mode;
 	uint8_t                                  cphy_dphy_combo_mode;
@@ -569,28 +589,12 @@ struct csiphy_device {
 	uint8_t                                  timer_clk_src_idx;
 	uint8_t                                  is_divisor_32_comp;
 	uint8_t                                  curr_data_rate_idx;
-	enum cam_csiphy_state                    csiphy_state;
-	struct csiphy_ctrl_t                    *ctrl_reg;
-	int32_t                                  ref_count;
-	struct cam_subdev                        v4l2_dev_str;
-	struct cam_csiphy_param                  csiphy_info[
-					CSIPHY_MAX_INSTANCES_PER_PHY];
-	struct cam_hw_soc_info                   soc_info;
-	uint64_t                                 current_data_rate;
-	enum cam_vote_level                      curr_clk_vote_level;
-	uint64_t                                 csiphy_cpas_cp_reg_mask[
-					CSIPHY_MAX_INSTANCES_PER_PHY];
-	struct cam_req_mgr_kmd_ops               ops;
-	struct cam_req_mgr_crm_cb               *crm_cb;
-	struct cam_csiphy_dev_cdr_sweep_params   cdr_params;
-	struct csiphy_qmargin_sweep_data         qmargin_data;
 	bool                                     prgm_cmn_reg_across_csiphy;
 	bool                                     en_common_status_reg_dump;
 	bool                                     en_lane_status_reg_dump;
 	bool                                     en_full_phy_reg_dump;
 	bool                                     skip_aux_settings;
 	bool                                     domain_id_security;
-	uint16_t                                 preamble_enable;
 };
 
 /**
