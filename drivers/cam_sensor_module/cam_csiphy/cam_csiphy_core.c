@@ -60,57 +60,6 @@ static char csiphy_qmargin[CSIPHY_QMARGIN_STR_LEN];
 static unsigned int csiphy_onthego_read_count[MAX_CSIPHY];
 static unsigned int csiphy_onthego_readregs[MAX_CSIPHY][CSIPHY_ONTHEGO_BUFSIZE_READ];
 
-/*
- * AOSS QMP message to hint the CSIPHY power-collapse/retention state.
- * res name is a placeholder pending confirmation from the AOSS/RPMh owning
- * team - must match a resource name registered on the AOSS mailbox side
- * before this is relied upon.
- */
-#define CAM_CSIPHY_QMP_PC_ENABLE_MSG    "{class: camera, state: on}"
-#define CAM_CSIPHY_QMP_PC_DISABLE_MSG   "{class: camera, state: off}"
-
-static DEFINE_MUTEX(csiphy_qmp_msg_refcount_mutex);
-static int csiphy_qmp_msg_refcount;
-
-/*
- * Notifies AOSS (via QMP) of the CSIPHY acquire state so it can gate
- * power-collapse/register-retention decisions for the PHY rail.
- * enable = true  -> at least one CSIPHY instance is acquired
- * enable = false -> no CSIPHY instance remains acquired
- * The message is sent on the global first-acquire/last-release transition
- * only, regardless of how many CSIPHY instances individually acquire or
- * release, since a single QMP channel (on the acquiring csiphy_dev) is used.
- * Returns the qmp_send() result (0 on success, non-zero errno on failure).
- * On the acquire path, the caller encodes a failed/pending "on" in the sign
- * of csiphy_qmp_msg_refcount (negative == acquired but AOSS not yet
- * confirmed "on") and retries on every subsequent acquire until it
- * succeeds, so the notification is not silently lost. A failed "off" is
- * not retried - it only leaves AOSS believing "on" for longer, which is
- * the safe direction for a PHY power-collapse hint.
- */
-static int cam_csiphy_qmp_send_pc_state(struct csiphy_device *csiphy_dev, bool enable)
-{
-	int rc;
-
-	if (!csiphy_dev->qmp) {
-		CAM_WARN(CAM_CSIPHY, "PHY:%d Invalid qmp handle: %p",
-			csiphy_dev->soc_info.index, csiphy_dev->qmp);
-		return 0;
-	}
-
-	rc = qmp_send(csiphy_dev->qmp, enable ?
-		CAM_CSIPHY_QMP_PC_ENABLE_MSG : CAM_CSIPHY_QMP_PC_DISABLE_MSG);
-	if (rc)
-		CAM_ERR(CAM_CSIPHY, "PHY:%d Failed to send qmp PC %s rc:%d",
-			csiphy_dev->soc_info.index,
-			enable ? "enable" : "disable", rc);
-	else
-		CAM_DBG(CAM_CSIPHY, "PHY:%d qmp PC %s sent",
-			csiphy_dev->soc_info.index, enable ? "enable" : "disable");
-
-	return rc;
-}
-
 static void csiphy_set_onthego_write_regs(int *inp, int num_input, int phy_idx)
 {
 	int i;
@@ -2491,28 +2440,6 @@ void cam_csiphy_shutdown(struct csiphy_device *csiphy_dev)
 		}
 	}
 
-	if (csiphy_dev->acquire_count && csiphy_dev->qmp) {
-		mutex_lock(&csiphy_qmp_msg_refcount_mutex);
-		/* When user process crash SHUTDOWN is invoked, make sure
-		 * clean-up is done by closing the port for AOSS Qmp
-		 */
-		if (csiphy_qmp_msg_refcount != 0) {
-			/* Reduce magnitude by this instance's acquire_count
-			 * while preserving sign (pending "on" retry), same as
-			 * the normal RELEASE_DEV path.
-			 */
-			csiphy_qmp_msg_refcount = (csiphy_qmp_msg_refcount > 0) ?
-				csiphy_qmp_msg_refcount - csiphy_dev->acquire_count :
-				csiphy_qmp_msg_refcount + csiphy_dev->acquire_count;
-			CAM_INFO(CAM_CSIPHY,
-				"PHY:%d Forced teardown with %u pending acquire(s), notifying AOSS",
-				csiphy_dev->soc_info.index, csiphy_dev->acquire_count);
-			if (csiphy_qmp_msg_refcount == 0)
-				cam_csiphy_qmp_send_pc_state(csiphy_dev, false);
-		}
-		mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
-	}
-
 	csiphy_dev->ref_count = 0;
 	csiphy_dev->acquire_count = 0;
 	csiphy_dev->start_dev_count = 0;
@@ -3170,43 +3097,13 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 		if (csiphy_dev->csiphy_state == CAM_CSIPHY_INIT)
 			csiphy_dev->csiphy_state = CAM_CSIPHY_ACQUIRE;
 
-		/* Send QMP message only for csiphy instances that are
-		 * subscribed for AOSS QMP
-		 */
-		CAM_INFO(CAM_CSIPHY, "PHY:%d csiphy_dev->qmp: %p qmp_msg_refcount: %d",
-			soc_info->index, csiphy_dev->qmp, csiphy_qmp_msg_refcount);
-		if (csiphy_dev->qmp) {
-			int prev_count;
-
-			mutex_lock(&csiphy_qmp_msg_refcount_mutex);
-			prev_count = csiphy_qmp_msg_refcount;
-			csiphy_qmp_msg_refcount = (prev_count >= 0) ?
-				prev_count + 1 : prev_count - 1;
-
-			/* Negative refcount means instances are acquired but
-			 * AOSS "on" is still unconfirmed from an earlier failed
-			 * send - retry on this and every later acquire until it
-			 * succeeds, instead of only on the very first acquire.
-			 */
-			if (prev_count <= 0) {
-				CAM_INFO(CAM_CSIPHY, "PHY:%d First/retry PHY instance acquire, notifying AOSS",
-					soc_info->index);
-				if (cam_csiphy_qmp_send_pc_state(csiphy_dev, true))
-					csiphy_qmp_msg_refcount = -abs(csiphy_qmp_msg_refcount);
-				else
-					csiphy_qmp_msg_refcount = abs(csiphy_qmp_msg_refcount);
-			}
-			mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
-		}
-
 		CAM_INFO(CAM_CSIPHY,
-			"CAM_ACQUIRE_DEV: %u Type: %s acquire_count: %d combo: %u cphy+dphy combo: %u qmp_msg_refcount: %d",
+			"CAM_ACQUIRE_DEV: %u Type: %s acquire_count: %d combo: %u cphy+dphy combo: %u",
 			soc_info->index,
 			g_phy_data[soc_info->index].is_3phase ? "CPHY" : "DPHY",
 			csiphy_dev->acquire_count,
 			csiphy_dev->combo_mode,
-			csiphy_dev->cphy_dphy_combo_mode,
-			csiphy_qmp_msg_refcount);
+			csiphy_dev->cphy_dphy_combo_mode);
 	}
 		break;
 	case CAM_QUERY_CAP: {
@@ -3335,10 +3232,10 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 		csiphy_dev->csiphy_state = CAM_CSIPHY_ACQUIRE;
 
 		CAM_INFO(CAM_CSIPHY,
-			"CAM_STOP_PHYDEV: %u, CSID:%d, Type: %s, slot: %d, Datarate: %llu, Settlecount: %u qmp_msg_refcount: %d",
+			"CAM_STOP_PHYDEV: %u, CSID:%d, Type: %s, slot: %d, Datarate: %llu, Settlecount: %u",
 			soc_info->index, param->conn_csid_idx,
 			g_phy_data[soc_info->index].is_3phase ? "CPHY" : "DPHY",
-			offset, param->data_rate, settle_cnt, csiphy_qmp_msg_refcount);
+			offset, param->data_rate, settle_cnt);
 	}
 		break;
 	case CAM_RELEASE_DEV: {
@@ -3391,30 +3288,6 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 				csiphy_dev->acquire_count);
 		}
 
-		/* Send QMP message only for csiphy instances that are
-		 * subscribed for AOSS QMP
-		 */
-		if (csiphy_dev->qmp) {
-			mutex_lock(&csiphy_qmp_msg_refcount_mutex);
-			if (csiphy_qmp_msg_refcount != 0) {
-				/* Preserve sign (pending "on" retry) while
-				 * reducing magnitude by this release.
-				 */
-				csiphy_qmp_msg_refcount = (csiphy_qmp_msg_refcount > 0) ?
-					csiphy_qmp_msg_refcount - 1 : csiphy_qmp_msg_refcount + 1;
-				if (csiphy_qmp_msg_refcount == 0) {
-					CAM_INFO(CAM_CSIPHY, "PHY:%d Last CSIPHY instance released, notifying AOSS",
-						soc_info->index);
-					/* No rollback on failure: a missed "off"
-					 * only leaves AOSS believing "on" for
-					 * longer, which is the safe direction.
-					 */
-					cam_csiphy_qmp_send_pc_state(csiphy_dev, false);
-				}
-			}
-			mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
-		}
-
 		if (csiphy_dev->acquire_count == 0) {
 			CAM_DBG(CAM_CSIPHY, "All PHY devices released");
 			if (g_phy_data[soc_info->index].aon_cam_id != NOT_AON_CAM) {
@@ -3435,10 +3308,9 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			memset(&csiphy_dev->cdr_params, 0x0,
 				sizeof(struct cam_csiphy_dev_cdr_sweep_params));
 
-		CAM_DBG(CAM_CSIPHY, "CAM_RELEASE_PHYDEV: %u Type: %s qmp_msg_refcount: %d",
+		CAM_DBG(CAM_CSIPHY, "CAM_RELEASE_PHYDEV: %u Type: %s",
 			soc_info->index,
-			g_phy_data[soc_info->index].is_3phase ? "CPHY" : "DPHY",
-			csiphy_qmp_msg_refcount);
+			g_phy_data[soc_info->index].is_3phase ? "CPHY" : "DPHY");
 
 		if (csiphy_dev->acquire_count < csiphy_dev->start_dev_count) {
 			rc = -EINVAL;
@@ -3599,7 +3471,7 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			csiphy_dev->start_dev_count++;
 
 			CAM_INFO(CAM_CSIPHY,
-				"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps Ver: 0X%x (rev_v%up%u) qmp_msg_refcount: %d",
+				"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps Ver: 0X%x (rev_v%up%u)",
 				soc_info->index,
 				csiphy_dev->csiphy_info[offset].conn_csid_idx,
 				csiphy_dev->csiphy_info[offset].csid_clk_rate,
@@ -3617,8 +3489,7 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 				csiphy_dev->current_data_rate,
 				csiphy_dev->hw_version,
 				csiphy_dev->ctrl_reg->csiphy_settings_revision_major,
-				csiphy_dev->ctrl_reg->csiphy_settings_revision_minor,
-				csiphy_qmp_msg_refcount);
+				csiphy_dev->ctrl_reg->csiphy_settings_revision_minor);
 
 			goto release_mutex;
 		}
@@ -3728,7 +3599,7 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 		csiphy_dev->csiphy_state = CAM_CSIPHY_START;
 
 		CAM_INFO(CAM_CSIPHY,
-			"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps  Ver: 0X%x (rev_v%up%u) qmp_msg_refcount: %d",
+			"CAM_START_PHYDEV: %d, CSID:%d [clk: %uHz], csiphy_clk: %uHz Type: %s, dev_cnt: %u, slot: %d, combo: %u, cphy+dphy: %u, skew_en: %d, sec_mode: %d, Datarate: %llubps, Settlecount: %u DevDataRate: %llubps  Ver: 0X%x (rev_v%up%u)",
 			soc_info->index,
 			csiphy_dev->csiphy_info[offset].conn_csid_idx,
 			csiphy_dev->csiphy_info[offset].csid_clk_rate,
@@ -3745,8 +3616,7 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			csiphy_dev->current_data_rate,
 			csiphy_dev->hw_version,
 			csiphy_dev->ctrl_reg->csiphy_settings_revision_major,
-			csiphy_dev->ctrl_reg->csiphy_settings_revision_minor,
-			csiphy_qmp_msg_refcount);
+			csiphy_dev->ctrl_reg->csiphy_settings_revision_minor);
 	}
 		break;
 	case CAM_CONFIG_DEV_EXTERNAL: {
