@@ -18,6 +18,7 @@ la_variants = [
 le_targets = [
     # keep sorted
     "alor-le",
+    "pebble-le",
 ]
 
 le_variants = [

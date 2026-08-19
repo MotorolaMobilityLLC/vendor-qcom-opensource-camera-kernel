@@ -1822,8 +1822,12 @@ static int cam_icp_update_clk_rate(struct cam_icp_hw_mgr *hw_mgr,
 	CAM_DBG(CAM_PERF|CAM_ICP, "%s: clk_rate %u",
 		ctx_data->ctx_id_string, curr_clk_rate);
 
-	if (atomic_read(&hw_mgr->abort_in_process))
+	if (atomic_read(&hw_mgr->abort_in_process[ctx_data->device_info->hw_dev_type])) {
+		CAM_DBG(CAM_ICP,
+			"Abort in progress for %s HW_type %d, Skipping clock update",
+			hw_mgr->hw_mgr_name, ctx_data->device_info->hw_dev_type);
 		return 0;
+	}
 
 	return cam_icp_update_clk_util(curr_clk_rate, hw_mgr, ctx_data);
 }
@@ -7217,6 +7221,9 @@ static int cam_icp_llcc_sys_cache_config_util(
 	int rc = 0;
 
 	if (scid_match == false) {
+		if (ctx_data->sys_cache_cfg.num >= CAM_ICP_SYS_CACHE_TYPE_MAX)
+			return -EINVAL;
+
 		current_info->scid_id = blob_info->scid_id;
 		current_info->staling_distance = blob_info->staling_distance;
 		current_info->llcc_staling_mode = blob_info->llcc_staling_mode;
@@ -7559,6 +7566,13 @@ static int cam_icp_packet_generic_blob_handler(void *user_data,
 		}
 
 		sys_cache_blob_info = (struct cam_sys_cache_config_request *)blob_data;
+		if (sys_cache_blob_info->num > CAM_ICP_SYS_CACHE_TYPE_MAX) {
+			CAM_ERR(CAM_ICP, "%s: Invalid num %u > %u",
+				ctx_data->ctx_id_string, sys_cache_blob_info->num,
+				CAM_ICP_SYS_CACHE_TYPE_MAX);
+			return -EINVAL;
+		}
+
 		scid_blob_size = sizeof(struct cam_sys_cache_config_request) +
 			((sys_cache_blob_info->num - 1) *
 			sizeof(struct cam_sys_cache_config));
@@ -7594,6 +7608,15 @@ static int cam_icp_packet_generic_blob_handler(void *user_data,
 							.staling_distance);
 					break;
 				}
+			}
+
+			if (!scid_match &&
+				sys_cache_cfg->num >= CAM_ICP_SYS_CACHE_TYPE_MAX) {
+				CAM_ERR(CAM_ICP,
+					"%s: scid table full (%u), dropping new scid %u",
+					ctx_data->ctx_id_string, sys_cache_cfg->num,
+					sys_cache_blob_info->sys_cache_config_flex[j].scid_id);
+				continue;
 			}
 
 			rc = cam_icp_llcc_sys_cache_config_util(
@@ -8155,7 +8178,8 @@ static int cam_icp_mgr_enqueue_abort(
 	task_data->data = (void *)ctx_info;
 	task_data->type = ICP_WORKER_TASK_CMD_TYPE;
 
-	atomic_inc(&hw_mgr->abort_in_process);
+	atomic_inc(&hw_mgr->abort_in_process[ctx_data->device_info->hw_dev_type]);
+
 	cam_icp_update_clk_util(ctx_data->clk_info.clk_rate[CAM_TURBO_VOTE],
 		hw_mgr, ctx_data);
 	CAM_DBG(CAM_ICP, "[%s] voting device to %u rate",
@@ -8193,8 +8217,8 @@ static int cam_icp_mgr_enqueue_abort(
 	CAM_DBG(CAM_ICP, "%s: Abort after flush is success", ctx_data->ctx_id_string);
 
 end:
-	atomic_dec(&hw_mgr->abort_in_process);
-	if (!atomic_read(&hw_mgr->abort_in_process)) {
+	atomic_dec(&hw_mgr->abort_in_process[ctx_data->device_info->hw_dev_type]);
+	if (!atomic_read(&hw_mgr->abort_in_process[ctx_data->device_info->hw_dev_type])) {
 		dev_clk_info = &ctx_data->device_info->clk_info;
 
 		cam_icp_update_clk_util(dev_clk_info->curr_clk, hw_mgr, ctx_data);
@@ -8655,7 +8679,8 @@ static int cam_icp_mgr_release_hw(void *hw_mgr_priv, void *release_hw_args)
 	rc = cam_icp_mgr_release_ctx(hw_mgr, ctx_data);
 	if (!hw_mgr->ctxt_cnt) {
 		/* Clear SSR flag on last release */
-		atomic_set(&hw_mgr->abort_in_process, 0);
+		for (i = 0; i < CAM_ICP_HW_MAX; i++)
+			atomic_set(&hw_mgr->abort_in_process[i], 0);
 		CAM_DBG(CAM_ICP, "[%s] Last Release, all_handle_invalid %d",
 			hw_mgr->hw_mgr_name, hw_mgr->all_handle_invalid);
 		hw_mgr->all_handle_invalid = false;
@@ -10996,7 +11021,8 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	init_completion(&hw_mgr->fw_load_complete);
 	atomic_set(&hw_mgr->fw_unload_pending, 0);
 	init_completion(&hw_mgr->fw_unload_complete);
-	atomic_set(&hw_mgr->abort_in_process, 0);
+	for (i = 0; i < CAM_ICP_HW_MAX; i++)
+		atomic_set(&hw_mgr->abort_in_process[i], 0);
 #ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
 	hw_mgr->defer_fw_load = true;
 #else

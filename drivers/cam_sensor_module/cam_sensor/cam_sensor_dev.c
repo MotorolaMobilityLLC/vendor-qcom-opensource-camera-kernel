@@ -494,7 +494,6 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 	INIT_LIST_HEAD(&(s_ctrl->read_buf_list));
 
 	cam_sensor_module_debug_register((void *) s_ctrl);
-	cam_sensor_module_add_i2c_device((void *) s_ctrl, CAM_SENSOR_DEVICE);
 
 	s_ctrl->bridge_intf.device_hdl = -1;
 	s_ctrl->bridge_intf.link_hdl = -1;
@@ -511,8 +510,10 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 	if (rc) {
 		CAM_ERR(CAM_SENSOR, "sensor:%d failed to init stream on resource",
 			soc_info->index);
-		goto free_deferred_frame_update;
+		goto free_bubble_update;
 	}
+
+	cam_sensor_module_add_i2c_device((void *) s_ctrl, CAM_SENSOR_DEVICE);
 
 	s_ctrl->sensordata->power_info.dev = soc_info->dev;
 	CAM_GET_TIMESTAMP(ts_end);
@@ -522,6 +523,8 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 
 	return rc;
 
+free_bubble_update:
+	CAM_MEM_FREE(s_ctrl->i2c_data.bubble_update);
 free_deferred_frame_update:
 	CAM_MEM_FREE(s_ctrl->i2c_data.deferred_frame_update);
 free_frame_skip:
@@ -753,8 +756,6 @@ static int cam_sensor_component_bind(struct device *dev,
 
 	cam_sensor_module_debug_register((void *) s_ctrl);
 
-	cam_sensor_module_add_i2c_device((void *) s_ctrl, CAM_SENSOR_DEVICE);
-
 	s_ctrl->bridge_intf.device_hdl = -1;
 	s_ctrl->bridge_intf.link_hdl = -1;
 	s_ctrl->bridge_intf.ops.get_dev_info = cam_sensor_publish_dev_info;
@@ -770,8 +771,10 @@ static int cam_sensor_component_bind(struct device *dev,
 	if (rc) {
 		CAM_ERR(CAM_SENSOR, "sensor:%d failed to init stream on resource",
 			soc_info->index);
-		goto free_deferred_frame_update;
+		goto free_bubble_update;
 	}
+
+	cam_sensor_module_add_i2c_device((void *) s_ctrl, CAM_SENSOR_DEVICE);
 
 	s_ctrl->sensordata->power_info.dev = &pdev->dev;
 	platform_set_drvdata(pdev, s_ctrl);
@@ -788,6 +791,8 @@ static int cam_sensor_component_bind(struct device *dev,
 
 	return rc;
 
+free_bubble_update:
+	CAM_MEM_FREE(s_ctrl->i2c_data.bubble_update);
 free_deferred_frame_update:
 	CAM_MEM_FREE(s_ctrl->i2c_data.deferred_frame_update);
 free_frame_skip:

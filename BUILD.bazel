@@ -222,3 +222,7 @@ config_setting(
     name = "alor-le",
     flag_values = {":project_name": "alor-le"},
 )
+config_setting(
+    name = "pebble-le",
+    flag_values = {":project_name": "pebble-le"},
+)

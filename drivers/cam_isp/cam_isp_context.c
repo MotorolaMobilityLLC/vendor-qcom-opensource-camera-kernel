@@ -330,9 +330,11 @@ static int cam_req_fence_monitor_insert(
 		spin_lock_irqsave(&fence_monitor_hdl.lock, flags);
 		list_add(&entry->free_node, &fence_monitor_hdl.list);
 		spin_unlock_irqrestore(&fence_monitor_hdl.lock, flags);
+		rcu_read_unlock();
 		CAM_DBG(CAM_ISP,
 			"Failed to insert req fence monitor entry: req=%lld port=%u sync=%d rc=%d",
 			req_id, port_id, sync_id, rc);
+		return rc;
 	}
 	rcu_read_unlock();
 

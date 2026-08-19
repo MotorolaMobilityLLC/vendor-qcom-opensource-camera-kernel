@@ -25,7 +25,7 @@ int32_t cam_actuator_parse_dt(struct cam_actuator_ctrl_t *a_ctrl,
 	rc = cam_sensor_util_parse_and_request_resources(&(a_ctrl->io_master_info),
 		soc_info);
 	if (rc < 0) {
-		CAM_ERR(CAM_EEPROM, "Failed in parse_and_request_resources rc : %d", rc);
+		CAM_ERR(CAM_ACTUATOR, "Failed in parse_and_request_resources rc : %d", rc);
 		return rc;
 	}
 

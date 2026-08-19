@@ -1241,9 +1241,9 @@ static const uint32_t cam_common_bus_wr_ubwc_format[] = {
 	[CAM_UBWC_FORMAT_BAYER_TP10] = 10,
 	[CAM_UBWC_FORMAT_P012_Y]     = 11,
 	[CAM_UBWC_FORMAT_P012_UV]    = 12,
-	[CAM_UBWC_FORMAT_G016_Y]     = 13,
-	[CAM_UBWC_FORMAT_G016_UV]    = 14,
-	[CAM_UBWC_FORMAT_BAYER16]    = 15,
+	[CAM_UBWC_FORMAT_BAYER16]    = 13,
+	[CAM_UBWC_FORMAT_G016_Y]     = 14,
+	[CAM_UBWC_FORMAT_G016_UV]    = 15,
 };
 
 /**

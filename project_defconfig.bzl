@@ -60,6 +60,20 @@ project_configs = select({
         "CONFIG_SPECTRA_USE_RPMH_DRV_API=n",
         "CONFIG_SPECTRA_LLCC_STALING=n",
     ],
+    ":pebble-le": [
+        # Skip CONFIG_SPECTRA_DOMAIN_ID_SECURE_CAMERA and CONFIG_SPECTRA_SECURE_CAMERA_25:
+        # smmu_proxy (smmu_proxy_get_csf_version) and IClientEnv (get_client_env_object)
+        # are not available on pebble-le yet.
+        # These config also Temporarily skip for pebble-le:
+        # skip CONFIG_SPECTRA_PP
+        # skip CONFIG_NRT_MAP_WORKER_KTHREAD
+        # skip CONFIG_SPECTRA_QCOM_IOMMU_FAULT_HANDLER
+        "CONFIG_TARGET_SYNX_ENABLE=y",
+        "CONFIG_INTERCONNECT_QCOM=y",
+        "CONFIG_MSM_MMRM=y",
+        "CONFIG_SPECTRA_QCOM_CLK_DUMP=y",
+        "CONFIG_SPECTRA_POWER_DOMAIN_SET_HW_MODE=y",
+    ],
 })
 
 """

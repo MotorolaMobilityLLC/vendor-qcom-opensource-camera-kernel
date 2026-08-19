@@ -1056,7 +1056,7 @@ static int cam_soc_util_set_sw_client_rate_through_mmrm(
 	return rc;
 }
 #else
-int cam_soc_util_register_mmrm_client(
+static int cam_soc_util_register_mmrm_client(
 	uint32_t clk_id, struct clk *clk, bool is_nrt_dev,
 	struct cam_hw_soc_info *soc_info, const char *clk_name,
 	void **mmrm_handle)
@@ -1071,7 +1071,7 @@ int cam_soc_util_register_mmrm_client(
 	return 0;
 }
 
-int cam_soc_util_unregister_mmrm_client(
+static int cam_soc_util_unregister_mmrm_client(
 	void *mmrm_handle)
 {
 	return 0;

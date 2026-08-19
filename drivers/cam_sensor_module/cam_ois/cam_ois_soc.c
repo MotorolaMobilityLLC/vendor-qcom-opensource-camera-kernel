@@ -43,7 +43,7 @@ int cam_ois_driver_soc_init(struct cam_ois_ctrl_t *o_ctrl)
 	rc = cam_sensor_util_parse_and_request_resources(&(o_ctrl->io_master_info),
 		soc_info);
 	if (rc < 0) {
-		CAM_ERR(CAM_EEPROM, "Failed in parse_and_request_resources rc : %d", rc);
+		CAM_ERR(CAM_OIS, "Failed in parse_and_request_resources rc : %d", rc);
 		return rc;
 	}
 

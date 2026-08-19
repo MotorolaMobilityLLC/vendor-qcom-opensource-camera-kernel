@@ -18,6 +18,10 @@ $(obj)/camera_main.o: $(CAMERA_KERNEL_ROOT)/cam_generated_h
 
 modules: cam_generated_h
 
+ifeq ($(CONFIG_ARCH_PEBBLE), y)
+LINUXINCLUDE := $(SOCINCLUDE) $(LINUXINCLUDE)
+endif
+
 # List of all camera-kernel headers
 cam_include_dirs := $(shell dirname `find $(src) -name '*.h'` | uniq)
 
@@ -106,6 +110,11 @@ include $(CAMERA_KERNEL_ROOT)/config/chora.mk
 CONFIG_CAMERA_FLAG_FOUND := y
 endif
 
+ifeq ($(CONFIG_ARCH_PEBBLE), y)
+include $(CAMERA_KERNEL_ROOT)/config/pebble.mk
+CONFIG_CAMERA_FLAG_FOUND := y
+endif
+
 ifneq ($(KBUILD_EXTRA_CONFIGS),)
 include $(KBUILD_EXTRA_CONFIGS)
 endif
@@ -129,9 +138,17 @@ LINUXINCLUDE +=                                 \
 # Optional include directories
 SYNXVENDORDIR=$(CAMERA_KERNEL_ROOT)/../synx-kernel
 ccflags-$(CONFIG_MSM_GLOBAL_SYNX) += -I$(KERNEL_ROOT)/drivers/media/platform/msm/synx
+
+ifeq ($(CONFIG_ARCH_PEBBLE), y)
+ccflags-$(CONFIG_TARGET_SYNX_ENABLE) += -I$(SYNXVENDORDIR)/include/uapi/synx/media
+ccflags-$(CONFIG_TARGET_SYNX_ENABLE) += -I$(SYNXVENDORDIR)/msm/synx
+ccflags-$(CONFIG_TARGET_SYNX_ENABLE) += -DCONFIG_TARGET_SYNX_ENABLE=1
+else
 ccflags-$(TARGET_SYNX_ENABLE) += -I$(SYNXVENDORDIR)/include/uapi/synx/media
 ccflags-$(TARGET_SYNX_ENABLE) += -I$(SYNXVENDORDIR)/msm/synx
 ccflags-$(TARGET_SYNX_ENABLE) += -DCONFIG_TARGET_SYNX_ENABLE=1
+endif
+
 ccflags-y += -I$(CAMERA_KERNEL_ROOT)/../securemsm-kernel/
 ccflags-y += -I$(CAMERA_KERNEL_ROOT)/../securemsm-kernel/include/
 
@@ -189,7 +206,11 @@ else
 	ccflags-y += -DCONFIG_CAM_PRESIL=1
 endif
 
+ifeq ($(CONFIG_ARCH_PEBBLE), y)
+camera-$(CONFIG_TARGET_SYNX_ENABLE) += drivers/cam_sync/cam_sync_synx.o
+else
 camera-$(TARGET_SYNX_ENABLE) += drivers/cam_sync/cam_sync_synx.o
+endif
 camera-$(CONFIG_QCOM_CX_IPEAK) += drivers/cam_utils/cam_cx_ipeak.o
 camera-$(CONFIG_QCOM_BUS_SCALING) += drivers/cam_utils/cam_soc_bus.o
 camera-$(CONFIG_INTERCONNECT_QCOM) += drivers/cam_utils/cam_soc_icc.o

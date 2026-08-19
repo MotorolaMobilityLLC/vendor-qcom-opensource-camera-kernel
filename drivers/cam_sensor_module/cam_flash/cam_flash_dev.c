@@ -578,7 +578,7 @@ static int cam_flash_component_bind(struct device *dev,
 			fctrl->cci_num = CCI_DEVICE_0;
 
 		fctrl->io_master_info.cci_client->cci_device = fctrl->cci_num;
-		CAM_DBG(CAM_FLASH, "cci-index %d", fctrl->cci_num, rc);
+		CAM_DBG(CAM_FLASH, "cci-index %d", fctrl->cci_num);
 
 		fctrl->i2c_data.per_frame =
 			CAM_MEM_ZALLOC(sizeof(struct i2c_settings_array) *

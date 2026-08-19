@@ -1332,6 +1332,12 @@ static int cam_req_mgr_component_master_bind(struct device *dev)
 	if (rc)
 		goto media_setup_fail;
 
+	rc = cam_worker_wrapper_prop_update_init();
+	if (rc) {
+		CAM_ERR(CAM_CRM, "Failed at setting up prop update debugfs, rc: %d", rc);
+		goto prop_update_fail;
+	}
+
 	rc = cam_video_device_setup();
 	if (rc)
 		goto video_setup_fail;
@@ -1448,17 +1454,8 @@ static int cam_req_mgr_component_master_bind(struct device *dev)
 		goto req_mgr_device_deinit;
 	}
 
-	/* Set up debugfs and worker for thread property update */
-	rc = cam_worker_wrapper_prop_update_init();
-	if (rc) {
-		CAM_ERR(CAM_CRM, "Failed at setting up prop update debugfs, rc: %d", rc);
-		goto sysfs_remove;
-	}
-
 	return rc;
 
-sysfs_remove:
-	sysfs_remove_file(&dev->kobj, &camera_debug_sysfs_attr.attr);
 req_mgr_device_deinit:
 #ifdef CONFIG_SPECTRA_CAMERA_DEFERRED_INIT
 dev_worker_bind_fail:
@@ -1478,6 +1475,8 @@ req_mgr_util_fail:
 	mutex_destroy(&g_dev.cam_lock);
 	cam_video_device_cleanup();
 video_setup_fail:
+	cam_worker_wrapper_prop_update_deinit();
+prop_update_fail:
 	cam_media_device_cleanup();
 media_setup_fail:
 	cam_v4l2_device_cleanup();
@@ -1500,7 +1499,6 @@ static void cam_req_mgr_component_master_unbind(struct device *dev)
 	component_unbind_all(dev, NULL);
 
 	/* Now proceed with unbinding master */
-	cam_worker_wrapper_prop_update_deinit();
 	sysfs_remove_file(&dev->kobj, &camera_debug_sysfs_attr.attr);
 	cam_req_mgr_core_device_deinit();
 	cam_req_mgr_util_deinit();
@@ -1512,6 +1510,7 @@ static void cam_req_mgr_component_master_unbind(struct device *dev)
 #endif /* CONFIG_SPECTRA_CAMERA_DEFERRED_INIT */
 	cam_media_device_cleanup();
 	cam_video_device_cleanup();
+	cam_worker_wrapper_prop_update_deinit();
 	cam_v4l2_device_cleanup();
 	cam_req_mgr_destroy_timer_slab();
 	mutex_destroy(&g_dev.dev_lock);

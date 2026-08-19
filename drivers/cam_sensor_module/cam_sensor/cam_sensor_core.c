@@ -26,7 +26,6 @@ static void cam_sensor_clear_deferred_streamon_info(
 	s_ctrl->streamon_deferred_pending = false;
 	s_ctrl->expected_streamon_time = 0;
 	s_ctrl->additional_defer_time = 0;
-	s_ctrl->startup_exp_time = 0;
 }
 
 static int cam_sensor_notify_v4l2_error_event(
@@ -3498,6 +3497,7 @@ int cam_sensor_process_evt(struct cam_req_mgr_link_evt_data *evt_data)
 				s_ctrl->sensor_name, s_ctrl->streamon_boot_ts,
 				first_sof_boot_ts);
 		}
+		s_ctrl->startup_exp_time = 0;
 	}
 		break;
 	default:

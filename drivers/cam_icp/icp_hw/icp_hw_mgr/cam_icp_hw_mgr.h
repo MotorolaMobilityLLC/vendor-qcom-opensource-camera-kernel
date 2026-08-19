@@ -463,7 +463,6 @@ struct cam_icp_hw_ctx_data {
  * struct cam_icp_hw_mgr
  * @hw_mgr_mutex: Mutex for ICP hardware manager
  * @hw_mgr_lock: Spinlock for ICP hardware manager
- * @num_dev_info: number of device info for available device for the hw mgr
  * @dev_info: array of available device info (IPE/BPS/OFE)
  *            for the hw mgr
  * @icp_dev_intf: ICP device interface
@@ -488,15 +487,19 @@ struct cam_icp_hw_ctx_data {
  * @icp_debug_type : entry to enable FW debug message/qdss
  * @icp_dbg_lvl : debug level set to FW.
  * @icp_fw_dump_lvl : level set for dumping the FW data
+ * @fw_load_complete: Signalled when the deferred open work item finishes
+ * @fw_unload_complete: Signalled when the async close work item finishes
+ * @fw_load_pending: Set while a deferred hw-open work item is queued/running
+ * @fw_unload_pending: Set while an async hw-close work item is queued/running
+ * @num_dev_info: number of device info for available device for the hw mgr
+ * @synx_core_id: Synx core client ID
  * @msg_buf: Drain Buffer for message data from firmware
  *           Buffer is an array of type __u32, total size
  *           would be sizeof(_u32) * queue_size
  * @hw_mgr_id: ID of the hw mgr, equivalent to hw mgr index
  * @iommu_hdl: Non secure IOMMU handle
  * @iommu_sec_hdl: Secure IOMMU handle
- * @synx_core_id : synx core client id
  * @hfi_handle: hfi handle for this ICP hw mgr
- * @synx_core_id: Synx core ID if applicable
  * @icp_fw_ramdump_lvl : level set for FW ram dumps
  *                 and ICP was reinitialized
  * @recovery: Flag to validate if in previous session FW
@@ -534,10 +537,6 @@ struct cam_icp_hw_ctx_data {
  * @enable_clock_dump: Flag to enable clock dumps upon FW response timeout
  * @all_handle_invalid: Flag to indicate if FW handles are invalid due
  *           to FW re-download.
- * @fw_load_pending: Set while a deferred hw-open work item is queued/running
- * @fw_load_complete: Signalled when the deferred open work item finishes
- * @fw_unload_pending: Set while an async hw-close work item is queued/running
- * @fw_unload_complete: Signalled when the async close work item finishes
  * @defer_fw_load: When true (default), cam_icp_mgr_hw_open_u skips the open
  *              unless proxy_boot_up is active; the actual open is deferred
  *              to cam_icp_trigger_fw_load()
@@ -545,14 +544,12 @@ struct cam_icp_hw_ctx_data {
 struct cam_icp_hw_mgr {
 	struct mutex hw_mgr_mutex;
 	spinlock_t hw_mgr_lock;
-	uint32_t num_dev_info;
 	struct cam_icp_hw_device_info *dev_info;
 	struct cam_hw_intf *icp_dev_intf;
 	struct cam_hw_intf **icp_proc_dev_intf;
 	struct mutex *ctx_mutex;
 	struct cam_icp_hw_ctx_data **ctx_data;
 	cam_icp_mini_dump_cb mini_dump_cb;
-	enum cam_sync_fencing_client_cores synx_core_id;
 	struct icp_hfi_mem_info hfi_mem;
 	void *cmd_worker_ctx;
 	void *msg_worker_ctx;
@@ -569,6 +566,13 @@ struct cam_icp_hw_mgr {
 	u64 icp_debug_type;
 	u64 icp_dbg_lvl;
 	u64 icp_fw_dump_lvl;
+	/* Deferred FW-load coordination (camera open/close path) */
+	struct completion fw_load_complete;
+	struct completion fw_unload_complete;
+	atomic_t fw_load_pending;
+	atomic_t fw_unload_pending;
+	uint32_t num_dev_info;
+	enum cam_sync_fencing_client_cores synx_core_id;
 	uint32_t msg_buf[ICP_MSG_BUF_SIZE_IN_WORDS];
 	uint32_t hw_mgr_id;
 	int32_t iommu_hdl;
@@ -579,7 +583,7 @@ struct cam_icp_hw_mgr {
 	atomic_t load_in_process;
 	atomic_t frame_in_process;
 	int frame_in_process_ctx_id;
-	atomic_t abort_in_process;
+	atomic_t abort_in_process[CAM_ICP_HW_MAX];
 	uint32_t hw_cap_mask;
 	uint32_t num_pid;
 	uint32_t pid[CAM_ICP_PID_NUM_MAX];
@@ -603,11 +607,6 @@ struct cam_icp_hw_mgr {
 	bool enable_nrt_qos;
 	bool enable_clock_dump;
 	bool all_handle_invalid;
-	/* Deferred FW-load coordination (camera open/close path) */
-	atomic_t fw_load_pending;
-	struct completion fw_load_complete;
-	atomic_t fw_unload_pending;
-	struct completion fw_unload_complete;
 	bool defer_fw_load;
 };
 

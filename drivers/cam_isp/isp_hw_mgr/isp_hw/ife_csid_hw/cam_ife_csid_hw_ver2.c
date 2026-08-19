@@ -2038,6 +2038,7 @@ static void cam_ife_csid_ver2_read_debug_err_vectors(
 {
 	int i, j, k;
 	uint64_t timestamp;
+	uint64_t boot_timestamp;
 	uint32_t temp, debug_vec_error_reg[CAM_IFE_CSID_DEBUG_VEC_ERR_REGS] = {0};
 	uint8_t log_buf[CAM_IFE_CSID_LOG_BUF_LEN] = {0};
 	size_t len = 0;
@@ -2067,6 +2068,8 @@ static void cam_ife_csid_ver2_read_debug_err_vectors(
 			return;
 		}
 
+		boot_timestamp = timestamp + g_ref_time.btime - g_ref_time.qtime;
+
 		for (j = 0; j < CAM_IFE_CSID_DEBUG_VEC_ERR_REGS; j++) {
 			if (csid_reg->cmn_reg->debug_err_vec_irq[j] == 0)
 				break;
@@ -2086,8 +2089,9 @@ static void cam_ife_csid_ver2_read_debug_err_vectors(
 				k++;
 			}
 		}
-		CAM_INFO(CAM_ISP, "Error(s) that occurred in time order %d at timestamp %llu: %s",
-			i, timestamp, log_buf);
+		CAM_INFO(CAM_ISP,
+			"Error(s) that occurred in time order %d at boot timestamp [%lld:%09lld]: %s",
+			i, (boot_timestamp/NSEC_PER_SEC), (boot_timestamp%NSEC_PER_SEC), log_buf);
 		memset(log_buf, 0x0, sizeof(uint8_t) * CAM_IFE_CSID_LOG_BUF_LEN);
 	}
 
