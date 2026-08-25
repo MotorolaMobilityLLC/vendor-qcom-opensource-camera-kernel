@@ -70,23 +70,54 @@ static unsigned int csiphy_onthego_readregs[MAX_CSIPHY][CSIPHY_ONTHEGO_BUFSIZE_R
 #define CAM_CSIPHY_QMP_PC_DISABLE_MSG   "{class: camera, state: off}"
 
 static DEFINE_MUTEX(csiphy_qmp_msg_refcount_mutex);
+
+/*
+ * Global count of CSIPHY *instances* (not combo clients, not raw CONFIG_DEV
+ * calls) that currently need AOSS "on". Always >= 0 and only ever
+ * incremented after a successful send, so unlike the previous design there
+ * is no sign-encoded pending/failed state to retry. AOSS is notified
+ * "on"/"off" only on the 0->1 / 1->0 transition of this count, so exactly
+ * one QMP message pair covers however many physical CSIPHY instances are
+ * concurrently configured. Each instance contributes at most +1/-1 to this
+ * count, gated by whether any combo client on that instance already has
+ * qmp_pc_notified set (see cam_csiphy_qmp_notified_count()) so a single
+ * instance's combo clients don't each bump it. Protected by
+ * csiphy_qmp_msg_refcount_mutex.
+ */
 static int csiphy_qmp_msg_refcount;
 
 /*
- * Notifies AOSS (via QMP) of the CSIPHY acquire state so it can gate
- * power-collapse/register-retention decisions for the PHY rail.
- * enable = true  -> at least one CSIPHY instance is acquired
- * enable = false -> no CSIPHY instance remains acquired
- * The message is sent on the global first-acquire/last-release transition
- * only, regardless of how many CSIPHY instances individually acquire or
- * release, since a single QMP channel (on the acquiring csiphy_dev) is used.
+ * Number of combo clients on `csiphy_dev` whose qmp_pc_notified is currently
+ * set, i.e. whose CONFIG_DEV has been counted toward csiphy_qmp_msg_refcount
+ * and not yet undone. This instance's configured/idle transition is 0 <-> 1
+ * of this count; there's no need for a separate running counter since
+ * CSIPHY_MAX_INSTANCES_PER_PHY is small enough to just scan the per-slot
+ * flags each time. Caller must hold csiphy_qmp_msg_refcount_mutex (or
+ * csiphy_dev->mutex, which every caller already holds) since it reads
+ * qmp_pc_notified.
+ */
+static uint32_t cam_csiphy_qmp_notified_count(struct csiphy_device *csiphy_dev)
+{
+	uint32_t count = 0;
+	int i;
+
+	for (i = 0; i < CSIPHY_MAX_INSTANCES_PER_PHY; i++)
+		if (csiphy_dev->csiphy_info[i].qmp_pc_notified)
+			count++;
+
+	return count;
+}
+
+/*
+ * Notifies AOSS (via QMP) of the CSIPHY streaming-configured state so it
+ * can gate power-collapse/register-retention decisions for the PHY rail.
+ * enable = true  -> at least one CSIPHY instance is configured (CONFIG_DEV)
+ * enable = false -> no CSIPHY instance remains configured
  * Returns the qmp_send() result (0 on success, non-zero errno on failure).
- * On the acquire path, the caller encodes a failed/pending "on" in the sign
- * of csiphy_qmp_msg_refcount (negative == acquired but AOSS not yet
- * confirmed "on") and retries on every subsequent acquire until it
- * succeeds, so the notification is not silently lost. A failed "off" is
- * not retried - it only leaves AOSS believing "on" for longer, which is
- * the safe direction for a PHY power-collapse hint.
+ * Callers must hold csiphy_qmp_msg_refcount_mutex and gate calls through
+ * cam_csiphy_qmp_notify() so the message is sent only on the global
+ * first-configure/last-stop transition, not once per instance or per
+ * combo client.
  */
 static int cam_csiphy_qmp_send_pc_state(struct csiphy_device *csiphy_dev, bool enable)
 {
@@ -109,6 +140,96 @@ static int cam_csiphy_qmp_send_pc_state(struct csiphy_device *csiphy_dev, bool e
 			csiphy_dev->soc_info.index, enable ? "enable" : "disable");
 
 	return rc;
+}
+
+/*
+ * Single entry point for both directions of the AOSS QMP config/stream
+ * notify for combo client `offset`, so the qmp_pc_notified /
+ * csiphy_qmp_msg_refcount bookkeeping lives in one place instead of being
+ * duplicated across a pair of mirror-image functions.
+ *
+ * enable = true  (CAM_CONFIG_DEV): sends the AOSS "on" hint the first time
+ *          any combo client on *this* CSIPHY instance reaches CONFIG_DEV
+ *          (cam_csiphy_qmp_notified_count() 0 -> 1 on this instance), and
+ *          actually calls cam_csiphy_qmp_send_pc_state() only if this is
+ *          also the first instance system-wide to need "on"
+ *          (csiphy_qmp_msg_refcount 0 -> 1). Later CONFIG_DEV calls -
+ *          whether repeat calls on the same dev_handle, other combo clients
+ *          on this instance, or other instances that are already counted -
+ *          just add to the refcounts without sending again. On failure
+ *          nothing is incremented and the error is returned to the caller
+ *          (CAM_CONFIG_DEV fails the ioctl) instead of being silently
+ *          retried, so csiphy_qmp_msg_refcount stays an accurate, always
+ *          >= 0 count of instances AOSS has actually been told about.
+ *
+ * enable = false (CAM_STOP_DEV, CAM_RELEASE_DEV, cam_csiphy_shutdown()):
+ *          undoes the bookkeeping the enable=true call did for this same
+ *          slot. Clears this slot's qmp_pc_notified; on this instance's
+ *          configured -> idle transition (no slot on this instance still
+ *          notified), decrements the global refcount and sends AOSS "off"
+ *          only if no other instance still needs "on" (global count
+ *          reaches 0). A failed "off" is not retried - it only leaves AOSS
+ *          believing "on" for longer, which is the safe direction for a PHY
+ *          power-collapse hint - so the bookkeeping is unwound regardless
+ *          of the send result, and no error is propagated to the caller
+ *          (return value is always 0 on this path).
+ *
+ * Caller must hold csiphy_dev->mutex (true for every call site: the
+ * CAM_CONFIG_DEV/CAM_STOP_DEV/CAM_RELEASE_DEV cases inside
+ * cam_csiphy_core_cfg(), and both callers of cam_csiphy_shutdown()) so that
+ * the per-slot qmp_pc_notified checked before csiphy_qmp_msg_refcount_mutex
+ * is taken can't change underneath this function. csiphy_qmp_msg_refcount_
+ * mutex itself only needs to protect csiphy_qmp_msg_refcount, which is
+ * shared across instances.
+ */
+static int cam_csiphy_qmp_notify(struct csiphy_device *csiphy_dev, int32_t offset, bool enable)
+{
+	int rc = 0;
+
+	if (!csiphy_dev->qmp)
+		return 0;
+
+	if (enable) {
+		/* Config/Stream_ON path */
+		if (csiphy_dev->csiphy_info[offset].qmp_pc_notified)
+			return 0;
+
+		mutex_lock(&csiphy_qmp_msg_refcount_mutex);
+		if (cam_csiphy_qmp_notified_count(csiphy_dev) == 0 && csiphy_qmp_msg_refcount == 0) {
+			rc = cam_csiphy_qmp_send_pc_state(csiphy_dev, true);
+			if (rc) {
+				/* In case of failure propagate the failure to CONFIG_DEV */
+				mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
+				return rc;
+			}
+		}
+
+		if (cam_csiphy_qmp_notified_count(csiphy_dev) == 0)
+			csiphy_qmp_msg_refcount++;
+		csiphy_dev->csiphy_info[offset].qmp_pc_notified = true;
+		mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
+
+		return 0;
+	}
+
+	/* Stream_OFF/RELEASE_DEV/Shutdown path */
+	if (!csiphy_dev->csiphy_info[offset].qmp_pc_notified)
+		return 0;
+
+	mutex_lock(&csiphy_qmp_msg_refcount_mutex);
+	csiphy_dev->csiphy_info[offset].qmp_pc_notified = false;
+	if (cam_csiphy_qmp_notified_count(csiphy_dev) == 0 && csiphy_qmp_msg_refcount > 0) {
+		csiphy_qmp_msg_refcount--;
+		if (csiphy_qmp_msg_refcount == 0) {
+			CAM_INFO(CAM_CSIPHY,
+				"PHY:%d Last CSIPHY instance stopped, notifying AOSS off",
+				csiphy_dev->soc_info.index);
+			cam_csiphy_qmp_send_pc_state(csiphy_dev, false);
+		}
+	}
+	mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
+
+	return 0;
 }
 
 static void csiphy_set_onthego_write_regs(int *inp, int num_input, int phy_idx)
@@ -2491,27 +2612,14 @@ void cam_csiphy_shutdown(struct csiphy_device *csiphy_dev)
 		}
 	}
 
-	if (csiphy_dev->acquire_count && csiphy_dev->qmp) {
-		mutex_lock(&csiphy_qmp_msg_refcount_mutex);
-		/* When user process crash SHUTDOWN is invoked, make sure
-		 * clean-up is done by closing the port for AOSS Qmp
-		 */
-		if (csiphy_qmp_msg_refcount != 0) {
-			/* Reduce magnitude by this instance's acquire_count
-			 * while preserving sign (pending "on" retry), same as
-			 * the normal RELEASE_DEV path.
-			 */
-			csiphy_qmp_msg_refcount = (csiphy_qmp_msg_refcount > 0) ?
-				csiphy_qmp_msg_refcount - csiphy_dev->acquire_count :
-				csiphy_qmp_msg_refcount + csiphy_dev->acquire_count;
-			CAM_INFO(CAM_CSIPHY,
-				"PHY:%d Forced teardown with %u pending acquire(s), notifying AOSS",
-				csiphy_dev->soc_info.index, csiphy_dev->acquire_count);
-			if (csiphy_qmp_msg_refcount == 0)
-				cam_csiphy_qmp_send_pc_state(csiphy_dev, false);
-		}
-		mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
-	}
+	/* Forced teardown (process crash / driver unbind): unwind the AOSS
+	 * "on" hint for every acquired slot regardless of whether it was
+	 * ever started, since a configured-but-never-started slot still
+	 * owes a decrement. cam_csiphy_qmp_notify() no-ops for slots that
+	 * were never notified.
+	 */
+	for (i = 0; i < csiphy_dev->acquire_count; i++)
+		cam_csiphy_qmp_notify(csiphy_dev, i, false);
 
 	csiphy_dev->ref_count = 0;
 	csiphy_dev->acquire_count = 0;
@@ -3170,35 +3278,6 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 		if (csiphy_dev->csiphy_state == CAM_CSIPHY_INIT)
 			csiphy_dev->csiphy_state = CAM_CSIPHY_ACQUIRE;
 
-		/* Send QMP message only for csiphy instances that are
-		 * subscribed for AOSS QMP
-		 */
-		CAM_INFO(CAM_CSIPHY, "PHY:%d csiphy_dev->qmp: %p qmp_msg_refcount: %d",
-			soc_info->index, csiphy_dev->qmp, csiphy_qmp_msg_refcount);
-		if (csiphy_dev->qmp) {
-			int prev_count;
-
-			mutex_lock(&csiphy_qmp_msg_refcount_mutex);
-			prev_count = csiphy_qmp_msg_refcount;
-			csiphy_qmp_msg_refcount = (prev_count >= 0) ?
-				prev_count + 1 : prev_count - 1;
-
-			/* Negative refcount means instances are acquired but
-			 * AOSS "on" is still unconfirmed from an earlier failed
-			 * send - retry on this and every later acquire until it
-			 * succeeds, instead of only on the very first acquire.
-			 */
-			if (prev_count <= 0) {
-				CAM_INFO(CAM_CSIPHY, "PHY:%d First/retry PHY instance acquire, notifying AOSS",
-					soc_info->index);
-				if (cam_csiphy_qmp_send_pc_state(csiphy_dev, true))
-					csiphy_qmp_msg_refcount = -abs(csiphy_qmp_msg_refcount);
-				else
-					csiphy_qmp_msg_refcount = abs(csiphy_qmp_msg_refcount);
-			}
-			mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
-		}
-
 		CAM_INFO(CAM_CSIPHY,
 			"CAM_ACQUIRE_DEV: %u Type: %s acquire_count: %d combo: %u cphy+dphy combo: %u qmp_msg_refcount: %d",
 			soc_info->index,
@@ -3259,6 +3338,14 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			cam_csiphy_common_status_reg_dump(csiphy_dev, false);
 		}
 
+		/* Undo this combo client's CONFIG_DEV contribution to the AOSS
+		 * "on" hint now that its stream is stopping. This is keyed on
+		 * this slot's own qmp_pc_notified flag, not on start_dev_count
+		 * below (which only tracks HW enable state and whether other
+		 * combo clients on this instance are still active).
+		 */
+		cam_csiphy_qmp_notify(csiphy_dev, offset, false);
+
 		if (--csiphy_dev->start_dev_count) {
 			if (param->secure_mode)
 				cam_csiphy_program_secure_mode(csiphy_dev,
@@ -3286,13 +3373,12 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 					}
 				}
 			}
-
 			CAM_INFO(CAM_CSIPHY,
-				"CAM_STOP_PHYDEV: %d, CSID:%d, Type: %s, dev_cnt: %u, slot: %d, Datarate: %llu, Settlecount: %u",
+				"CAM_STOP_PHYDEV: %d, CSID:%d, Type: %s, dev_cnt: %u, slot: %d, Datarate: %llu, Settlecount: %u qmp_msg_refcount: %d",
 				soc_info->index, param->conn_csid_idx,
 				g_phy_data[soc_info->index].is_3phase ? "CPHY" : "DPHY",
 				csiphy_dev->start_dev_count, offset, param->data_rate,
-				settle_cnt);
+				settle_cnt, csiphy_qmp_msg_refcount);
 
 			goto release_mutex;
 		}
@@ -3366,6 +3452,14 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			goto release_mutex;
 		}
 
+		/* Covers the abort path where this slot's stream was never
+		 * stopped via CAM_STOP_DEV (e.g. ACQUIRE -> CONFIG -> RELEASE
+		 * with no START/STOP in between) - without this, that slot's
+		 * CONFIG_DEV contribution to the AOSS "on" hint would never
+		 * be undone. No-ops if CAM_STOP_DEV already handled it.
+		 */
+		cam_csiphy_qmp_notify(csiphy_dev, offset, false);
+
 		if (csiphy_dev->csiphy_info[offset].secure_mode)
 			cam_csiphy_program_secure_mode(
 				csiphy_dev,
@@ -3389,30 +3483,6 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 			csiphy_dev->acquire_count--;
 			CAM_DBG(CAM_CSIPHY, "Acquire_cnt: %d",
 				csiphy_dev->acquire_count);
-		}
-
-		/* Send QMP message only for csiphy instances that are
-		 * subscribed for AOSS QMP
-		 */
-		if (csiphy_dev->qmp) {
-			mutex_lock(&csiphy_qmp_msg_refcount_mutex);
-			if (csiphy_qmp_msg_refcount != 0) {
-				/* Preserve sign (pending "on" retry) while
-				 * reducing magnitude by this release.
-				 */
-				csiphy_qmp_msg_refcount = (csiphy_qmp_msg_refcount > 0) ?
-					csiphy_qmp_msg_refcount - 1 : csiphy_qmp_msg_refcount + 1;
-				if (csiphy_qmp_msg_refcount == 0) {
-					CAM_INFO(CAM_CSIPHY, "PHY:%d Last CSIPHY instance released, notifying AOSS",
-						soc_info->index);
-					/* No rollback on failure: a missed "off"
-					 * only leaves AOSS believing "on" for
-					 * longer, which is the safe direction.
-					 */
-					cam_csiphy_qmp_send_pc_state(csiphy_dev, false);
-				}
-			}
-			mutex_unlock(&csiphy_qmp_msg_refcount_mutex);
 		}
 
 		if (csiphy_dev->acquire_count == 0) {
@@ -3452,19 +3522,44 @@ int32_t cam_csiphy_core_cfg(void *phy_dev,
 	}
 	case CAM_CONFIG_DEV: {
 		struct cam_config_dev_cmd config;
+		int32_t offset;
 
 		CAM_DBG(CAM_CSIPHY, "CONFIG_DEV Called");
 
 		if (copy_from_user(&config, u64_to_user_ptr(cmd->handle), sizeof(config))) {
 			CAM_ERR(CAM_CSIPHY, "Couldn't copy the Entire Config From User");
 			rc = -EFAULT;
-		} else {
-			rc = cam_cmd_buf_parser(csiphy_dev, &config);
-			if (rc < 0) {
-				CAM_ERR(CAM_CSIPHY, "Fail in cmd buf parser");
-				goto release_mutex;
-			}
+			goto release_mutex;
 		}
+
+		rc = cam_cmd_buf_parser(csiphy_dev, &config);
+		if (rc < 0) {
+			CAM_ERR(CAM_CSIPHY, "Fail in cmd buf parser");
+			goto release_mutex;
+		}
+
+		offset = cam_csiphy_get_instance_offset(csiphy_dev, config.dev_handle);
+		if (offset < 0 || offset >= csiphy_dev->session_max_device_support) {
+			CAM_ERR(CAM_CSIPHY, "index is invalid: %d", offset);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		/* Notify AOSS "on" here (rather than on CAM_START_DEV) so the
+		 * power-collapse hint covers the configured state, not just
+		 * the actively-streaming state. Sent once per instance no
+		 * matter how many combo clients configure on it - see
+		 * cam_csiphy_qmp_notify(). Failure is returned to
+		 * userspace rather than silently retried, since this is now
+		 * the single point where AOSS "on" is requested.
+		 */
+		rc = cam_csiphy_qmp_notify(csiphy_dev, offset, true);
+		if (rc) {
+			CAM_ERR(CAM_CSIPHY, "PHY:%d Failed to notify AOSS on config, rc:%d",
+				soc_info->index, rc);
+			goto release_mutex;
+		}
+
 		break;
 	}
 	case CAM_START_DEV: {
