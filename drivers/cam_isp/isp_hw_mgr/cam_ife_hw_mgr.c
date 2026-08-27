@@ -19859,9 +19859,30 @@ static int cam_ife_mgr_pf_dump_mid_info(
 	int                                 rc = 0;
 	struct cam_ctx_request             *req_pf;
 
+#ifdef CONFIG_MOT_STABILITY_FIX
+	if (!hw_cmd_args || !hw_cmd_args->u.pf_cmd_args ||
+		!hw_cmd_args->u.pf_cmd_args->pf_req_info ||
+		!hw_cmd_args->u.pf_cmd_args->pf_args ||
+		!hw_cmd_args->u.pf_cmd_args->pf_args->pf_smmu_info) {
+		CAM_ERR(CAM_ISP, "Invalid/NULL dump pf arguments");
+		return 0;
+	}
+	req_pf = (struct cam_ctx_request *)
+		hw_cmd_args->u.pf_cmd_args->pf_req_info->req;
+	if (!req_pf) {
+		CAM_ERR(CAM_ISP, "Invalid/NULL req_pf");
+		return 0;
+	}
+	packet = (struct cam_packet *)req_pf->packet;
+	if (!packet) {
+		CAM_ERR(CAM_ISP, "Invalid/NULL packet");
+		return 0;
+	}
+#else
 	req_pf = (struct cam_ctx_request *)
 		hw_cmd_args->u.pf_cmd_args->pf_req_info->req;
 	packet = (struct cam_packet *)req_pf->packet;
+#endif
 	get_res.mid = hw_cmd_args->u.pf_cmd_args->pf_args->pf_smmu_info->mid;
 	get_res.pid = hw_cmd_args->u.pf_cmd_args->pf_args->pf_smmu_info->pid;
 	cmd_update.cmd_type = CAM_ISP_HW_CMD_GET_RES_FOR_MID;
