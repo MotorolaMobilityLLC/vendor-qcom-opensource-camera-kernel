@@ -7253,6 +7253,20 @@ int cam_req_mgr_core_device_init(void)
 	CAM_DBG(CAM_CRM, "g_crm_core_dev %pK", g_crm_core_dev);
 	INIT_LIST_HEAD(&g_crm_core_dev->session_head);
 	mutex_init(&g_crm_core_dev->crm_lock);
+#ifdef CONFIG_MOT_STABILITY_FIX
+	/*
+	 * Disable early apply by default: a stale early-apply window left on
+	 * a pooled link across sessions can trigger an early apply on the
+	 * next stream-on before the first SOF has been processed. The read
+	 * pointer then lands on a request whose device data is still
+	 * deferred by the HAL, every subsequent SOF skips it and the HAL
+	 * per-frame flow silently stalls, ending in a flush timeout and
+	 * SIGABRT when the session is closed (IKSWA17-72498).
+	 * The flag can still be overridden at runtime via debugfs:
+	 * /sys/kernel/debug/camera/req_mgr/disable_early_apply
+	 */
+	g_crm_core_dev->disable_early_apply = true;
+#endif
 	cam_req_mgr_debug_register(g_crm_core_dev);
 
 	for (i = 0; i < MAXIMUM_LINKS_PER_SESSION; i++) {
