@@ -1669,7 +1669,7 @@ static bool cam_sensor_cancel_deferred_streamon(
 }
 
 #ifdef CONFIG_MOT_DRV_PROBE_SUB_DEVICE
-int cam_sensor_match_sub_device_id(struct cam_sensor_ctrl_t *s_ctrl)
+static int cam_sensor_match_sub_device_id(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	int rc = 0;
 	uint32_t sub_device_id = 0;
