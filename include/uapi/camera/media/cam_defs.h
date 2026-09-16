@@ -127,9 +127,9 @@
 #define CAM_UBWC_FORMAT_BAYER_TP10  10
 #define CAM_UBWC_FORMAT_P012_Y      11
 #define CAM_UBWC_FORMAT_P012_UV     12
-#define CAM_UBWC_FORMAT_G016_Y      13
-#define CAM_UBWC_FORMAT_G016_UV     14
-#define CAM_UBWC_FORMAT_BAYER16     15
+#define CAM_UBWC_FORMAT_BAYER16     13
+#define CAM_UBWC_FORMAT_G016_Y      14
+#define CAM_UBWC_FORMAT_G016_UV     15
 
 /* cam_ubwc_ver - UBWC Versions */
 #define CAM_UBWC_VER_3_0  1
